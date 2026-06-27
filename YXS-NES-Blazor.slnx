@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="VirtualNes.Core/VirtualNes.Core.csproj" />
+  <Project Path="YXS-NES-Blazor.Web/YXS-NES-Blazor.Web.csproj" />
+</Solution>
