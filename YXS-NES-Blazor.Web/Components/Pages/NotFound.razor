@@ -1,9 +1,51 @@
 @page "/not-found"
 @layout MainLayout
 
-<div class="container text-center py-5">
-    <div style="font-size: 4rem;">🔍</div>
-    <h3 class="mt-3">页面未找到</h3>
-    <p class="text-muted">抱歉，您访问的页面不存在。</p>
-    <a href="/" class="btn btn-primary mt-2">返回首页</a>
+<PageTitle>404 页面未找到 — YXS-NES-Blazor</PageTitle>
+
+<div class="notfound-page">
+    <div class="notfound-crt">
+        <div class="notfound-crt-screen">
+            @* 扫描线覆盖层 *@
+            <div class="notfound-crt-scanlines" aria-hidden="true"></div>
+            @* 屏幕暗角 *@
+            <div class="notfound-crt-vignette" aria-hidden="true"></div>
+
+            <div class="notfound-crt-content">
+                @* === 频道号 === *@
+                <p class="notfound-ch-label">CH.</p>
+
+                @* === 404 — 大号像素数字，RGB 色散故障效果 === *@
+                <p class="notfound-code" aria-label="404 页面未找到">
+                    <span class="notfound-code-digit" aria-hidden="true">404</span>
+                </p>
+
+                @* === 标题 === *@
+                <h1 class="notfound-title">CARTRIDGE NOT FOUND</h1>
+
+                @* === 说明消息 === *@
+                <p class="notfound-message">
+                    卡带未正确插入，或频道不在服务区。<br />
+                    请检查地址是否正确，或返回已知区域。
+                </p>
+
+                @* === 操作按钮 === *@
+                <div class="notfound-actions">
+                    <a href="/" class="notfound-btn notfound-btn-primary">
+                        ← 返回首页
+                    </a>
+                    <a href="/library" class="notfound-btn notfound-btn-secondary">
+                        浏览游戏库
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        @* CRT 底座装饰 *@
+        <div class="notfound-crt-base" aria-hidden="true">
+            <div class="notfound-crt-vent"></div>
+            <div class="notfound-crt-vent"></div>
+            <div class="notfound-crt-vent"></div>
+        </div>
+    </div>
 </div>

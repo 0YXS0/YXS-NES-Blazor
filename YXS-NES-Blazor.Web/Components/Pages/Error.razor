@@ -1,30 +1,82 @@
-﻿@page "/Error"
+@page "/Error"
 @using System.Diagnostics
 
-<PageTitle>Error</PageTitle>
+<PageTitle>系统错误 — YXS-NES-Blazor</PageTitle>
 
-<h1 class="text-danger">Error.</h1>
-<h2 class="text-danger">An error occurred while processing your request.</h2>
+<div class="error-page">
+    <div class="error-crt">
+        <div class="error-crt-screen">
+            @* 扫描线 + 炫光覆盖层 *@
+            <div class="error-crt-scanlines" aria-hidden="true"></div>
+            <div class="error-crt-glare" aria-hidden="true"></div>
 
-@if (ShowRequestId)
-{
-    <p>
-        <strong>Request ID:</strong> <code>@RequestId</code>
-    </p>
-}
+            <div class="error-crt-content">
+                @* === 故障标题区 === *@
+                <header class="error-hero">
+                    <div class="error-icon-wrap" aria-hidden="true">
+                        <span class="error-icon-glyph">⚠</span>
+                    </div>
+                    <h1 class="error-title">SYSTEM ERROR</h1>
+                    <p class="error-message">模拟器遭遇了意外的故障，请尝试重新加载。</p>
+                </header>
 
-<h3>Development Mode</h3>
-<p>
-    Swapping to <strong>Development</strong> environment will display more detailed information about the error that occurred.
-</p>
-<p>
-    <strong>The Development environment shouldn't be enabled for deployed applications.</strong>
-    It can result in displaying sensitive information from exceptions to end users.
-    For local debugging, enable the <strong>Development</strong> environment by setting the <strong>ASPNETCORE_ENVIRONMENT</strong> environment variable to <strong>Development</strong>
-    and restarting the app.
-</p>
+                @* === 终端诊断面板 === *@
+                <div class="error-terminal">
+                    <div class="error-terminal-header" aria-hidden="true">
+                        <span class="error-terminal-dot"></span>
+                        <span class="error-terminal-dot"></span>
+                        <span class="error-terminal-dot"></span>
+                        <span class="error-terminal-label">Diagnostics</span>
+                    </div>
+                    <div class="error-terminal-body">
+                        <div class="error-terminal-line">
+                            <span class="error-terminal-prompt">&gt;</span>
+                            <span class="error-detail-label">STATUS: </span>
+                            <span class="error-detail-value">ERROR</span>
+                        </div>
+                        <div class="error-terminal-line">
+                            <span class="error-terminal-prompt">&gt;</span>
+                            <span class="error-detail-label">TIMESTAMP: </span>
+                            <span class="error-detail-value">@DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")</span>
+                        </div>
+                        @if (ShowRequestId)
+                        {
+                            <div class="error-terminal-line">
+                                <span class="error-terminal-prompt">&gt;</span>
+                                <span class="error-detail-label">REQUEST ID: </span>
+                                <span class="error-detail-value">@RequestId</span>
+                            </div>
+                        }
+                        <div class="error-terminal-line">
+                            <span class="error-terminal-prompt">&gt;</span>
+                            <span class="error-detail-label">_</span>
+                            <span class="error-terminal-cursor" aria-hidden="true"></span>
+                        </div>
+                    </div>
+                </div>
 
-@code{
+                @* === 操作按钮 === *@
+                <div class="error-actions">
+                    <button class="error-btn error-btn-primary" onclick="location.reload()">
+                        🔄 重新加载
+                    </button>
+                    <a href="/" class="error-btn error-btn-secondary">
+                        🏠 返回首页
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        @* CRT 底座装饰 *@
+        <div class="error-crt-base" aria-hidden="true">
+            <div class="error-crt-vent"></div>
+            <div class="error-crt-vent"></div>
+            <div class="error-crt-vent"></div>
+        </div>
+    </div>
+</div>
+
+@code {
     [CascadingParameter]
     private HttpContext? HttpContext { get; set; }
 

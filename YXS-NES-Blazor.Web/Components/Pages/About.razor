@@ -1,33 +1,123 @@
 @page "/about"
 @rendermode InteractiveServer
 
-<PageTitle>关于</PageTitle>
+<PageTitle>关于 — YXS-NES-Blazor</PageTitle>
 
 <div class="about-page">
-    <div class="about-icon">🎮</div>
-    <h2>YXS-NES-Blazor</h2>
-    <p class="text-muted">版本 1.0.0 | Build @DateTime.Now.ToString("yyyy-MM-dd")</p>
+    @* === CRT 电视框 — 签名元素 === *@
+    <div class="about-crt">
+        <div class="about-crt-screen">
+            @* 扫描线覆盖层 *@
+            <div class="about-crt-scanlines" aria-hidden="true"></div>
+            @* 屏幕炫光 *@
+            <div class="about-crt-glare" aria-hidden="true"></div>
 
-    <div class="about-card card">
-        <div class="card-body">
-            <h6>关于本项目</h6>
-            <p>基于 VirtualNes.Core 模拟器核心构建的网页版 NES (红白机/FC) 模拟器。从 VirtuaNES (C++) 移植的 C# 实现。</p>
-            <ul class="small">
-                <li>支持 183+ Mapper，包括主流 MMC1/MMC3/VRC6 等</li>
-                <li>支持 NTSC 60Hz / PAL 50Hz 制式切换</li>
-                <li>支持 VRC6/VRC7/FDS/MMC5/N106/FME7 扩展音频芯片</li>
-                <li>支持在线多人联机游戏</li>
-                <li>支持即时存档、金手指、录像回放</li>
-            </ul>
+            <div class="about-crt-content">
+                @* === 标题区 — 模拟 NES 卡带开机画面 === *@
+                <header class="about-hero">
+                    <div class="about-logo">
+                        <span class="about-logo-icon" aria-hidden="true">🎮</span>
+                        <h1 class="about-title">YXS-NES-Blazor</h1>
+                    </div>
+                    <p class="about-tagline">网页版 NES / 红白机 模拟器</p>
+                    <div class="about-version">
+                        <span class="about-version-badge">版本 1.0.0</span>
+                        <span class="about-version-sep">|</span>
+                        <span class="about-version-badge">Build @DateTime.Now.ToString("yyyy-MM-dd")</span>
+                    </div>
+                </header>
 
-            <h6 class="mt-3">技术栈</h6>
-            <table class="table table-sm small">
-                <tr><td>VirtualNes.Core</td><td>.NET Standard 2.0 / C# 8.0</td></tr>
-                <tr><td>YXS-NES-Blazor.Server</td><td>.NET 10 / ASP.NET Core / SignalR</td></tr>
-                <tr><td>YXS-NES-Blazor.Web</td><td>Blazor Server / Bootstrap 5</td></tr>
-            </table>
+                @* === 项目介绍 — 卡带风格卡片 === *@
+                <section class="about-section">
+                    <div class="about-cartridge">
+                        <div class="about-cartridge-notch" aria-hidden="true"></div>
+                        <h2 class="about-section-title">
+                            <span class="about-section-icon" aria-hidden="true">📖</span>
+                            关于本项目
+                        </h2>
+                        <p class="about-section-text">
+                            基于 <strong>VirtualNes.Core</strong> 模拟器核心构建的网页版 NES（红白机 / FC）模拟器。
+                            从 VirtuaNES (C++) 移植为纯 C# 实现，在浏览器中还原 8-bit 时代的经典游戏体验。
+                        </p>
+                        <ul class="about-feature-list">
+                            <li class="about-feature-item">
+                                <span class="about-feature-marker" aria-hidden="true">▸</span>
+                                支持 <strong>183+ Mapper</strong>，覆盖主流 MMC1 / MMC3 / VRC6 / FME7 等
+                            </li>
+                            <li class="about-feature-item">
+                                <span class="about-feature-marker" aria-hidden="true">▸</span>
+                                支持 <strong>NTSC 60Hz</strong> / <strong>PAL 50Hz</strong> 双制式切换
+                            </li>
+                            <li class="about-feature-item">
+                                <span class="about-feature-marker" aria-hidden="true">▸</span>
+                                支持 <strong>VRC6 / VRC7 / FDS / MMC5 / N106 / FME7</strong> 扩展音频芯片
+                            </li>
+                            <li class="about-feature-item">
+                                <span class="about-feature-marker" aria-hidden="true">▸</span>
+                                支持 <strong>在线多人联机</strong>，与好友一起重温经典
+                            </li>
+                            <li class="about-feature-item">
+                                <span class="about-feature-marker" aria-hidden="true">▸</span>
+                                支持 <strong>即时存档</strong>、<strong>金手指</strong>、<strong>录像回放</strong>
+                            </li>
+                        </ul>
+                    </div>
+                </section>
 
-            <p class="small text-muted mt-3 mb-0">开源许可: GPL | Powered by VirtualNes.Core</p>
+                @* === 技术栈 — 卡带规格标签 === *@
+                <section class="about-section">
+                    <div class="about-cartridge">
+                        <div class="about-cartridge-notch" aria-hidden="true"></div>
+                        <h2 class="about-section-title">
+                            <span class="about-section-icon" aria-hidden="true">🔧</span>
+                            技术栈
+                        </h2>
+                        <div class="about-tech-grid">
+                            <div class="about-tech-card">
+                                <div class="about-tech-chip">Core</div>
+                                <div class="about-tech-name">VirtualNes.Core</div>
+                                <div class="about-tech-spec">.NET Standard 2.0 / C# 8.0</div>
+                                <div class="about-tech-desc">6502 CPU · PPU · APU · 183+ Mapper<br/>纯 C# 实现，零外部依赖</div>
+                            </div>
+                            <div class="about-tech-card">
+                                <div class="about-tech-chip">Server</div>
+                                <div class="about-tech-name">YXS-NES-Blazor.Server</div>
+                                <div class="about-tech-spec">.NET 10 / ASP.NET Core / SignalR</div>
+                                <div class="about-tech-desc">NES 实例管理 · 联机房间<br/>ROM 存储 · 存档服务 · 音频缓冲</div>
+                            </div>
+                            <div class="about-tech-card">
+                                <div class="about-tech-chip">Web</div>
+                                <div class="about-tech-name">YXS-NES-Blazor.Web</div>
+                                <div class="about-tech-spec">Blazor Server · Bootstrap 5</div>
+                                <div class="about-tech-desc">Canvas 渲染 · Web Audio · 键盘/手柄<br/>响应式布局 · 触屏虚拟手柄</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                @* === 底部信息 === *@
+                <footer class="about-footer">
+                    <div class="about-footer-divider" aria-hidden="true"></div>
+                    <div class="about-footer-info">
+                        <span class="about-footer-item">
+                            <span class="about-footer-icon" aria-hidden="true">📜</span>
+                            开源许可: GPL
+                        </span>
+                        <span class="about-footer-sep">|</span>
+                        <span class="about-footer-item">
+                            <span class="about-footer-icon" aria-hidden="true">⚡</span>
+                            Powered by VirtualNes.Core
+                        </span>
+                    </div>
+                </footer>
+            </div>
+        </div>
+
+        @* CRT 电视底座装饰 *@
+        <div class="about-crt-base" aria-hidden="true">
+            <div class="about-crt-vent"></div>
+            <div class="about-crt-vent"></div>
+            <div class="about-crt-vent"></div>
         </div>
     </div>
 </div>
