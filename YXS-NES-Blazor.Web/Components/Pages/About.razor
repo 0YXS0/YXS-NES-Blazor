@@ -1,0 +1,33 @@
+@page "/about"
+@rendermode InteractiveServer
+
+<PageTitle>关于</PageTitle>
+
+<div class="about-page">
+    <div class="about-icon">🎮</div>
+    <h2>YXS-NES-Blazor</h2>
+    <p class="text-muted">版本 1.0.0 | Build @DateTime.Now.ToString("yyyy-MM-dd")</p>
+
+    <div class="about-card card">
+        <div class="card-body">
+            <h6>关于本项目</h6>
+            <p>基于 VirtualNes.Core 模拟器核心构建的网页版 NES (红白机/FC) 模拟器。从 VirtuaNES (C++) 移植的 C# 实现。</p>
+            <ul class="small">
+                <li>支持 183+ Mapper，包括主流 MMC1/MMC3/VRC6 等</li>
+                <li>支持 NTSC 60Hz / PAL 50Hz 制式切换</li>
+                <li>支持 VRC6/VRC7/FDS/MMC5/N106/FME7 扩展音频芯片</li>
+                <li>支持在线多人联机游戏</li>
+                <li>支持即时存档、金手指、录像回放</li>
+            </ul>
+
+            <h6 class="mt-3">技术栈</h6>
+            <table class="table table-sm small">
+                <tr><td>VirtualNes.Core</td><td>.NET Standard 2.0 / C# 8.0</td></tr>
+                <tr><td>YXS-NES-Blazor.Server</td><td>.NET 10 / ASP.NET Core / SignalR</td></tr>
+                <tr><td>YXS-NES-Blazor.Web</td><td>Blazor Server / Bootstrap 5</td></tr>
+            </table>
+
+            <p class="small text-muted mt-3 mb-0">开源许可: GPL | Powered by VirtualNes.Core</p>
+        </div>
+    </div>
+</div>

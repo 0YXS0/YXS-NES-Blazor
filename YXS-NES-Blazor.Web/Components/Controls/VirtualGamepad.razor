@@ -1,0 +1,58 @@
+@* 触屏虚拟手柄 *@
+
+<div class="virtual-gamepad">
+    <div class="dpad-area">
+        <div class="text-center">
+            <button class="vpad-btn dpad-up"
+                    @onpointerdown="() => PressButton(EnumButtonType.UP)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.UP)">▲</button>
+        </div>
+        <div class="d-flex gap-2">
+            <button class="vpad-btn"
+                    @onpointerdown="() => PressButton(EnumButtonType.LEFT)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.LEFT)">◀</button>
+            <button class="vpad-btn"
+                    @onpointerdown="() => PressButton(EnumButtonType.DOWN)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.DOWN)">▼</button>
+            <button class="vpad-btn"
+                    @onpointerdown="() => PressButton(EnumButtonType.RIGHT)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.RIGHT)">▶</button>
+        </div>
+    </div>
+
+    <div class="action-area">
+        <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
+                @onpointerdown="() => PressButton(EnumButtonType.B)"
+                @onpointerup="() => ReleaseButton(EnumButtonType.B)">B</button>
+        <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
+                @onpointerdown="() => PressButton(EnumButtonType.A)"
+                @onpointerup="() => ReleaseButton(EnumButtonType.A)">A</button>
+    </div>
+
+    <div class="menu-area">
+        <button class="vpad-btn menu-btn"
+                @onpointerdown="() => PressButton(EnumButtonType.SELECT)"
+                @onpointerup="() => ReleaseButton(EnumButtonType.SELECT)">SEL</button>
+        <button class="vpad-btn menu-btn"
+                @onpointerdown="() => PressButton(EnumButtonType.START)"
+                @onpointerup="() => ReleaseButton(EnumButtonType.START)">START</button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback<uint> OnButtonChange { get; set; }
+
+    private uint _currentFlags;
+
+    private void PressButton(EnumButtonType button)
+    {
+        _currentFlags |= (uint)button;
+        OnButtonChange.InvokeAsync(_currentFlags);
+    }
+
+    private void ReleaseButton(EnumButtonType button)
+    {
+        _currentFlags &= ~(uint)button;
+        OnButtonChange.InvokeAsync(_currentFlags);
+    }
+}

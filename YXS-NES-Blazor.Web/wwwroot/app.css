@@ -1,40 +1,3150 @@
+/* ============================================
+   YXS-NES-Blazor — NES 复古像素怀旧主题
+   色彩: NES 经典红金 + 深色 CRT 基底
+   字体: Press Start 2P (标题, 本地托管) + system-ui (正文)
+   ============================================ */
+
+/* === Press Start 2P 字体 (本地托管，避免 Google Fonts CDN 阻塞) === */
+@font-face {
+    font-family: 'Press Start 2P';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/press-start-2p.woff2') format('woff2');
+}
+
+/* === CSS 自定义属性 === */
+:root {
+    --nes-darkest: #0d0d0d;
+    --nes-dark: #1a1a1a;
+    --nes-panel: #2a2a2a;
+    --nes-panel-light: #363636;
+    --nes-red: #e52521;
+    --nes-red-dark: #8b0000;
+    --nes-red-glow: rgba(229, 37, 33, 0.25);
+    --nes-gold: #f7d44a;
+    --nes-cream: #f5f0e1;
+    --nes-cream-muted: #c4bfb0;
+    --nes-border: #3a3a3a;
+    --nes-font-display: 'Press Start 2P', system-ui, monospace;
+}
+
+/* === 全局基础 === */
 html, body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif;
+    color: var(--nes-cream);
+    background: var(--nes-darkest);
 }
 
-a, .btn-link {
-    color: #006bb7;
+/* === 全局布局壳 === */
+.app-shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    padding-top: 52px;
 }
 
-.btn-primary {
+.main-content { flex: 1; }
+
+.app-footer {
+    text-align: center;
+    padding: 1rem;
+    font-size: 0.75rem;
+    color: #5a5a5a;
+    background: transparent;
+    border-top: 1px solid #1f1f1f;
+}
+
+/* === 导航栏 — 深色 NES 主题 === */
+.navbar {
+    --nav-height: 48px;
+    background: #111111;
+    border-bottom: 2px solid var(--nes-red);
+    box-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+    padding-top: 0;
+    padding-bottom: 0;
+    min-height: var(--nav-height);
+}
+.navbar > .container-fluid {
+    min-height: var(--nav-height);
+}
+.navbar-brand {
+    font-family: var(--nes-font-display);
+    font-size: 0.65rem;
+    color: var(--nes-cream) !important;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: var(--nav-height);
+    padding-top: 0;
+    padding-bottom: 0;
+}
+.navbar-brand:hover { color: var(--nes-gold) !important; }
+
+.navbar-nav .nav-link {
+    color: #9a9a9a;
+    font-size: 0.85rem;
+    padding: 0 0.75rem;
+    border-radius: 4px;
+    transition: all 0.12s;
+    letter-spacing: 0.02em;
+    line-height: var(--nav-height);
+}
+.navbar-nav .nav-link:hover {
+    color: var(--nes-cream);
+    background: rgba(255, 255, 255, 0.05);
+}
+.navbar-nav .nav-link.active {
+    color: var(--nes-gold) !important;
+    background: rgba(247, 212, 74, 0.08);
+}
+
+.navbar-toggler {
+    border-color: #3a3a3a;
+}
+.navbar-toggler-icon {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba(245, 240, 225, 0.7)' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");
+}
+
+.volume-slider {
+    height: 4px;
+    cursor: pointer;
+    border-radius: 2px;
+    accent-color: var(--nes-red);
+}
+
+/* ============================================
+   首页 — NES 复古 CRT 风格
+   ============================================ */
+
+.home-page {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+}
+
+/* ——— 错误提示 ——— */
+.home-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(229, 37, 33, 0.12);
+    border: 1px solid rgba(229, 37, 33, 0.35);
+    color: #f4a0a0;
+    padding: 0.65rem 1rem;
+    border-radius: 4px;
+    margin-bottom: 1.5rem;
+    font-size: 0.8rem;
+}
+.home-error-close {
+    background: none;
+    border: none;
+    color: #f4a0a0;
+    font-size: 1.25rem;
+    cursor: pointer;
+    padding: 0 0.25rem;
+    line-height: 1;
+    opacity: 0.7;
+}
+.home-error-close:hover { opacity: 1; color: #fff; }
+
+/* ——— Hero: CRT 屏幕模拟 ——— */
+.home-hero {
+    text-align: center;
+    padding: 3rem 1.5rem 2.5rem;
+    position: relative;
+    margin-bottom: 2rem;
+}
+
+/* CRT 屏幕框 */
+.home-hero-screen {
+    display: inline-block;
+    position: relative;
+    background: radial-gradient(ellipse at center, #1a1a1a 0%, var(--nes-darkest) 100%);
+    border: 3px solid #2a2a2a;
+    border-radius: 12px;
+    padding: 2.5rem 2rem;
+    box-shadow:
+        inset 0 0 80px rgba(0, 0, 0, 0.9),
+        0 0 30px var(--nes-red-glow),
+        0 0 4px rgba(0, 0, 0, 0.5);
+    min-width: 320px;
+}
+
+/* 扫描线 */
+.home-hero-screen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.1) 2px,
+        rgba(0, 0, 0, 0.1) 4px
+    );
+    pointer-events: none;
+    border-radius: 9px;
+}
+
+/* 屏幕内容 */
+.home-hero-content {
+    position: relative;
+    z-index: 1;
+}
+
+.home-hero-title {
+    font-family: var(--nes-font-display);
+    font-size: 1.15rem;
+    color: var(--nes-cream);
+    margin: 0 0 0.75rem;
+    letter-spacing: 0.06em;
+    line-height: 1.8;
+    text-shadow:
+        0 0 10px rgba(247, 212, 74, 0.3),
+        0 0 30px rgba(229, 37, 33, 0.2);
+}
+
+.home-hero-subtitle {
+    font-size: 0.85rem;
+    color: var(--nes-cream-muted);
+    margin: 0;
+    font-weight: 400;
+}
+
+/* ——— 双卡片区：卡带插槽风格 ——— */
+.home-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.25rem;
+    margin-bottom: 2.5rem;
+}
+
+.home-card {
+    background: var(--nes-dark);
+    border: 1px solid var(--nes-border);
+    border-radius: 6px;
+    padding: 1.5rem;
+    text-align: center;
+    position: relative;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.home-card:hover {
+    border-color: #555;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+}
+
+/* 卡带上方的插槽凹痕 */
+.home-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 60%;
+    height: 6px;
+    background: #0a0a0a;
+    border-radius: 0 0 4px 4px;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+.home-card-header {
+    margin-bottom: 1.25rem;
+    padding-top: 0.5rem;
+}
+
+.home-card-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 4px;
+    background: var(--nes-panel);
+    color: var(--nes-gold);
+    margin-bottom: 0.75rem;
+}
+
+.home-card-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.6rem;
+    color: var(--nes-cream);
+    margin: 0 0 0.35rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.home-card-desc {
+    font-size: 0.8rem;
+    color: var(--nes-cream-muted);
+    margin: 0;
+}
+
+.home-card-footer {
+    font-size: 0.7rem;
+    color: #5a5a5a;
+    margin: 1rem 0 0;
+}
+
+/* ——— 拖拽上传区 ——— */
+.home-drop {
+    border: 2px dashed #3a3a3a;
+    border-radius: 4px;
+    padding: 1.5rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    background: rgba(255, 255, 255, 0.02);
+    position: relative;
+}
+
+.home-drop:hover {
+    border-color: #5a5a5a;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.home-drop-active {
+    border-color: var(--nes-red) !important;
+    background: rgba(229, 37, 33, 0.06) !important;
+}
+
+.home-drop-text {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--nes-cream-muted);
+    margin-bottom: 0.25rem;
+}
+
+.home-drop-hint {
+    display: block;
+    font-size: 0.7rem;
+    color: #5a5a5a;
+}
+
+/* ——— NES 风格按钮 (3D 按压效果) ——— */
+.home-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.6rem 1.5rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: transform 0.05s, box-shadow 0.05s, background 0.15s;
+    text-decoration: none;
+    border: none;
+    line-height: 1.4;
+    font-family: inherit;
+    letter-spacing: 0.02em;
+    position: relative;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* 主要按钮：NES 红 + 底部阴影 */
+.home-btn-primary {
+    background: var(--nes-red);
+    color: var(--nes-cream);
+    box-shadow: 0 4px 0 var(--nes-red-dark), 0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.home-btn-primary:hover {
+    background: #f0322e;
     color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
+    box-shadow: 0 4px 0 var(--nes-red-dark), 0 8px 16px rgba(0, 0, 0, 0.5);
 }
 
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+.home-btn-primary:active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 var(--nes-red-dark), 0 2px 4px rgba(0, 0, 0, 0.3);
 }
 
-.content {
-    padding-top: 1.1rem;
+.home-btn-primary:disabled {
+    background: #3a3a3a;
+    color: #5a5a5a;
+    cursor: not-allowed;
+    box-shadow: 0 4px 0 #2a2a2a, 0 6px 12px rgba(0, 0, 0, 0.3);
+    transform: none;
 }
 
-h1:focus {
+/* 次要按钮：深色面板 + 金色强调 */
+.home-btn-secondary {
+    background: var(--nes-panel);
+    color: var(--nes-cream-muted);
+    border: 1px solid var(--nes-border);
+    box-shadow: 0 3px 0 #1a1a1a, 0 5px 10px rgba(0, 0, 0, 0.3);
+}
+
+.home-btn-secondary:hover {
+    color: var(--nes-cream);
+    border-color: #555;
+    background: var(--nes-panel-light);
+}
+
+.home-btn-secondary:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 #1a1a1a, 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* 外框按钮：透明 + 红色边框 */
+.home-btn-outline {
+    background: transparent;
+    color: var(--nes-cream);
+    border: 2px solid var(--nes-red);
+    box-shadow: 0 3px 0 rgba(139, 0, 0, 0.4), 0 4px 8px rgba(0, 0, 0, 0.3);
+}
+
+.home-btn-outline:hover {
+    background: rgba(229, 37, 33, 0.1);
+    border-color: #f0322e;
+    color: #fff;
+}
+
+.home-btn-outline:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 rgba(139, 0, 0, 0), 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* ——— 联机入口 ——— */
+.home-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 1.25rem 0;
+}
+
+.home-divider::before,
+.home-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--nes-border);
+}
+
+.home-divider span {
+    font-size: 0.7rem;
+    color: #5a5a5a;
+    white-space: nowrap;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.home-room-input {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+}
+
+.home-input {
+    flex: 1;
+    max-width: 180px;
+    padding: 0.5rem 0.75rem;
+    border: 2px solid var(--nes-border);
+    border-radius: 4px;
+    font-size: 0.85rem;
+    color: var(--nes-cream);
+    background: var(--nes-darkest);
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    font-family: 'Courier New', monospace;
+    letter-spacing: 0.05em;
+}
+
+.home-input:focus {
+    border-color: var(--nes-red);
+    box-shadow: 0 0 0 3px var(--nes-red-glow);
+}
+
+.home-input::placeholder {
+    color: #4a4a4a;
+}
+
+/* ——— 最近游玩 ——— */
+.home-recent {
+    margin-bottom: 2.5rem;
+}
+
+.home-recent-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.55rem;
+    color: var(--nes-cream-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin: 0 0 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--nes-border);
+}
+
+.home-recent-list {
+    display: flex;
+    gap: 0.75rem;
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+    scrollbar-width: thin;
+    scrollbar-color: #2a2a2a transparent;
+}
+
+.home-recent-list::-webkit-scrollbar {
+    height: 4px;
+}
+
+.home-recent-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.home-recent-list::-webkit-scrollbar-thumb {
+    background: #2a2a2a;
+    border-radius: 2px;
+}
+
+/* ——— ROM 迷你卡片（卡带风格） ——— */
+.rom-mini-card {
+    min-width: 110px;
+    background: var(--nes-dark);
+    border: 1px solid var(--nes-border);
+    border-radius: 4px;
+    padding: 0.75rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s;
+    flex-shrink: 0;
+    position: relative;
+}
+
+/* 卡带顶部凹痕 */
+.rom-mini-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 25%;
+    width: 50%;
+    height: 4px;
+    background: #0a0a0a;
+    border-radius: 0 0 3px 3px;
+}
+
+.rom-mini-card:hover {
+    box-shadow: 0 0 16px var(--nes-red-glow);
+    border-color: #555;
+    transform: translateY(-2px);
+}
+
+.rom-mini-card-cover {
+    width: 56px;
+    height: 44px;
+    background: var(--nes-panel);
+    margin: 0.25rem auto 0.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+    border-radius: 3px;
+    color: var(--nes-gold);
+}
+
+.rom-mini-card-title {
+    font-size: 0.7rem;
+    color: var(--nes-cream-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+}
+
+/* ——— 快捷操作区 ——— */
+.home-quick {
+    display: flex;
+    gap: 0.75rem;
+    justify-content: center;
+    padding-bottom: 3rem;
+    flex-wrap: wrap;
+}
+
+/* ============================================
+   通用覆盖
+   ============================================ */
+
+.btn:focus,
+.btn:active:focus,
+.btn-link.nav-link:focus,
+.form-control:focus,
+.form-check-input:focus {
+    box-shadow: 0 0 0 0.1rem #1a1a1a, 0 0 0 0.25rem var(--nes-red);
+}
+
+.content { padding-top: 1.1rem; }
+
+h1:focus { outline: none; }
+
+.valid.modified:not([type=checkbox]) { outline: 1px solid #26b050; }
+.invalid { outline: 1px solid #e50000; }
+.validation-message { color: #e50000; }
+
+/* ============================================
+   模拟器页面 — NES CRT 游戏体验
+   ============================================ */
+
+.emulator-layout {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 56px - 38px);
+}
+
+.emulator-main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+    background: var(--nes-darkest);
+}
+
+/* === Canvas 区域 — CRT 电视机效果 === */
+.emulator-canvas-area {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(ellipse at center, #141414 0%, #0a0a0a 70%);
+    position: relative;
+    overflow: hidden;
+}
+
+/* CRT 屏幕框 */
+.emulator-canvas-area::before {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border: 3px solid #1a1a1a;
+    border-radius: 8px;
+    box-shadow:
+        inset 0 0 60px rgba(0, 0, 0, 0.9),
+        0 0 30px rgba(229, 37, 33, 0.08);
+    pointer-events: none;
+    z-index: 1;
+}
+
+/* 扫描线覆盖 */
+.emulator-canvas-area::after {
+    content: '';
+    position: absolute;
+    inset: 11px;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.06) 2px,
+        rgba(0, 0, 0, 0.06) 4px
+    );
+    pointer-events: none;
+    z-index: 2;
+    border-radius: 5px;
+}
+
+.emulator-canvas-area canvas {
+    image-rendering: pixelated;
+    position: relative;
+    z-index: 0;
+}
+
+/* === 右侧面板 === */
+.emulator-side-panel {
+    width: 260px;
+    border-left: 1px solid var(--nes-border);
+    overflow-y: auto;
+    background: #141414;
+    padding: 1rem 0.75rem;
+    color: var(--nes-cream-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.emulator-side-panel.collapsed {
+    width: 0;
+    padding: 0;
+    overflow: hidden;
+    border-left: none;
+}
+
+/* 面板标题 */
+.emulator-panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--nes-border);
+    margin-bottom: 0.5rem;
+}
+
+.emulator-panel-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.5rem;
+    color: var(--nes-cream);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.emulator-panel-close {
+    background: none;
+    border: none;
+    color: #555;
+    font-size: 1.1rem;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+    transition: color 0.15s;
+}
+
+.emulator-panel-close:hover { color: var(--nes-red); }
+
+/* === 底部控制栏 — NES 控制台面板 === */
+.control-bar {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 0.4rem 0.75rem;
+    background: linear-gradient(180deg, #1a1a1a 0%, #111 100%);
+    color: var(--nes-cream-muted);
+    flex-wrap: wrap;
+    min-height: 44px;
+    border-top: 2px solid #2a2a2a;
+    font-size: 0.78rem;
+}
+
+/* 控件组 */
+.nes-ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.nes-ctrl-label {
+    font-family: var(--nes-font-display);
+    font-size: 0.42rem;
+    color: #555;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+}
+
+.nes-ctrl-divider {
+    width: 1px;
+    height: 28px;
+    background: #2a2a2a;
+    margin: 0 0.6rem;
+    flex-shrink: 0;
+}
+
+/* NES 控制按钮 (小号 3D 按压) */
+.nes-ctrl-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 30px;
+    border: none;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    line-height: 1;
+    transition: transform 0.04s, box-shadow 0.04s;
+    background: var(--nes-panel);
+    color: var(--nes-cream-muted);
+    box-shadow: 0 3px 0 #1a1a1a, 0 4px 6px rgba(0, 0, 0, 0.3);
+    padding: 0;
+    flex-shrink: 0;
+}
+
+.nes-ctrl-btn:hover {
+    background: #3a3a3a;
+    color: var(--nes-cream);
+}
+
+.nes-ctrl-btn:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 #1a1a1a, 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* 播放按钮 (红色) */
+.nes-ctrl-btn.nes-ctrl-play {
+    background: var(--nes-red);
+    color: var(--nes-cream);
+    box-shadow: 0 3px 0 var(--nes-red-dark), 0 4px 6px rgba(0, 0, 0, 0.3);
+}
+
+.nes-ctrl-btn.nes-ctrl-play:hover {
+    background: #f0322e;
+}
+
+.nes-ctrl-btn.nes-ctrl-play:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 var(--nes-red-dark), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* 暂停按钮 (金色) */
+.nes-ctrl-btn.nes-ctrl-pause {
+    background: var(--nes-gold);
+    color: #1a1a1a;
+    box-shadow: 0 3px 0 #b89a20, 0 4px 6px rgba(0, 0, 0, 0.3);
+}
+
+.nes-ctrl-btn.nes-ctrl-pause:hover {
+    background: #f8da5c;
+}
+
+.nes-ctrl-btn.nes-ctrl-pause:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 #b89a20, 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* NES 下拉选择 */
+.nes-select {
+    background: #0d0d0d;
+    color: var(--nes-cream);
+    border: 1px solid #333;
+    border-radius: 3px;
+    padding: 0.25rem 1.5rem 0.25rem 0.4rem;
+    font-size: 0.75rem;
+    cursor: pointer;
+    outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23555' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right 0.3rem center;
+    background-size: 14px;
+    font-family: inherit;
+}
+
+.nes-select:focus {
+    border-color: var(--nes-red);
+    box-shadow: 0 0 0 2px var(--nes-red-glow);
+}
+
+.nes-select option {
+    background: #1a1a1a;
+    color: var(--nes-cream);
+}
+
+/* ROM 信息状态栏 */
+.rom-status-bar {
+    font-size: 0.65rem;
+    color: #444;
+    margin-left: auto;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: 'Courier New', monospace;
+    letter-spacing: 0.02em;
+    padding-left: 0.5rem;
+    border-left: 1px solid #222;
+    max-width: 40%;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.2;
+}
+
+.rom-status-meta {
+    color: #333;
+    font-size: 0.58rem;
+}
+
+/* === FPS 叠加层 — 荧光绿 retro === */
+.fps-overlay {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    background: rgba(0, 0, 0, 0.8);
+    color: #33ff33;
+    font-family: 'Courier New', monospace;
+    font-size: 0.7rem;
+    padding: 3px 7px;
+    border-radius: 2px;
+    pointer-events: none;
+    z-index: 5;
+    letter-spacing: 0.04em;
+    text-shadow: 0 0 6px rgba(51, 255, 51, 0.4);
+    border: 1px solid rgba(51, 255, 51, 0.15);
+}
+
+/* === ROM 未加载占位 === */
+.rom-placeholder {
+    color: #444;
+    text-align: center;
+    padding: 3rem 2rem;
+    position: relative;
+    z-index: 3;
+}
+
+.rom-placeholder .placeholder-icon {
+    font-size: 3.5rem;
+    margin-bottom: 1rem;
+    opacity: 0.4;
+}
+
+.rom-placeholder p {
+    font-family: var(--nes-font-display);
+    font-size: 0.55rem;
+    color: #444;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+/* ============================================
+   游戏库 (暗色基底 + 亮色卡片)
+   ============================================ */
+
+.library-toolbar {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.library-tabs .btn {
+    font-size: 0.8rem;
+}
+
+.rom-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 1rem;
+}
+
+.rom-card {
+    border: 1px solid var(--nes-border);
+    border-radius: 6px;
+    overflow: hidden;
+    transition: box-shadow 0.2s;
+    cursor: pointer;
+    background: var(--nes-dark);
+}
+
+.rom-card:hover {
+    box-shadow: 0 2px 16px rgba(0, 0, 0, 0.4);
+    border-color: #555;
+}
+
+.rom-card-cover {
+    height: 120px;
+    background: var(--nes-panel);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+    color: var(--nes-cream-muted);
+}
+
+.rom-card-body {
+    padding: 0.5rem 0.75rem;
+}
+
+.rom-card-title {
+    font-weight: 600;
+    font-size: 0.85rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--nes-cream);
+}
+
+.rom-card-meta {
+    font-size: 0.75rem;
+    color: var(--nes-cream-muted);
+}
+
+.rom-card-actions {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 0.75rem 0.5rem;
+}
+
+/* ============================================
+   联机大厅 — NES 复古频道选择器风格
+   签名元素: CRT 扫描线房间列表
+   ============================================ */
+
+/* ——— 页面容器 ——— */
+.lobby-page {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem 3rem;
+}
+
+/* ——— 页头 ——— */
+.lobby-header {
+    text-align: center;
+    margin-bottom: 2rem;
+}
+
+.lobby-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.85rem;
+    color: var(--nes-cream);
+    margin: 0 0 0.5rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-shadow: 0 0 16px var(--nes-red-glow);
+}
+
+.lobby-subtitle {
+    font-size: 0.8rem;
+    color: var(--nes-cream-muted);
+    margin: 0;
+    font-weight: 400;
+}
+
+/* ——— 工具栏 ——— */
+.lobby-toolbar {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    margin-bottom: 1rem;
+}
+
+/* 搜索框 */
+.lobby-search {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.lobby-search-icon {
+    position: absolute;
+    left: 0.7rem;
+    color: #4a4a4a;
+    pointer-events: none;
+}
+
+.lobby-search-input {
+    flex: 1;
+    padding: 0.5rem 2rem 0.5rem 2.25rem;
+    background: #0d0d0d;
+    border: 2px solid var(--nes-border);
+    border-radius: 4px;
+    color: var(--nes-cream);
+    font-size: 0.82rem;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    font-family: inherit;
+    min-width: 0;
+}
+
+.lobby-search-input::placeholder {
+    color: #444;
+}
+
+.lobby-search-input:focus {
+    border-color: var(--nes-red);
+    box-shadow: 0 0 0 3px var(--nes-red-glow);
+}
+
+.lobby-search-clear {
+    position: absolute;
+    right: 0.5rem;
+    background: none;
+    border: none;
+    color: #555;
+    font-size: 1.3rem;
+    cursor: pointer;
+    padding: 0 0.25rem;
+    line-height: 1;
+    transition: color 0.12s;
+}
+
+.lobby-search-clear:hover {
+    color: var(--nes-cream-muted);
+}
+
+/* 筛选下拉 */
+.lobby-filter {
+    min-width: 110px;
+    flex-shrink: 0;
+}
+
+/* ——— 房间统计 ——— */
+.lobby-count {
+    display: flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    margin-bottom: 0.75rem;
+    padding-left: 0.25rem;
+}
+
+.lobby-count-num {
+    font-family: var(--nes-font-display);
+    font-size: 0.7rem;
+    color: var(--nes-gold);
+}
+
+.lobby-count-label {
+    font-size: 0.75rem;
+    color: var(--nes-cream-muted);
+}
+
+.lobby-count-total {
+    font-size: 0.7rem;
+    color: #444;
+}
+
+/* ——— CRT 屏幕框 (签名元素) ——— */
+.lobby-crt {
+    position: relative;
+    border: 3px solid #2a2a2a;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow:
+        inset 0 0 80px rgba(0, 0, 0, 0.8),
+        0 0 30px var(--nes-red-glow),
+        0 0 4px rgba(0, 0, 0, 0.5);
+    background: #0a0a0a;
+    margin-bottom: 1.5rem;
+}
+
+.lobby-crt-screen {
+    position: relative;
+    z-index: 1;
+    padding: 0.75rem;
+    min-height: 280px;
+}
+
+/* CRT 扫描线覆盖 */
+.lobby-crt-scanlines {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.1) 2px,
+        rgba(0, 0, 0, 0.1) 4px
+    );
+    border-radius: 9px;
+}
+
+/* ——— 房间列表 ——— */
+.lobby-room-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+/* ——— 房间卡片 (频道选择行) ——— */
+.lobby-room-card {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    background: rgba(26, 26, 26, 0.7);
+    border: 1px solid #2a2a2a;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.12s ease;
+    position: relative;
+    color: var(--nes-cream);
     outline: none;
 }
 
-.valid.modified:not([type=checkbox]) {
-    outline: 1px solid #26b050;
+.lobby-room-card:hover {
+    background: rgba(42, 42, 42, 0.8);
+    border-color: #555;
+    box-shadow:
+        inset 0 0 20px rgba(229, 37, 33, 0.06),
+        0 0 12px rgba(229, 37, 33, 0.08);
 }
 
-.invalid {
-    outline: 1px solid #e50000;
+.lobby-room-card:focus-visible {
+    border-color: var(--nes-red);
+    box-shadow: 0 0 0 2px var(--nes-red-glow);
 }
 
-.validation-message {
-    color: #e50000;
+/* 进行中的房间有金色微光 */
+.lobby-room-playing {
+    border-color: rgba(247, 212, 74, 0.15);
 }
+
+.lobby-room-playing:hover {
+    border-color: rgba(247, 212, 74, 0.35);
+    box-shadow:
+        inset 0 0 20px rgba(247, 212, 74, 0.04),
+        0 0 12px rgba(247, 212, 74, 0.06);
+}
+
+/* ——— 卡片内各区域 ——— */
+
+/* 游戏信息 */
+.lobby-room-game {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.lobby-room-gameicon {
+    font-size: 1.3rem;
+    flex-shrink: 0;
+    filter: grayscale(0.2);
+}
+
+.lobby-room-gameinfo {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.lobby-room-gamename {
+    font-weight: 600;
+    font-size: 0.88rem;
+    color: var(--nes-cream);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lobby-room-host {
+    font-size: 0.72rem;
+    color: #5a5a5a;
+}
+
+.lobby-room-host strong {
+    color: var(--nes-cream-muted);
+    font-weight: 500;
+}
+
+/* 状态标签 */
+.lobby-room-tags {
+    display: flex;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+.lobby-tag {
+    font-size: 0.65rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 3px;
+    white-space: nowrap;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+}
+
+.lobby-tag-waiting {
+    background: rgba(247, 212, 74, 0.1);
+    color: var(--nes-gold);
+    border: 1px solid rgba(247, 212, 74, 0.2);
+}
+
+.lobby-tag-playing {
+    background: rgba(25, 135, 84, 0.15);
+    color: #2ecc71;
+    border: 1px solid rgba(46, 204, 113, 0.2);
+}
+
+.lobby-tag-public {
+    background: transparent;
+    color: #555;
+    border: 1px solid #2a2a2a;
+}
+
+.lobby-tag-private {
+    background: rgba(229, 37, 33, 0.08);
+    color: #f0706e;
+    border: 1px solid rgba(229, 37, 33, 0.15);
+}
+
+/* 人数 */
+.lobby-room-players {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex-shrink: 0;
+    min-width: 52px;
+    justify-content: center;
+}
+
+.lobby-room-players-icon {
+    font-size: 0.8rem;
+    opacity: 0.6;
+}
+
+.lobby-room-players-count {
+    font-family: 'Courier New', monospace;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--nes-cream-muted);
+}
+
+.lobby-room-players-max {
+    font-weight: 400;
+    color: #555;
+}
+
+.lobby-room-full {
+    color: var(--nes-red) !important;
+}
+
+/* 延迟 */
+.lobby-room-latency {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+    min-width: 60px;
+    justify-content: center;
+}
+
+.lobby-latency-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: #444;
+}
+
+.lobby-latency-dot.lobby-latency-ok {
+    background: #2ecc71;
+    box-shadow: 0 0 6px rgba(46, 204, 113, 0.4);
+}
+
+.lobby-latency-dot.lobby-latency-warn {
+    background: var(--nes-gold);
+    box-shadow: 0 0 6px rgba(247, 212, 74, 0.4);
+}
+
+.lobby-latency-dot.lobby-latency-bad {
+    background: var(--nes-red);
+    box-shadow: 0 0 6px var(--nes-red-glow);
+}
+
+.lobby-latency-value {
+    font-family: 'Courier New', monospace;
+    font-size: 0.8rem;
+    color: var(--nes-cream-muted);
+}
+
+.lobby-latency-unit {
+    font-size: 0.65rem;
+    color: #555;
+}
+
+.lobby-latency-ok { color: #2ecc71 !important; }
+.lobby-latency-warn { color: var(--nes-gold) !important; }
+.lobby-latency-bad { color: var(--nes-red) !important; }
+
+/* 创建时间 */
+.lobby-room-time {
+    font-family: 'Courier New', monospace;
+    font-size: 0.72rem;
+    color: #444;
+    flex-shrink: 0;
+    min-width: 42px;
+    text-align: center;
+}
+
+/* ——— NES 风格按钮 (大厅专用) ——— */
+.lobby-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.5rem 1rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: transform 0.05s, box-shadow 0.05s, background 0.12s;
+    text-decoration: none;
+    border: none;
+    line-height: 1.3;
+    font-family: inherit;
+    letter-spacing: 0.02em;
+    position: relative;
+    user-select: none;
+    -webkit-user-select: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* 创建按钮 (NES 红 + 3D 按压) */
+.lobby-btn-create {
+    background: var(--nes-red);
+    color: var(--nes-cream);
+    box-shadow: 0 4px 0 var(--nes-red-dark), 0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.lobby-btn-create:hover {
+    background: #f0322e;
+    color: #fff;
+    box-shadow: 0 4px 0 var(--nes-red-dark), 0 8px 16px rgba(0, 0, 0, 0.5);
+}
+
+.lobby-btn-create:active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 var(--nes-red-dark), 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.lobby-btn-create:disabled {
+    background: #3a3a3a;
+    color: #555;
+    cursor: not-allowed;
+    box-shadow: 0 4px 0 #2a2a2a, 0 6px 12px rgba(0, 0, 0, 0.3);
+    transform: none;
+}
+
+/* 加入按钮 (紧凑红按钮) */
+.lobby-btn-join {
+    background: var(--nes-red);
+    color: var(--nes-cream);
+    padding: 0.4rem 0.9rem;
+    font-size: 0.75rem;
+    box-shadow: 0 3px 0 var(--nes-red-dark), 0 4px 8px rgba(0, 0, 0, 0.3);
+    flex-shrink: 0;
+}
+
+.lobby-btn-join:hover {
+    background: #f0322e;
+    color: #fff;
+    box-shadow: 0 3px 0 var(--nes-red-dark), 0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.lobby-btn-join:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 var(--nes-red-dark), 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.lobby-btn-join:disabled {
+    background: #3a3a3a;
+    color: #555;
+    cursor: not-allowed;
+    box-shadow: 0 3px 0 #2a2a2a, 0 4px 8px rgba(0, 0, 0, 0.2);
+    transform: none;
+}
+
+/* 次要按钮 (深色) */
+.lobby-btn-secondary {
+    background: var(--nes-panel);
+    color: var(--nes-cream-muted);
+    border: 1px solid var(--nes-border);
+    box-shadow: 0 3px 0 #1a1a1a, 0 5px 10px rgba(0, 0, 0, 0.3);
+}
+
+.lobby-btn-secondary:hover {
+    color: var(--nes-cream);
+    border-color: #555;
+    background: var(--nes-panel-light);
+}
+
+.lobby-btn-secondary:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 #1a1a1a, 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* 快速加入按钮 (金色强调) */
+.lobby-btn-quick {
+    background: transparent;
+    color: var(--nes-gold);
+    border: 2px solid rgba(247, 212, 74, 0.3);
+    box-shadow: 0 3px 0 rgba(184, 154, 32, 0.3), 0 4px 8px rgba(0, 0, 0, 0.2);
+}
+
+.lobby-btn-quick:hover {
+    background: rgba(247, 212, 74, 0.08);
+    border-color: rgba(247, 212, 74, 0.5);
+    color: #fae06a;
+}
+
+.lobby-btn-quick:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 rgba(184, 154, 32, 0), 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.lobby-btn-quick:disabled {
+    color: #444;
+    border-color: #2a2a2a;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+}
+
+.lobby-btn-icon {
+    font-size: 1rem;
+    line-height: 0;
+}
+
+/* ——— 空状态 (无信号风格) ——— */
+.lobby-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 3rem 2rem;
+    text-align: center;
+}
+
+.lobby-empty-icon {
+    margin-bottom: 1.25rem;
+}
+
+.lobby-empty-tv {
+    font-size: 4rem;
+    display: block;
+    filter: grayscale(0.4);
+    animation: lobby-static-flicker 3s ease-in-out infinite;
+}
+
+@keyframes lobby-static-flicker {
+    0%, 100% { opacity: 0.7; }
+    50% { opacity: 0.85; }
+}
+
+.lobby-empty-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.55rem;
+    color: #444;
+    margin: 0 0 0.5rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.lobby-empty-hint {
+    font-size: 0.78rem;
+    color: #3a3a3a;
+    margin: 0 0 1.25rem;
+}
+
+/* ——— 底部操作区 ——— */
+.lobby-bottom {
+    text-align: center;
+}
+
+.lobby-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.lobby-divider::before,
+.lobby-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: #1f1f1f;
+}
+
+.lobby-divider span {
+    font-size: 0.68rem;
+    color: #3a3a3a;
+    white-space: nowrap;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.lobby-roomcode {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+    align-items: center;
+}
+
+.lobby-roomcode-input {
+    width: 160px;
+    padding: 0.5rem 0.75rem;
+    border: 2px solid var(--nes-border);
+    border-radius: 4px;
+    font-size: 0.85rem;
+    color: var(--nes-cream);
+    background: var(--nes-darkest);
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    font-family: 'Courier New', monospace;
+    letter-spacing: 0.05em;
+    text-align: center;
+}
+
+.lobby-roomcode-input::placeholder {
+    color: #3a3a3a;
+}
+
+.lobby-roomcode-input:focus {
+    border-color: var(--nes-red);
+    box-shadow: 0 0 0 3px var(--nes-red-glow);
+}
+
+/* ——— 创建房间弹窗 ——— */
+.lobby-create-modal {
+    max-width: 460px;
+}
+
+.lobby-modal-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.55rem !important;
+    color: var(--nes-cream) !important;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin: 0;
+}
+
+.lobby-modal-close {
+    background: none;
+    border: none;
+    color: #555;
+    font-size: 1.5rem;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+    transition: color 0.12s;
+}
+
+.lobby-modal-close:hover {
+    color: var(--nes-red);
+}
+
+/* 弹窗表单 */
+.lobby-form-group {
+    margin-bottom: 1rem;
+}
+
+.lobby-form-row {
+    display: flex;
+    gap: 0.75rem;
+}
+
+.lobby-form-half {
+    flex: 1;
+    min-width: 0;
+}
+
+.lobby-form-label {
+    display: block;
+    font-size: 0.72rem;
+    color: #6a6a6a;
+    margin-bottom: 0.4rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.lobby-form-optional {
+    font-weight: 400;
+    text-transform: none;
+    color: #444;
+}
+
+.lobby-form-input {
+    width: 100%;
+    padding: 0.55rem 0.75rem;
+    background: #0d0d0d;
+    border: 2px solid var(--nes-border);
+    border-radius: 4px;
+    color: var(--nes-cream);
+    font-size: 0.85rem;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    font-family: inherit;
+    box-sizing: border-box;
+}
+
+.lobby-form-input::placeholder {
+    color: #3a3a3a;
+}
+
+.lobby-form-input:focus {
+    border-color: var(--nes-red);
+    box-shadow: 0 0 0 3px var(--nes-red-glow);
+}
+
+/* 房间类型单选 */
+.lobby-form-radio-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.lobby-radio {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.65rem 0.85rem;
+    border: 2px solid #2a2a2a;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.12s;
+    position: relative;
+}
+
+.lobby-radio:hover {
+    border-color: #444;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.lobby-radio-selected {
+    border-color: var(--nes-red) !important;
+    background: rgba(229, 37, 33, 0.06) !important;
+}
+
+.lobby-radio input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.lobby-radio-indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid #444;
+    flex-shrink: 0;
+    transition: all 0.12s;
+    position: relative;
+}
+
+.lobby-radio-selected .lobby-radio-indicator {
+    border-color: var(--nes-red);
+    background: var(--nes-red);
+    box-shadow: inset 0 0 0 3px #1a1a1a;
+}
+
+.lobby-radio-label {
+    font-size: 0.85rem;
+    color: var(--nes-cream-muted);
+    font-weight: 500;
+}
+
+.lobby-radio-desc {
+    font-size: 0.7rem;
+    color: #444;
+    margin-left: auto;
+}
+
+.lobby-radio-selected .lobby-radio-label {
+    color: var(--nes-cream);
+}
+
+/* 密码输入框动画 */
+.lobby-password-reveal {
+    animation: lobby-reveal 0.2s ease;
+}
+
+@keyframes lobby-reveal {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* ——— 响应式 ——— */
+@media (max-width: 768px) {
+    .lobby-page {
+        padding: 1rem 0.75rem 2rem;
+    }
+
+    .lobby-header {
+        margin-bottom: 1.25rem;
+    }
+
+    .lobby-title {
+        font-size: 0.65rem;
+    }
+
+    .lobby-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .lobby-search {
+        min-width: 100%;
+        order: 1;
+    }
+
+    .lobby-filter {
+        order: 2;
+        flex: 1;
+    }
+
+    .lobby-btn-create {
+        order: 3;
+    }
+
+    .lobby-room-card {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        padding: 0.6rem 0.7rem;
+    }
+
+    .lobby-room-game {
+        min-width: 100%;
+    }
+
+    .lobby-room-tags {
+        order: 3;
+    }
+
+    .lobby-room-players,
+    .lobby-room-latency,
+    .lobby-room-time {
+        min-width: auto;
+    }
+
+    .lobby-btn-join {
+        margin-left: auto;
+    }
+
+    .lobby-form-row {
+        flex-direction: column;
+        gap: 0;
+    }
+
+    .lobby-roomcode {
+        flex-wrap: wrap;
+    }
+
+    .lobby-roomcode-input {
+        width: 120px;
+    }
+}
+
+/* ============================================
+   联机房间 — 样式已迁移至 Room.razor.css / PlayerList.razor.css / ChatPanel.razor.css
+   (Blazor CSS 隔离)
+   ============================================ */
+
+/* ============================================
+   设置页面 — NES 诊断卡带风格
+   签名元素: CRT 内容框 + 卡带插槽式标签 + 硬件开关式控件
+   ============================================ */
+
+/* ——— 页头 ——— */
+.settings-page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+}
+
+.settings-header {
+    text-align: center;
+    padding: 2rem 1rem 1.5rem;
+}
+
+.settings-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.85rem;
+    color: var(--nes-cream);
+    margin: 0 0 0.5rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-shadow: 0 0 16px var(--nes-red-glow);
+}
+
+.settings-subtitle {
+    font-size: 0.8rem;
+    color: var(--nes-cream-muted);
+    margin: 0;
+    font-weight: 400;
+}
+
+/* ——— 主体布局：左侧标签 + 右侧内容 ——— */
+.settings-layout {
+    display: grid;
+    grid-template-columns: 180px 1fr;
+    gap: 0;
+    min-height: 60vh;
+    margin-bottom: 2rem;
+}
+
+/* ——— 左侧标签导航 (卡带插槽隐喻) ——— */
+.settings-tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0.75rem 0;
+    border-right: 1px solid var(--nes-border);
+    background: rgba(13, 13, 13, 0.5);
+    border-radius: 6px 0 0 6px;
+}
+
+.settings-tab {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.7rem 1rem;
+    cursor: pointer;
+    font-size: 0.85rem;
+    color: var(--nes-cream-muted);
+    transition: all 0.15s ease;
+    border: none;
+    border-left: 3px solid transparent;
+    background: none;
+    text-align: left;
+    font-family: inherit;
+    width: 100%;
+    position: relative;
+    outline: none;
+}
+
+/* 卡带凹槽效果 */
+.settings-tab::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0;
+    background: var(--nes-red);
+    transition: width 0.12s ease;
+    border-radius: 0 2px 2px 0;
+}
+
+.settings-tab:hover {
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--nes-cream);
+}
+
+.settings-tab.active {
+    background: rgba(229, 37, 33, 0.06);
+    color: var(--nes-cream);
+    border-left-color: transparent;
+}
+
+.settings-tab.active::before {
+    width: 3px;
+}
+
+.settings-tab:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--nes-red-glow);
+    border-radius: 3px;
+}
+
+.settings-tab-icon {
+    font-size: 1.05rem;
+    flex-shrink: 0;
+    width: 24px;
+    text-align: center;
+    filter: grayscale(0.3);
+    transition: filter 0.15s;
+}
+
+.settings-tab.active .settings-tab-icon {
+    filter: grayscale(0);
+}
+
+.settings-tab-label {
+    white-space: nowrap;
+    font-size: 0.82rem;
+}
+
+/* ——— 右侧内容区 ——— */
+.settings-content {
+    overflow-y: auto;
+    color: var(--nes-cream);
+    display: flex;
+    flex-direction: column;
+}
+
+/* ——— CRT 屏幕框 (签名元素) ——— */
+.settings-crt {
+    position: relative;
+    background: var(--nes-darkest);
+    border: 2px solid #2a2a2a;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow:
+        inset 0 0 60px rgba(0, 0, 0, 0.7),
+        0 0 16px var(--nes-red-glow);
+    flex: 1;
+}
+
+.settings-crt-screen {
+    position: relative;
+    z-index: 1;
+    padding: 1.5rem 1.75rem;
+}
+
+.settings-crt-scanlines {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.06) 2px,
+        rgba(0, 0, 0, 0.06) 4px
+    );
+    border-radius: 6px;
+}
+
+/* ——— 底部操作栏 ——— */
+.settings-actions {
+    display: flex;
+    gap: 0.75rem;
+    justify-content: center;
+    padding: 1.25rem 0 2rem;
+}
+
+/* ============================================
+   设置页面 — NES 风格表单控件
+   ============================================ */
+
+/* ——— 设置区块 ——— */
+.nes-settings-section {
+    margin-bottom: 0.5rem;
+}
+
+.nes-section-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--nes-font-display);
+    font-size: 0.58rem;
+    color: var(--nes-cream);
+    margin: 0 0 0.35rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--nes-border);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.nes-section-icon {
+    font-size: 0.9rem;
+    filter: grayscale(0.2);
+}
+
+.nes-section-desc {
+    font-size: 0.72rem;
+    color: #5a5a5a;
+    margin: 0 0 1.25rem;
+    font-weight: 400;
+}
+
+.nes-subsection-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.45rem;
+    color: #5a5a5a;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin: 1.25rem 0 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid #1f1f1f;
+}
+
+/* ——— 表单字段 ——— */
+.nes-field {
+    margin-bottom: 1rem;
+}
+
+.nes-field-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.82rem;
+    color: var(--nes-cream-muted);
+    margin-bottom: 0.4rem;
+    font-weight: 500;
+}
+
+.nes-field-value {
+    font-family: 'Courier New', monospace;
+    font-size: 0.78rem;
+    color: var(--nes-gold);
+    font-weight: 600;
+    margin-left: auto;
+    background: rgba(247, 212, 74, 0.08);
+    padding: 0.12rem 0.4rem;
+    border-radius: 2px;
+    min-width: 3rem;
+    text-align: center;
+}
+
+.nes-field-hint {
+    display: block;
+    font-size: 0.68rem;
+    color: #444;
+    margin-top: 0.3rem;
+    font-weight: 400;
+}
+
+.nes-field-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0;
+}
+
+.nes-field-row-dual {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+}
+
+/* ——— 范围滑块 ——— */
+.nes-range-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.nes-range-emoji {
+    font-size: 0.85rem;
+    opacity: 0.5;
+    flex-shrink: 0;
+}
+
+.nes-range {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    height: 6px;
+    border-radius: 3px;
+    background: linear-gradient(90deg,
+        var(--nes-red-dark) 0%,
+        var(--nes-red) 50%,
+        var(--nes-gold) 100%);
+    outline: none;
+    cursor: pointer;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.nes-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    background: var(--nes-cream);
+    border: 2px solid var(--nes-red);
+    cursor: pointer;
+    box-shadow: 0 2px 0 var(--nes-red-dark), 0 3px 6px rgba(0, 0, 0, 0.4);
+    transition: transform 0.05s;
+}
+
+.nes-range::-webkit-slider-thumb:active {
+    transform: scale(0.9);
+    box-shadow: 0 1px 0 var(--nes-red-dark), 0 2px 3px rgba(0, 0, 0, 0.4);
+}
+
+.nes-range::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 3px;
+    background: var(--nes-cream);
+    border: 2px solid var(--nes-red);
+    cursor: pointer;
+    box-shadow: 0 2px 0 var(--nes-red-dark), 0 3px 6px rgba(0, 0, 0, 0.4);
+}
+
+.nes-range:focus::-webkit-slider-thumb {
+    box-shadow: 0 2px 0 var(--nes-red-dark), 0 0 0 4px var(--nes-red-glow);
+}
+
+/* ——— 数字输入 ——— */
+.nes-number {
+    width: 100%;
+    padding: 0.45rem 0.65rem;
+    background: #0d0d0d;
+    border: 2px solid #333;
+    border-radius: 4px;
+    color: var(--nes-cream);
+    font-size: 0.85rem;
+    font-family: 'Courier New', monospace;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    box-sizing: border-box;
+}
+
+.nes-number:focus {
+    border-color: var(--nes-red);
+    box-shadow: 0 0 0 3px var(--nes-red-glow);
+}
+
+.nes-number::placeholder {
+    color: #3a3a3a;
+}
+
+/* 移除数字输入的原生微调按钮 (Firefox) */
+.nes-number {
+    -moz-appearance: textfield;
+}
+
+/* 移除数字输入的原生微调按钮 (Chrome) */
+.nes-number::-webkit-inner-spin-button,
+.nes-number::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* ——— 开关 (硬件拨动开关隐喻) ——— */
+.nes-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.nes-toggle-input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.nes-toggle-track {
+    position: relative;
+    width: 40px;
+    height: 22px;
+    border-radius: 3px;
+    background: #1a1a1a;
+    border: 2px solid #444;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.nes-toggle-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    background: #555;
+    transition: all 0.15s ease;
+    box-shadow: 0 1px 0 #2a2a2a, 0 2px 3px rgba(0, 0, 0, 0.4);
+}
+
+.nes-toggle-input:checked + .nes-toggle-track {
+    background: var(--nes-red);
+    border-color: var(--nes-red);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 8px var(--nes-red-glow);
+}
+
+.nes-toggle-input:checked + .nes-toggle-track .nes-toggle-thumb {
+    left: 20px;
+    background: var(--nes-cream);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2), 0 2px 3px rgba(0, 0, 0, 0.3);
+}
+
+.nes-toggle-input:focus-visible + .nes-toggle-track {
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), 0 0 0 3px var(--nes-red-glow);
+}
+
+.nes-toggle-label {
+    font-size: 0.82rem;
+    color: var(--nes-cream-muted);
+    font-weight: 500;
+    transition: color 0.15s;
+}
+
+.nes-toggle:hover .nes-toggle-label {
+    color: var(--nes-cream);
+}
+
+/* ——— 单选卡片 (制式选择) ——— */
+.nes-radio-row {
+    display: flex;
+    gap: 0.6rem;
+}
+
+.nes-radio-card {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.65rem 0.85rem;
+    border: 2px solid #2a2a2a;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.12s;
+    position: relative;
+    background: rgba(13, 13, 13, 0.6);
+}
+
+.nes-radio-card:hover {
+    border-color: #444;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.nes-radio-card.selected {
+    border-color: var(--nes-red);
+    background: rgba(229, 37, 33, 0.08);
+    box-shadow: 0 0 12px rgba(229, 37, 33, 0.12);
+}
+
+.nes-radio-card input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.nes-radio-indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid #444;
+    flex-shrink: 0;
+    transition: all 0.12s;
+}
+
+.nes-radio-card.selected .nes-radio-indicator {
+    border-color: var(--nes-red);
+    background: var(--nes-red);
+    box-shadow: inset 0 0 0 3px var(--nes-darkest);
+}
+
+.nes-radio-content {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.nes-radio-label {
+    font-size: 0.85rem;
+    color: var(--nes-cream-muted);
+    font-weight: 600;
+    transition: color 0.12s;
+}
+
+.nes-radio-card.selected .nes-radio-label {
+    color: var(--nes-cream);
+}
+
+.nes-radio-desc {
+    font-size: 0.68rem;
+    color: #555;
+    font-weight: 400;
+}
+
+/* ——— 声道按钮网格 (卡带存储槽位隐喻) ——— */
+.nes-channel-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+    gap: 0.4rem;
+}
+
+.nes-channel-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.45rem 0.35rem;
+    border: 2px solid #2a2a2a;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.12s;
+    background: rgba(13, 13, 13, 0.6);
+    color: var(--nes-cream-muted);
+    font-size: 0.72rem;
+    text-align: center;
+    user-select: none;
+    -webkit-user-select: none;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+    position: relative;
+}
+
+.nes-channel-btn input[type="checkbox"] {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.nes-channel-btn:hover {
+    border-color: #444;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.nes-channel-btn input[type="checkbox"]:checked ~ .nes-channel-name {
+    color: var(--nes-cream);
+}
+
+.nes-channel-btn input[type="checkbox"]:checked + .nes-channel-name {
+    /* handled by sibling */
+}
+
+/* 已启用声道 — 金色微光 */
+.nes-channel-btn:has(input:checked) {
+    border-color: rgba(247, 212, 74, 0.25);
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3), 0 0 8px rgba(247, 212, 74, 0.08);
+}
+
+/* 已静音 — 红色标记 */
+.nes-channel-btn.muted {
+    border-color: rgba(229, 37, 33, 0.2);
+    background: rgba(229, 37, 33, 0.06);
+}
+
+.nes-channel-btn.muted .nes-channel-name {
+    color: #5a5a5a;
+    text-decoration: line-through;
+    text-decoration-color: rgba(229, 37, 33, 0.3);
+}
+
+.nes-channel-btn:active {
+    transform: translateY(2px);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+}
+
+.nes-channel-name {
+    font-size: 0.72rem;
+    transition: color 0.12s;
+}
+
+/* ——— 键位映射网格 ——— */
+.nes-keymap-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.nes-keymap-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.nes-keymap-role {
+    min-width: 60px;
+    font-family: var(--nes-font-display);
+    font-size: 0.45rem;
+    color: #5a5a5a;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    text-align: right;
+    padding: 0.25rem 0.5rem;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 3px;
+    border: 1px solid #222;
+}
+
+/* ——— 快捷键列表 ——— */
+.nes-shortcut-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.nes-shortcut-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 4px;
+    transition: background 0.12s;
+}
+
+.nes-shortcut-item:hover {
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.nes-shortcut-name {
+    font-size: 0.82rem;
+    color: var(--nes-cream-muted);
+    flex-shrink: 0;
+}
+
+.nes-shortcut-keys {
+    flex-shrink: 0;
+}
+
+/* ——— 手柄状态 ——— */
+.nes-gamepad-status {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.7rem 0.85rem;
+    margin-top: 1rem;
+    background: rgba(25, 135, 84, 0.06);
+    border: 1px solid rgba(46, 204, 113, 0.15);
+    border-radius: 4px;
+    font-size: 0.78rem;
+    color: #6a6a6a;
+}
+
+.nes-gamepad-indicator {
+    font-size: 0.75rem;
+    animation: gamepad-pulse 2s ease-in-out infinite;
+}
+
+@keyframes gamepad-pulse {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; }
+}
+
+/* ——— 键盘按键样式 ——— */
+.nes-kbd {
+    display: inline-block;
+    padding: 0.1rem 0.4rem;
+    font-family: 'Courier New', monospace;
+    font-size: 0.72rem;
+    color: var(--nes-cream-muted);
+    background: #1a1a1a;
+    border: 1px solid #333;
+    border-radius: 3px;
+    box-shadow: 0 1px 0 #111;
+    vertical-align: baseline;
+}
+
+/* ——— 设置页 NES 按钮 ——— */
+.nes-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.6rem 1.5rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: transform 0.05s, box-shadow 0.05s, background 0.12s;
+    text-decoration: none;
+    border: none;
+    line-height: 1.4;
+    font-family: inherit;
+    letter-spacing: 0.02em;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.nes-btn-primary {
+    background: var(--nes-red);
+    color: var(--nes-cream);
+    box-shadow: 0 4px 0 var(--nes-red-dark), 0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.nes-btn-primary:hover {
+    background: #f0322e;
+    color: #fff;
+    box-shadow: 0 4px 0 var(--nes-red-dark), 0 8px 16px rgba(0, 0, 0, 0.5);
+}
+
+.nes-btn-primary:active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 var(--nes-red-dark), 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.nes-btn-secondary {
+    background: var(--nes-panel);
+    color: var(--nes-cream-muted);
+    border: 1px solid var(--nes-border);
+    box-shadow: 0 3px 0 #1a1a1a, 0 4px 8px rgba(0, 0, 0, 0.3);
+}
+
+.nes-btn-secondary:hover {
+    color: var(--nes-cream);
+    border-color: #555;
+    background: var(--nes-panel-light);
+}
+
+.nes-btn-secondary:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 #1a1a1a, 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* ——— 小号下拉 (键位映射用) ——— */
+.nes-select-sm {
+    padding: 0.22rem 1.5rem 0.22rem 0.4rem;
+    font-size: 0.72rem;
+    min-width: 110px;
+    background-size: 12px;
+}
+
+/* ============================================
+   存档面板 — NES 卡带槽位网格
+   ============================================ */
+
+.save-state-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
+}
+
+.save-slot {
+    aspect-ratio: 1;
+    border: 2px solid #2a2a2a;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.65rem;
+    cursor: pointer;
+    transition: all 0.12s;
+    color: #444;
+    background: #0d0d0d;
+    position: relative;
+}
+
+.save-slot:hover {
+    border-color: #555;
+    background: #141414;
+}
+
+.save-slot.active {
+    border-color: var(--nes-red);
+    background: rgba(229, 37, 33, 0.08);
+    color: var(--nes-red);
+}
+
+.save-slot.has-data {
+    border-color: #444;
+    color: var(--nes-cream-muted);
+}
+
+.save-slot .slot-index {
+    font-family: var(--nes-font-display);
+    font-size: 0.7rem;
+    font-weight: 400;
+}
+
+.save-slot .slot-time {
+    font-size: 0.52rem;
+    color: #444;
+    margin-top: 1px;
+    font-family: 'Courier New', monospace;
+}
+
+.save-slot.has-data .slot-time {
+    color: var(--nes-gold);
+}
+
+/* 存档操作按钮容器 */
+.save-actions {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+}
+
+.save-action-btn {
+    font-size: 0.65rem;
+    padding: 0.35rem 0.65rem;
+    border: none;
+    border-radius: 3px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: transform 0.04s, box-shadow 0.04s;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+
+.save-action-btn:active {
+    transform: translateY(2px);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+}
+
+.save-action-btn.save-btn-save {
+    background: var(--nes-red);
+    color: var(--nes-cream);
+    box-shadow: 0 2px 0 var(--nes-red-dark);
+}
+
+.save-action-btn.save-btn-load {
+    background: #2a6b2a;
+    color: var(--nes-cream);
+    box-shadow: 0 2px 0 #1a4a1a;
+}
+
+.save-action-btn.save-btn-export,
+.save-action-btn.save-btn-import {
+    background: #1a1a1a;
+    color: #666;
+    border: 1px solid #2a2a2a;
+}
+
+.save-action-btn.save-btn-export:hover,
+.save-action-btn.save-btn-import:hover {
+    color: var(--nes-cream-muted);
+    border-color: #444;
+}
+
+/* ============================================
+   金手指面板
+   ============================================ */
+
+.cheat-section { margin-bottom: 0.75rem; }
+
+.cheat-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.5rem;
+    padding-bottom: 0.35rem;
+    border-bottom: 1px solid #222;
+}
+
+.cheat-section-label {
+    font-family: var(--nes-font-display);
+    font-size: 0.42rem;
+    color: #555;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.cheat-add-btn {
+    font-size: 0.6rem;
+    padding: 0.2rem 0.5rem;
+    background: transparent;
+    color: #555;
+    border: 1px solid #333;
+    border-radius: 3px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.12s;
+}
+
+.cheat-add-btn:hover {
+    color: var(--nes-gold);
+    border-color: var(--nes-gold);
+}
+
+.cheat-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.4rem;
+    border-radius: 3px;
+    font-size: 0.72rem;
+    color: var(--nes-cream-muted);
+}
+
+.cheat-item:hover { background: rgba(255, 255, 255, 0.03); }
+
+.cheat-item .cheat-info { flex: 1; min-width: 0; }
+
+.cheat-item .cheat-name {
+    display: block;
+    font-size: 0.7rem;
+    color: var(--nes-cream-muted);
+}
+
+.cheat-item .cheat-addr {
+    font-family: 'Courier New', monospace;
+    font-size: 0.65rem;
+    color: var(--nes-gold);
+}
+
+/* 金手指添加表单 */
+.cheat-form {
+    background: #0d0d0d;
+    border: 1px solid #222;
+    border-radius: 4px;
+    padding: 0.6rem;
+    margin-bottom: 0.5rem;
+}
+
+.cheat-form-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.35rem;
+}
+
+.cheat-form-row label {
+    font-size: 0.6rem;
+    color: #555;
+    min-width: 36px;
+    font-family: 'Courier New', monospace;
+    text-transform: uppercase;
+}
+
+.cheat-form select,
+.cheat-form input {
+    background: #141414;
+    color: var(--nes-cream-muted);
+    border: 1px solid #2a2a2a;
+    border-radius: 3px;
+    padding: 0.2rem 0.4rem;
+    font-size: 0.7rem;
+    outline: none;
+    font-family: inherit;
+}
+
+.cheat-form select:focus,
+.cheat-form input:focus {
+    border-color: var(--nes-red);
+}
+
+.cheat-form-actions {
+    display: flex;
+    gap: 0.35rem;
+    margin-top: 0.5rem;
+}
+
+/* ============================================
+   触屏虚拟手柄 — NES 手柄风格
+   ============================================ */
+
+.virtual-gamepad {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+}
+
+.virtual-gamepad .dpad-area {
+    position: absolute;
+    left: 12px;
+    bottom: 16px;
+    pointer-events: auto;
+}
+
+.virtual-gamepad .action-area {
+    position: absolute;
+    right: 12px;
+    bottom: 50px;
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+}
+
+.virtual-gamepad .menu-area {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 24px;
+    pointer-events: auto;
+}
+
+.vpad-btn {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 0.75rem;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+    font-family: var(--nes-font-display);
+    transition: background 0.08s, border-color 0.08s;
+    text-shadow: 0 0 4px rgba(255, 255, 255, 0.1);
+}
+
+.vpad-btn:active,
+.vpad-btn.pressed {
+    background: rgba(229, 37, 33, 0.25);
+    border-color: rgba(229, 37, 33, 0.5);
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.vpad-btn.dpad-up { margin: 0 auto 5px; }
+
+.vpad-btn.menu-btn {
+    width: 64px;
+    height: 34px;
+    border-radius: 17px;
+    font-size: 0.5rem;
+    letter-spacing: 0.04em;
+}
+
+/* ============================================
+   弹窗与模态框
+   ============================================ */
+
+.shortcut-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.75);
+    z-index: 1050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.shortcut-content {
+    background: var(--nes-dark);
+    border: 1px solid var(--nes-border);
+    border-radius: 6px;
+    padding: 1.5rem;
+    max-width: 420px;
+    width: 90%;
+    max-height: 80vh;
+    overflow-y: auto;
+    color: var(--nes-cream-muted);
+}
+
+.shortcut-content table {
+    width: 100%;
+    font-size: 0.85rem;
+}
+
+.shortcut-content td { padding: 0.25rem 0.5rem; }
+
+.error-toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 2000;
+    background: var(--nes-red);
+    color: var(--nes-cream);
+    padding: 0.75rem 1.25rem;
+    border-radius: 4px;
+    max-width: 360px;
+    box-shadow:
+        0 4px 0 var(--nes-red-dark),
+        0 8px 24px rgba(0, 0, 0, 0.6);
+    animation: slideIn 0.25s ease;
+    cursor: pointer;
+    font-size: 0.82rem;
+}
+
+.error-toast.toast-closing {
+    animation: slideOut 0.25s ease forwards;
+}
+
+.error-toast .btn-close-white {
+    filter: brightness(0) invert(1);
+    opacity: 0.7;
+}
+
+@keyframes slideIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes slideOut {
+    from { transform: translateX(0); opacity: 1; }
+    to { transform: translateX(100%); opacity: 0; }
+}
+
+/* === 自定义弹窗（通用）=== */
+.modal-backdrop-custom {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    z-index: 1040;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-custom {
+    background: var(--nes-dark);
+    border: 1px solid var(--nes-border);
+    border-radius: 6px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    width: 90%;
+    max-width: 440px;
+    max-height: 85vh;
+    overflow-y: auto;
+    color: var(--nes-cream-muted);
+}
+
+.modal-custom-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--nes-border);
+}
+
+.modal-custom-header h6 { margin: 0; color: var(--nes-cream); }
+
+.modal-custom-body { padding: 1.25rem; }
+
+.modal-custom-footer {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+    padding: 0.75rem 1.25rem;
+    border-top: 1px solid var(--nes-border);
+}
+
+/* ============================================
+   关于页面
+   ============================================ */
+
+.about-page {
+    text-align: center;
+    padding: 3rem 2rem;
+    color: var(--nes-cream-muted);
+}
+
+.about-page .about-icon { font-size: 4rem; margin-bottom: 1rem; }
+
+.about-page .about-card {
+    max-width: 600px;
+    margin: 1.5rem auto;
+    text-align: left;
+}
+
+/* ============================================
+   ROM 上传组件 (暗色主题)
+   ============================================ */
+
+.rom-uploader { }
+
+.rom-drop-zone {
+    border: 2px dashed #2a2a2a;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.02);
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.rom-drop-zone:hover {
+    border-color: #444;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.rom-drop-zone.drag-over {
+    border-color: var(--nes-red) !important;
+    background: rgba(229, 37, 33, 0.06) !important;
+}
+
+/* ============================================
+   响应式
+   ============================================ */
+
+@media (max-width: 768px) {
+    .home-actions {
+        grid-template-columns: 1fr;
+    }
+
+    .home-hero-screen {
+        min-width: unset;
+        padding: 1.75rem 1rem;
+    }
+
+    .home-hero-title {
+        font-size: 0.85rem;
+    }
+
+    .home-hero-subtitle {
+        font-size: 0.75rem;
+    }
+
+    .home-btn {
+        font-size: 0.75rem;
+        padding: 0.5rem 1rem;
+    }
+
+    .emulator-side-panel {
+        position: fixed;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        z-index: 100;
+        width: 280px;
+    }
+
+    .settings-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .settings-tabs {
+        border-right: none;
+        border-bottom: 1px solid var(--nes-border);
+        display: flex;
+        flex-direction: row;
+        overflow-x: auto;
+        padding: 0;
+        border-radius: 6px 6px 0 0;
+        gap: 0;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+
+    .settings-tabs::-webkit-scrollbar { display: none; }
+
+    .settings-tab {
+        border-left: none;
+        border-bottom: 3px solid transparent;
+        white-space: nowrap;
+        flex-shrink: 0;
+        padding: 0.6rem 0.85rem;
+        border-radius: 0;
+    }
+
+    .settings-tab::before {
+        left: 0;
+        right: 0;
+        top: auto;
+        bottom: -3px;
+        width: 100%;
+        height: 0;
+        border-radius: 2px 2px 0 0;
+    }
+
+    .settings-tab.active {
+        border-bottom-color: transparent;
+    }
+
+    .settings-tab.active::before {
+        width: 100%;
+        height: 3px;
+    }
+
+    .settings-crt {
+        border-radius: 0 0 8px 8px;
+    }
+
+    .settings-crt-screen {
+        padding: 1rem 1rem;
+    }
+
+    .nes-field-row-dual {
+        grid-template-columns: 1fr;
+    }
+
+    .nes-radio-row {
+        flex-direction: column;
+    }
+
+    .nes-channel-grid {
+        grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+    }
+
+    .nes-keymap-item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.35rem;
+    }
+
+    .nes-keymap-role {
+        text-align: left;
+    }
+
+    .nes-shortcut-item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.35rem;
+    }
+
+    .rom-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .home-card-title {
+        font-size: 0.55rem;
+    }
+}
+
+/* ============================================
+   工具类
+   ============================================ */
+
+.text-muted { color: var(--nes-cream-muted) !important; }
+
+.bg-dark { background-color: #111 !important; }
+
+/* ============================================
+   Blazor 错误边界
+   ============================================ */
 
 .blazor-error-boundary {
     background: url(data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNTYiIGhlaWdodD0iNDkiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIG92ZXJmbG93PSJoaWRkZW4iPjxkZWZzPjxjbGlwUGF0aCBpZD0iY2xpcDAiPjxyZWN0IHg9IjIzNSIgeT0iNTEiIHdpZHRoPSI1NiIgaGVpZ2h0PSI0OSIvPjwvY2xpcFBhdGg+PC9kZWZzPjxnIGNsaXAtcGF0aD0idXJsKCNjbGlwMCkiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0yMzUgLTUxKSI+PHBhdGggZD0iTTI2My41MDYgNTFDMjY0LjcxNyA1MSAyNjUuODEzIDUxLjQ4MzcgMjY2LjYwNiA1Mi4yNjU4TDI2Ny4wNTIgNTIuNzk4NyAyNjcuNTM5IDUzLjYyODMgMjkwLjE4NSA5Mi4xODMxIDI5MC41NDUgOTIuNzk1IDI5MC42NTYgOTIuOTk2QzI5MC44NzcgOTMuNTEzIDI5MSA5NC4wODE1IDI5MSA5NC42NzgyIDI5MSA5Ny4wNjUxIDI4OS4wMzggOTkgMjg2LjYxNyA5OUwyNDAuMzgzIDk5QzIzNy45NjMgOTkgMjM2IDk3LjA2NTEgMjM2IDk0LjY3ODIgMjM2IDk0LjM3OTkgMjM2LjAzMSA5NC4wODg2IDIzNi4wODkgOTMuODA3MkwyMzYuMzM4IDkzLjAxNjIgMjM2Ljg1OCA5Mi4xMzE0IDI1OS40NzMgNTMuNjI5NCAyNTkuOTYxIDUyLjc5ODUgMjYwLjQwNyA1Mi4yNjU4QzI2MS4yIDUxLjQ4MzcgMjYyLjI5NiA1MSAyNjMuNTA2IDUxWk0yNjMuNTg2IDY2LjAxODNDMjYwLjczNyA2Ni4wMTgzIDI1OS4zMTMgNjcuMTI0NSAyNTkuMzEzIDY5LjMzNyAyNTkuMzEzIDY5LjYxMDIgMjU5LjMzMiA2OS44NjA4IDI1OS4zNzEgNzAuMDg4N0wyNjEuNzk1IDg0LjAxNjEgMjY1LjM4IDg0LjAxNjEgMjY3LjgyMSA2OS43NDc1QzI2Ny44NiA2OS43MzA5IDI2Ny44NzkgNjkuNTg3NyAyNjcuODc5IDY5LjMxNzkgMjY3Ljg3OSA2Ny4xMTgyIDI2Ni40NDggNjYuMDE4MyAyNjMuNTg2IDY2LjAxODNaTTI2My41NzYgODYuMDU0N0MyNjEuMDQ5IDg2LjA1NDcgMjU5Ljc4NiA4Ny4zMDA1IDI1OS43ODYgODkuNzkyMSAyNTkuNzg2IDkyLjI4MzcgMjYxLjA0OSA5My41Mjk1IDI2My41NzYgOTMuNTI5NSAyNjYuMTE2IDkzLjUyOTUgMjY3LjM4NyA5Mi4yODM3IDI2Ny4zODcgODkuNzkyMSAyNjcuMzg3IDg3LjMwMDUgMjY2LjExNiA4Ni4wNTQ3IDI2My41NzYgODYuMDU0N1oiIGZpbGw9IiNGRkU1MDAiIGZpbGwtcnVsZT0iZXZlbm9kZCIvPjwvZz48L3N2Zz4=) no-repeat 1rem/1.8rem, #b32121;
@@ -42,19 +3152,17 @@ h1:focus {
     color: white;
 }
 
-    .blazor-error-boundary::after {
-        content: "An error has occurred."
-    }
+.blazor-error-boundary::after { content: "An error has occurred."; }
 
-.darker-border-checkbox.form-check-input {
-    border-color: #929292;
-}
+.darker-border-checkbox.form-check-input { border-color: #929292; }
 
-.form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
+.form-floating > .form-control-plaintext::placeholder,
+.form-floating > .form-control::placeholder {
     color: var(--bs-secondary-color);
     text-align: end;
 }
 
-.form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
+.form-floating > .form-control-plaintext:focus::placeholder,
+.form-floating > .form-control:focus::placeholder {
     text-align: start;
 }

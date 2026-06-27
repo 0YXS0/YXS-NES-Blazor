@@ -1,0 +1,56 @@
+@* 存档面板 — NES 卡带槽位网格 *@
+
+<div>
+    @if (!string.IsNullOrEmpty(RomId))
+    {
+        <div class="save-state-grid">
+            @for (int i = 0; i < 10; i++)
+            {
+                var slotIndex = i;
+                var hasData = Slots.Any(s => s.SlotIndex == i);
+                var slot = Slots.FirstOrDefault(s => s.SlotIndex == i);
+                <div class="save-slot @(CurrentSlot == i ? "active" : "") @(hasData ? "has-data" : "")"
+                     @onclick="() => OnSlotChange.InvokeAsync(slotIndex)"
+                     title="槽位 @i @(hasData && slot is not null ? slot.SavedAt.ToString("yyyy-MM-dd HH:mm") : "空")">
+                    <span class="slot-index">@i</span>
+                    @if (hasData && slot is not null)
+                    {
+                        <span class="slot-time">@slot.SavedAt.ToString("HH:mm")</span>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="save-actions">
+            <button class="save-action-btn save-btn-save" @onclick="() => OnSave.InvokeAsync()">
+                💾 存档
+            </button>
+            <button class="save-action-btn save-btn-load" @onclick="() => OnLoad.InvokeAsync()">
+                📂 读档
+            </button>
+            <button class="save-action-btn save-btn-export" @onclick="() => OnExport.InvokeAsync()">
+                导出
+            </button>
+            <button class="save-action-btn save-btn-import" @onclick="() => OnImport.InvokeAsync()">
+                导入
+            </button>
+        </div>
+    }
+    else
+    {
+        <p style="color:#444;font-size:0.7rem;text-align:center;padding:1rem;">
+            请先加载 ROM
+        </p>
+    }
+</div>
+
+@code {
+    [Parameter] public string RomId { get; set; } = "";
+    [Parameter] public int CurrentSlot { get; set; }
+    [Parameter] public List<SaveSlotInfo> Slots { get; set; } = new();
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnLoad { get; set; }
+    [Parameter] public EventCallback OnExport { get; set; }
+    [Parameter] public EventCallback OnImport { get; set; }
+    [Parameter] public EventCallback<int> OnSlotChange { get; set; }
+}

@@ -1,0 +1,285 @@
+@page "/room/{RoomId}"
+@rendermode InteractiveServer
+@implements IDisposable
+
+<PageTitle>@_roomName · 联机 - NES</PageTitle>
+
+@* ═══════════════════════════════════════════════════════════
+   联机房间 — NES 复古 CRT 客厅游戏体验
+   签名元素: 信号强度表 + CRT 频道调谐感
+   ═══════════════════════════════════════════════════════════ *@
+
+<div class="room-shell">
+
+    @* ─── 顶部信息栏 — NES 卡带标签风格 ─── *@
+    <header class="room-topbar">
+        <div class="room-topbar-left">
+            <span class="room-topbar-label">CH.</span>
+            <h1 class="room-topbar-title">@_roomName</h1>
+            @* 房间状态指示灯 *@
+            <span class="room-status-led @(_roomState switch {
+                "Playing" => "led-playing",
+                "Paused" => "led-paused",
+                _ => "led-waiting"
+            })" title="@_roomState"></span>
+            <span class="room-topbar-state">
+                @(_roomState switch { "Playing" => "ON AIR", "Paused" => "PAUSE", _ => "TUNING" })
+            </span>
+        </div>
+        <div class="room-topbar-right">
+            <span class="room-topbar-players" title="@_activePlayerCount / @_maxPlayers 人在线">
+                <svg class="room-icon-sm" viewBox="0 0 16 16" fill="currentColor"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-4.5 7a5.5 5.5 0 0 1 11 0H3.5Z"/></svg>
+                <span class="room-players-count @(_activePlayerCount >= _maxPlayers ? "count-full" : "")">
+                    @_activePlayerCount<span class="room-players-max">/@_maxPlayers</span>
+                </span>
+            </span>
+            @if (_isPrivate)
+            {
+                <span class="room-badge room-badge-lock" title="私有房间">🔒</span>
+            }
+            <button class="room-btn room-btn-leave" @onclick="LeaveRoom">
+                <span>离开</span>
+            </button>
+        </div>
+    </header>
+
+    @* ─── 主体区域: 游戏画面 + 侧边栏 ─── *@
+    <div class="room-body">
+
+        @* ═══ 左侧: 游戏画面区 — CRT 电视机 ═══ *@
+        <div class="room-game-column">
+
+            @* CRT 电视机框架 *@
+            <div class="room-crt-tv">
+                @* 电视机外壳装饰 — 品牌标 *@
+                <div class="crt-brand">YXS · COLOR TV</div>
+
+                @* 屏幕区域 *@
+                <div class="crt-screen @(_isPlaying ? "crt-powered" : "crt-standby")">
+                    @if (_isPlaying)
+                    {
+                        @* 开机 — 显示游戏画面 *@
+                        <div class="crt-canvas-wrapper">
+                            <NESCanvas FrameData="_currentFrame" FitToContainer="true" />
+                            @if (_isMobile)
+                            {
+                                <VirtualGamepad OnButtonChange="HandleVirtualButton" />
+                            }
+                        </div>
+                        @if (_isPaused)
+                        {
+                            <div class="crt-pause-overlay">
+                                <span class="crt-pause-text">PAUSE</span>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        @* 待机 — 彩条测试图 + 雪花噪点 *@
+                        <div class="crt-standby-screen">
+                            @* SMPTE 彩条 (CSS 模拟) *@
+                            <div class="crt-color-bars" aria-hidden="true">
+                                <span class="bar-white"></span><span class="bar-yellow"></span>
+                                <span class="bar-cyan"></span><span class="bar-green"></span>
+                                <span class="bar-magenta"></span><span class="bar-red"></span>
+                                <span class="bar-blue"></span>
+                            </div>
+                            <div class="crt-standby-info">
+                                <div class="crt-standby-title">PLEASE STAND BY</div>
+                                <div class="crt-standby-room">@_roomName</div>
+                                <div class="crt-standby-hint">等待房主开始游戏…</div>
+                                <div class="crt-standby-dot">
+                                    <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    @* CRT 扫描线覆盖 *@
+                    <div class="crt-scanlines" aria-hidden="true"></div>
+                    @* 屏幕眩光 *@
+                    <div class="crt-glare" aria-hidden="true"></div>
+                </div>
+
+                @* 电视机底部 — 频道旋钮 + 电源灯 *@
+                <div class="crt-bottom-panel">
+                    <div class="crt-channel-knob">
+                        <span class="knob-label">CH</span>
+                        <span class="knob-value">3</span>
+                    </div>
+                    <div class="crt-power-light @(_isPlaying ? "power-on" : "")" title="@(_isPlaying ? "运行中" : "待机")"></div>
+                    <div class="crt-speaker-grill">
+                        <span class="grill-dot"></span><span class="grill-dot"></span><span class="grill-dot"></span>
+                        <span class="grill-dot"></span><span class="grill-dot"></span><span class="grill-dot"></span>
+                    </div>
+                </div>
+            </div>
+
+            @* ─── 房主控制面板 — NES 控制台风格 ─── *@
+            @if (_isHost)
+            {
+                <div class="room-host-console">
+                    <div class="console-label">HOST CONTROL</div>
+                    <div class="console-buttons">
+                        @if (!_isPlaying)
+                        {
+                            <button class="nes-console-btn btn-start" @onclick="StartGame">
+                                <span class="console-btn-icon">▶</span>
+                                <span class="console-btn-text">START</span>
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="nes-console-btn btn-pause @(_isPaused ? "active" : "")" @onclick="TogglePauseGame">
+                                <span class="console-btn-icon">@(_isPaused ? "▶" : "⏸")</span>
+                                <span class="console-btn-text">@(_isPaused ? "RESUME" : "PAUSE")</span>
+                            </button>
+                            <button class="nes-console-btn btn-reset" @onclick="ResetGame">
+                                <span class="console-btn-icon">↺</span>
+                                <span class="console-btn-text">RESET</span>
+                            </button>
+                        }
+                        <button class="nes-console-btn btn-change" @onclick="ChangeGame">
+                            <span class="console-btn-icon">🔄</span>
+                            <span class="console-btn-text">CHANGE</span>
+                        </button>
+                        <div class="console-kick-group">
+                            <button class="nes-console-btn btn-kick" @onclick="ToggleKickMenu">
+                                <span class="console-btn-icon">👤</span>
+                                <span class="console-btn-text">KICK</span>
+                            </button>
+                            @if (_showKickMenu)
+                            {
+                                <div class="kick-dropdown">
+                                    @foreach (var p in _players.Where(p => p.Role != PlayerRole.Host))
+                                    {
+                                        <button class="kick-item" @onclick="() => KickPlayer(p.ConnectionId)">
+                                            @(p.Nickname ?? $"P{p.SlotIndex + 1}")
+                                        </button>
+                                    }
+                                    @if (!_players.Any(p => p.Role != PlayerRole.Host))
+                                    {
+                                        <span class="kick-empty">仅你一人</span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        @* ═══ 右侧: 玩家列表 + 聊天面板 ═══ *@
+        <aside class="room-sidebar">
+            <PlayerList Players="@_players" IsHost="@_isHost" />
+            <ChatPanel Messages="@_messages" OnSendMessage="HandleSendMessage" />
+        </aside>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string RoomId { get; set; } = "";
+
+    [Inject] private IRoomService RoomService { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private bool _isHost;
+    private bool _isPlaying;
+    private bool _isPaused;
+    private bool _isPrivate;
+    private bool _isMobile;
+    private bool _showKickMenu;
+    private string _roomName = "Tuning...";
+    private string _roomState = "Waiting";
+    private int _maxPlayers = 4;
+    private int _activePlayerCount;
+    private byte[]? _currentFrame;
+    private List<PlayerSlot> _players = new();
+    private List<ChatMessage> _messages = new();
+
+    protected override void OnInitialized()
+    {
+        var info = RoomService.GetRoomInfo(RoomId);
+        if (info is not null)
+        {
+            _roomName = info.RoomName;
+            _players = info.Slots ?? new();
+            _maxPlayers = info.MaxPlayers;
+            _isPrivate = info.IsPrivate;
+            _roomState = info.State.ToString();
+            _activePlayerCount = _players.Count(p => p.Role != PlayerRole.Spectator);
+            _isHost = info.HostConnectionId == "";
+        }
+
+        _messages.Add(new ChatMessage
+        {
+            Time = DateTime.Now.ToString("HH:mm"),
+            Sender = "SYS",
+            Text = $"欢迎来到 \"{_roomName}\""
+        });
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth < 768");
+            StateHasChanged();
+        }
+    }
+
+    // ===== 房间操作 =====
+
+    private async Task LeaveRoom()
+    {
+        Nav.NavigateTo("/lobby");
+    }
+
+    private void StartGame()
+    {
+        _isPlaying = true;
+        _roomState = "Playing";
+        _messages.Add(new ChatMessage
+        {
+            Time = DateTime.Now.ToString("HH:mm"),
+            Sender = "SYS",
+            Text = "游戏开始!"
+        });
+    }
+
+    private void TogglePauseGame()
+    {
+        _isPaused = !_isPaused;
+        _roomState = _isPaused ? "Paused" : "Playing";
+    }
+
+    private void ResetGame() { }
+
+    private void ChangeGame() { }
+
+    private void ToggleKickMenu() => _showKickMenu = !_showKickMenu;
+
+    private void KickPlayer(string? connectionId)
+    {
+        if (connectionId is null) return;
+        _showKickMenu = false;
+    }
+
+    // ===== 聊天 =====
+
+    private void HandleSendMessage(string text)
+    {
+        _messages.Add(new ChatMessage
+        {
+            Time = DateTime.Now.ToString("HH:mm"),
+            Sender = "我",
+            Text = text
+        });
+    }
+
+    // ===== 输入 =====
+
+    private void HandleVirtualButton(uint flags) { }
+
+    public void Dispose() { }
+}

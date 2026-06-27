@@ -1,0 +1,115 @@
+@* 金手指面板 — NES 暗色主题 *@
+
+<div>
+    <div class="cheat-section">
+        <div class="cheat-section-header">
+            <span class="cheat-section-label">RAM 代码</span>
+            <button class="cheat-add-btn" @onclick="ShowAddCheat">+ 添加</button>
+        </div>
+        @if (Cheats.Any())
+        {
+            foreach (var cheat in Cheats)
+            {
+                var idx = Cheats.IndexOf(cheat);
+                <div class="cheat-item">
+                    <input type="checkbox" checked="@cheat.Enabled"
+                           @onchange="e => ToggleCheat(idx, (bool)(e.Value ?? false))"
+                           style="accent-color:var(--nes-red);" />
+                    <span class="cheat-info">
+                        <span class="cheat-name">@cheat.Name</span>
+                        <span class="cheat-addr">$@cheat.Address.ToString("X4") = @cheat.Value.ToString("X2")</span>
+                    </span>
+                    <button class="cheat-add-btn" style="font-size:0.55rem;padding:0.15rem;border:none;"
+                            @onclick="() => RemoveCheat(idx)" title="删除">🗑</button>
+                </div>
+            }
+        }
+        else
+        {
+            <p style="color:#333;font-size:0.65rem;text-align:center;padding:0.5rem;">
+                暂无金手指代码
+            </p>
+        }
+    </div>
+
+    @if (_showAddForm)
+    {
+        <div class="cheat-form">
+            <div class="cheat-form-row">
+                <label>类型</label>
+                <select @bind="_newType">
+                    <option value="0">常驻写入</option>
+                    <option value="1">一次性</option>
+                    <option value="2">大于时写入</option>
+                    <option value="3">小于时写入</option>
+                </select>
+            </div>
+            <div class="cheat-form-row">
+                <label>地址</label>
+                <input @bind="_newAddr" placeholder="075A" maxlength="4" />
+            </div>
+            <div class="cheat-form-row">
+                <label>数值</label>
+                <input @bind="_newValue" placeholder="09" maxlength="2" />
+            </div>
+            <div class="cheat-form-row">
+                <label>备注</label>
+                <input @bind="_newComment" placeholder="无限生命" />
+            </div>
+            <div class="cheat-form-actions">
+                <button class="save-action-btn save-btn-save" style="font-size:0.62rem;padding:0.3rem 0.8rem;"
+                        @onclick="AddCheat">确定</button>
+                <button class="save-action-btn save-btn-export" style="font-size:0.62rem;padding:0.3rem 0.8rem;"
+                        @onclick="() => _showAddForm = false">取消</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public List<CheatCodeEntry> Cheats { get; set; } = new();
+    [Parameter] public EventCallback OnCheatChanged { get; set; }
+
+    private bool _showAddForm;
+    private string _newType = "0", _newAddr = "", _newValue = "", _newComment = "";
+
+    private void ShowAddCheat() => _showAddForm = true;
+
+    private void AddCheat()
+    {
+        if (string.IsNullOrWhiteSpace(_newAddr)) return;
+
+        try
+        {
+            var entry = new CheatCodeEntry
+            {
+                Type = int.Parse(_newType),
+                Address = Convert.ToUInt16(_newAddr, 16),
+                Value = Convert.ToByte(_newValue, 16),
+                Comment = _newComment,
+                Name = string.IsNullOrWhiteSpace(_newComment) ? $"代码 {Cheats.Count + 1}" : _newComment
+            };
+            Cheats.Add(entry);
+            _showAddForm = false;
+            _newAddr = ""; _newValue = ""; _newComment = "";
+            OnCheatChanged.InvokeAsync();
+        }
+        catch { /* 格式错误，静默忽略 */ }
+    }
+
+    private void RemoveCheat(int index)
+    {
+        if (index >= 0 && index < Cheats.Count)
+        {
+            Cheats.RemoveAt(index);
+            OnCheatChanged.InvokeAsync();
+        }
+    }
+
+    private void ToggleCheat(int index, bool enabled)
+    {
+        if (index >= 0 && index < Cheats.Count)
+            Cheats[index].Enabled = enabled;
+        OnCheatChanged.InvokeAsync();
+    }
+}

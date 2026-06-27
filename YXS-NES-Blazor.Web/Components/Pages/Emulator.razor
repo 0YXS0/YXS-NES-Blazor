@@ -1,0 +1,294 @@
+@page "/emulator"
+@rendermode InteractiveServer
+@implements IDisposable
+
+<PageTitle>@(_romInfo?.GameName ?? "模拟器") - NES</PageTitle>
+
+<div class="emulator-layout">
+    <div class="emulator-main">
+        @* 游戏画面区 *@
+        <div class="emulator-canvas-area" id="emulator-canvas-area">
+            @if (_isRomLoaded)
+            {
+                <NESCanvas FrameData="_currentFrame" Scale="_canvasScale"
+                           AspectRatio="_aspectRatio" OnFullscreen="ToggleFullscreen" />
+                <FpsOverlay Fps="_currentFps" Visible="_showFps" />
+
+                @* 触屏虚拟手柄 (移动端) *@
+                @if (_isMobile)
+                {
+                    <VirtualGamepad OnButtonChange="HandleVirtualButton" />
+                }
+            }
+            else
+            {
+                <div class="rom-placeholder">
+                    <div class="placeholder-icon">🎮</div>
+                    <p>请先加载 ROM 文件</p>
+                    <RomUploader OnUploaded="OnRomUploaded" />
+                </div>
+            }
+        </div>
+
+        @* 右侧面板 *@
+        @if (_isRomLoaded)
+        {
+            <div class="emulator-side-panel @(_sidePanelCollapsed ? "collapsed" : "")">
+                <div class="emulator-panel-header">
+                    <span class="emulator-panel-title">
+                        @(_activePanel switch { "savestate" => "存档管理", "cheat" => "金手指", _ => "面板" })
+                    </span>
+                    <button class="emulator-panel-close" @onclick="CloseSidePanel" aria-label="关闭面板">✕</button>
+                </div>
+                @switch (_activePanel)
+                {
+                    case "savestate":
+                        <SaveStatePanel RomId="@_romId"
+                                        CurrentSlot="@_currentSlot"
+                                        Slots="@_saveSlots"
+                                        OnSave="HandleSaveState"
+                                        OnLoad="HandleLoadState"
+                                        OnSlotChange="s => { _currentSlot = s; StateHasChanged(); }" />
+                        break;
+                    case "cheat":
+                        <CheatCodePanel Cheats="_cheatCodes" OnCheatChanged="HandleCheatChanged" />
+                        break;
+                }
+            </div>
+        }
+    </div>
+
+    @* 底部控制栏 *@
+    @if (_isRomLoaded)
+    {
+        <ControlBar IsPaused="@_isPaused"
+                    SpeedMultiplier="@_speedMultiplier"
+                    Scale="@(_canvasScale.ToString())"
+                    AspectRatio="@_aspectRatio"
+                    RomName="@(_romInfo?.GameName ?? "")"
+                    MapperNo="@(_romInfo?.MapperNo ?? 0)"
+                    Region="@(_romInfo?.Region ?? "")"
+                    OnTogglePause="TogglePause"
+                    OnSoftReset="HandleSoftReset"
+                    OnHardReset="HandleHardReset"
+                    OnFullscreen="ToggleFullscreen"
+                    OnScreenshot="TakeScreenshot"
+                    OnToggleSavePanel="ToggleSavePanel"
+                    OnToggleCheatPanel="ToggleCheatPanel"
+                    SpeedMultiplierChanged="OnSpeedMultiplierChanged"
+                    ScaleChanged="OnScaleChanged"
+                    AspectRatioChanged="OnAspectRatioChanged" />
+    }
+
+    @* 快捷键参考弹窗 *@
+    @if (_showShortcuts)
+    {
+        <ShortcutReferenceModal OnClose="() => _showShortcuts = false" />
+    }
+
+    @* 错误提示 *@
+    <ErrorToast @ref="_errorToast" />
+</div>
+
+@code {
+    [Inject] private INESHostService? NesHost { get; set; }
+    [Inject] private IConfigurationService ConfigService { get; set; } = default!;
+    [Inject] private ISaveStateService SaveStateService { get; set; } = default!;
+    [Inject] private IRomStorageService RomStorage { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    [SupplyParameterFromQuery] private string? rom { get; set; }
+
+    private bool _isRomLoaded;
+    private bool _isPaused;
+    private bool _showFps = true;
+    private bool _sidePanelCollapsed = true;
+    private bool _isMobile;
+    private bool _showShortcuts;
+    private string _activePanel = "";
+    private string _romId = "";
+    private int _canvasScale = 2;
+    private string _aspectRatio = "8:7";
+    private string _speedMultiplier = "1";
+    private int _currentSlot;
+    private int _currentFps;
+    private byte[]? _currentFrame;
+    private RomHeaderInfo? _romInfo;
+    private List<SaveSlotInfo> _saveSlots = new();
+    private List<CheatCodeEntry> _cheatCodes = new();
+    private DotNetObjectReference<Emulator>? _dotNetRef;
+    private ErrorToast _errorToast = default!;
+
+    protected override void OnInitialized()
+    {
+        if (!string.IsNullOrEmpty(rom)) _ = LoadRom(rom);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // JS 互操作只能在 OnAfterRenderAsync 中进行（预渲染期间不可用）
+            _isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth < 768");
+            _dotNetRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("initNesInput", _dotNetRef);
+            // TODO: 阶段一连接 SignalR EmulatorHub 并监听 FrameReady 回调
+        }
+    }
+
+    // ===== ROM 加载 =====
+
+    private async Task LoadRom(string romId)
+    {
+        try
+        {
+            // TODO: 阶段一实现 — 调用 NesHost.LoadRomAsync(romId)
+            _romId = romId;
+            var info = RomStorage.GetRomInfo(romId);
+            if (info?.HeaderInfo is not null) _romInfo = info.HeaderInfo;
+            _saveSlots = SaveStateService.GetSlotsForRom(romId);
+            _isRomLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            _errorToast.Show("ROM 加载失败", ex.Message);
+        }
+    }
+
+    private async Task OnRomUploaded(RomUploadResult result)
+    {
+        if (result.Success && result.RomId is not null)
+            await LoadRom(result.RomId);
+        else
+            _errorToast.Show("上传失败", result.ErrorMessage ?? "未知错误");
+    }
+
+    // ===== 播放控制 =====
+
+    private void TogglePause()
+    {
+        _isPaused = !_isPaused;
+        if (_isPaused) NesHost?.Pause(); else NesHost?.Resume();
+    }
+
+    private void HandleSoftReset() { NesHost?.SoftReset(); }
+
+    private void HandleHardReset() { NesHost?.Reset(); }
+
+    private void OnSpeedMultiplierChanged(double speed)
+    {
+        _speedMultiplier = speed.ToString();
+        NesHost?.SetSpeedMultiplier(speed);
+    }
+
+    private void OnScaleChanged(int scale)
+    {
+        _canvasScale = scale;
+    }
+
+    private void OnAspectRatioChanged(string ratio)
+    {
+        _aspectRatio = ratio;
+    }
+
+    // ===== 画面 =====
+
+    private async void ToggleFullscreen()
+    {
+        await JS.InvokeVoidAsync("toggleFullscreen", "emulator-canvas-area");
+    }
+
+    private async void TakeScreenshot()
+    {
+        if (_currentFrame is null) return;
+        // TODO: 阶段一 — 将 _currentFrame 转为 PNG 并通过 JS 下载
+        await JS.InvokeVoidAsync("eval", "alert('截图功能将在下一阶段实现')");
+    }
+
+    // ===== 侧边面板 =====
+
+    private void ToggleSavePanel()
+    {
+        if (_sidePanelCollapsed || _activePanel != "savestate")
+        {
+            _sidePanelCollapsed = false;
+            _activePanel = "savestate";
+        }
+        else { CloseSidePanel(); }
+    }
+
+    private void ToggleCheatPanel()
+    {
+        if (_sidePanelCollapsed || _activePanel != "cheat")
+        {
+            _sidePanelCollapsed = false;
+            _activePanel = "cheat";
+        }
+        else { CloseSidePanel(); }
+    }
+
+    private void CloseSidePanel()
+    {
+        _sidePanelCollapsed = true;
+        _activePanel = "";
+    }
+
+    // ===== 存档 =====
+
+    private void HandleSaveState()
+    {
+        // TODO: 阶段一 — var data = NesHost.GetSaveState(); SaveStateService.SaveToSlot(_romId, _currentSlot, data);
+    }
+
+    private void HandleLoadState()
+    {
+        // TODO: 阶段一 — var data = SaveStateService.LoadFromSlot(_romId, _currentSlot); NesHost.LoadSaveState(data);
+    }
+
+    // ===== 金手指 =====
+
+    private void HandleCheatChanged() { /* TODO: 阶段四 */ }
+
+    // ===== 触屏手柄 =====
+
+    private void HandleVirtualButton(uint flags)
+    {
+        // TODO: 阶段二 — 通过 SignalR 将 flags 发送到服务端
+    }
+
+    // ===== 快捷键处理 =====
+
+    [JSInvokable]
+    public async Task OnKeyDown(string key)
+    {
+        switch (key)
+        {
+            case "Space": TogglePause(); break;
+            case "F5": HandleSaveState(); break;
+            case "F7": HandleLoadState(); break;
+            case "F6": HandleSoftReset(); break;
+            case "Tab": OnSpeedMultiplierChanged(4); break;
+            case "F1": _showShortcuts = !_showShortcuts; break;
+            case "Escape": CloseSidePanel(); _showShortcuts = false; break;
+            case "F11": ToggleFullscreen(); break;
+            case "F12": TakeScreenshot(); break;
+            default:
+                if (int.TryParse(key, out var slot) && slot >= 0 && slot <= 9)
+                {
+                    _currentSlot = slot;
+                }
+                break;
+        }
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnFrameReceived(byte[] pixelData)
+    {
+        _currentFrame = pixelData;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => _dotNetRef?.Dispose();
+}

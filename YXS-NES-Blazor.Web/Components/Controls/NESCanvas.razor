@@ -1,0 +1,46 @@
+@* 游戏画面 Canvas 渲染组件 *@
+
+<canvas id="nes-canvas" width="272" height="240"
+        style="width: @(_displayWidth)px; height: @(_displayHeight)px;"
+        @onclick="OnCanvasClick" @ondblclick="OnDoubleClick">
+</canvas>
+
+@code {
+    [Parameter] public byte[]? FrameData { get; set; }
+    [Parameter] public EventCallback OnFullscreen { get; set; }
+    [Parameter] public int Scale { get; set; } = 2;
+    [Parameter] public string AspectRatio { get; set; } = "8:7";
+    [Parameter] public bool FitToContainer { get; set; }
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private int _displayWidth = 512;
+    private int _displayHeight = 480;
+    private ElementReference _canvas;
+
+    protected override void OnParametersSet()
+    {
+        if (Scale > 0)
+        {
+            _displayWidth = 256 * Scale;
+            _displayHeight = 240 * Scale;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _canvas = await JS.InvokeAsync<ElementReference>("eval",
+                "document.getElementById('nes-canvas')");
+        }
+        if (FrameData is not null)
+        {
+            // 将 RGBA 像素数据写入 Canvas ImageData
+            await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", FrameData, 272, 240);
+        }
+    }
+
+    private void OnCanvasClick() { /* 可扩展：点击画面暂停等 */ }
+    private async void OnDoubleClick() => await OnFullscreen.InvokeAsync();
+}

@@ -1,0 +1,11 @@
+@* FPS 叠加显示 *@
+
+@if (Visible)
+{
+    <div class="fps-overlay">FPS: @Fps</div>
+}
+
+@code {
+    [Parameter] public int Fps { get; set; }
+    [Parameter] public bool Visible { get; set; } = true;
+}

@@ -1,0 +1,121 @@
+@* 底部控制栏 — NES 控制台面板风格 *@
+
+<div class="control-bar">
+    @* 播放控制组 *@
+    <div class="nes-ctrl-group">
+        <span class="nes-ctrl-label">控制</span>
+        <button class="nes-ctrl-btn @(IsPaused ? "nes-ctrl-play" : "nes-ctrl-pause")"
+                @onclick="OnTogglePause"
+                title="@(IsPaused ? "开始 (Space)" : "暂停 (Space)")">
+            @(IsPaused ? "▶" : "⏸")
+        </button>
+        <button class="nes-ctrl-btn" @onclick="OnSoftReset"
+                title="软复位 (F6)">↺</button>
+        <button class="nes-ctrl-btn" @onclick="OnHardReset"
+                title="硬复位 (Ctrl+R)">↻</button>
+    </div>
+
+    <span class="nes-ctrl-divider"></span>
+
+    @* 速度选择 *@
+    <div class="nes-ctrl-group">
+        <span class="nes-ctrl-label">速度</span>
+        <select class="nes-select" value="@SpeedMultiplier"
+                @onchange="OnSpeedValueChanged">
+            <option value="0.5">0.5x</option>
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="3">3x</option>
+            <option value="4">4x</option>
+        </select>
+    </div>
+
+    <span class="nes-ctrl-divider"></span>
+
+    @* 画面设置组 *@
+    <div class="nes-ctrl-group">
+        <span class="nes-ctrl-label">缩放</span>
+        <select class="nes-select" value="@Scale"
+                @onchange="OnScaleValueChanged">
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="3">3x</option>
+            <option value="4">4x</option>
+            <option value="0">适应</option>
+        </select>
+    </div>
+
+    <div class="nes-ctrl-group">
+        <span class="nes-ctrl-label">比例</span>
+        <select class="nes-select" value="@AspectRatio"
+                @onchange="OnAspectRatioValueChanged">
+            <option value="8:7">8:7</option>
+            <option value="4:3">4:3</option>
+        </select>
+    </div>
+
+    <span class="nes-ctrl-divider"></span>
+
+    @* 功能按钮组 *@
+    <div class="nes-ctrl-group">
+        <button class="nes-ctrl-btn" @onclick="OnFullscreen"
+                title="全屏 (F11 / 双击画面)">🗖</button>
+        <button class="nes-ctrl-btn" @onclick="OnScreenshot"
+                title="截图 (F12)">📷</button>
+        <button class="nes-ctrl-btn" @onclick="OnToggleSavePanel"
+                title="存档管理 (F5)">💾</button>
+        <button class="nes-ctrl-btn" @onclick="OnToggleCheatPanel"
+                title="金手指">🧀</button>
+    </div>
+
+    @* ROM 状态信息条 *@
+    @if (!string.IsNullOrEmpty(RomName))
+    {
+        <div class="rom-status-bar">
+            <span>@RomName</span>
+            <span class="rom-status-meta">MAP @MapperNo · @Region</span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public bool IsPaused { get; set; }
+    [Parameter] public string SpeedMultiplier { get; set; } = "1";
+    [Parameter] public string Scale { get; set; } = "2";
+    [Parameter] public string AspectRatio { get; set; } = "8:7";
+    [Parameter] public string RomName { get; set; } = "";
+    [Parameter] public int MapperNo { get; set; }
+    [Parameter] public string Region { get; set; } = "";
+
+    [Parameter] public EventCallback OnTogglePause { get; set; }
+    [Parameter] public EventCallback OnSoftReset { get; set; }
+    [Parameter] public EventCallback OnHardReset { get; set; }
+    [Parameter] public EventCallback OnFullscreen { get; set; }
+    [Parameter] public EventCallback OnScreenshot { get; set; }
+    [Parameter] public EventCallback OnToggleSavePanel { get; set; }
+    [Parameter] public EventCallback OnToggleCheatPanel { get; set; }
+
+    [Parameter] public EventCallback<double> SpeedMultiplierChanged { get; set; }
+    [Parameter] public EventCallback<int> ScaleChanged { get; set; }
+    [Parameter] public EventCallback<string> AspectRatioChanged { get; set; }
+
+    private async Task OnSpeedValueChanged(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString() ?? "1";
+        if (double.TryParse(value, out var s))
+            await SpeedMultiplierChanged.InvokeAsync(s);
+    }
+
+    private async Task OnScaleValueChanged(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString() ?? "2";
+        if (int.TryParse(value, out var s))
+            await ScaleChanged.InvokeAsync(s);
+    }
+
+    private async Task OnAspectRatioValueChanged(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString() ?? "8:7";
+        await AspectRatioChanged.InvokeAsync(value);
+    }
+}

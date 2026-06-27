@@ -1,0 +1,121 @@
+// emulatorInput.js — 键盘事件捕获 + Gamepad API 轮询
+// 将用户输入转换为 NES 按钮标志
+
+const NES_BUTTONS = {
+    UP: 1, DOWN: 2, LEFT: 4, RIGHT: 8,
+    A: 16, B: 32, SELECT: 64, START: 128,
+    MIC: 256
+};
+
+// 默认键位映射
+const defaultKeyMap = {
+    'ArrowUp': 'UP', 'KeyW': 'UP',
+    'ArrowDown': 'DOWN', 'KeyS': 'DOWN',
+    'ArrowLeft': 'LEFT', 'KeyA': 'LEFT',
+    'ArrowRight': 'RIGHT', 'KeyD': 'RIGHT',
+    'KeyK': 'A', 'KeyX': 'A',
+    'KeyJ': 'B', 'KeyZ': 'B',
+    'Enter': 'START', 'ShiftRight': 'START',
+    'ShiftLeft': 'SELECT', 'Space': 'SELECT'
+};
+
+// 快捷键映射 (不产生输入标志，而是触发页面功能)
+const shortcutKeys = {
+    'Space': 'Space',       // 开始/暂停
+    'F5': 'F5',            // 存档
+    'F6': 'F6',            // 软复位
+    'F7': 'F7',            // 读档
+    'F1': 'F1',            // 快捷键参考
+    'F11': 'F11',          // 全屏
+    'F12': 'F12',          // 截图
+    'Tab': 'Tab',          // 快进
+    'Escape': 'Escape',    // 关闭弹窗
+    'Digit0': '0', 'Digit1': '1', 'Digit2': '2', 'Digit3': '3', 'Digit4': '4',
+    'Digit5': '5', 'Digit6': '6', 'Digit7': '7', 'Digit8': '8', 'Digit9': '9'
+};
+
+let currentFlags = 0;
+let dotNetRef = null;
+
+window.initNesInput = function (dotNetObjectRef) {
+    dotNetRef = dotNetObjectRef;
+
+    // 键盘按下
+    document.addEventListener('keydown', function (e) {
+        const key = e.code;
+
+        // 先检查是否是快捷键
+        if (shortcutKeys[key]) {
+            e.preventDefault();
+            if (dotNetRef) {
+                dotNetRef.invokeMethodAsync('OnKeyDown', shortcutKeys[key]);
+            }
+            // Space/Tab/F1/F5/F6/F7/F11/F12 不作为游戏输入
+            if (['Space', 'F1', 'F5', 'F6', 'F7', 'F11', 'F12', 'Tab', 'Escape'].includes(key)) {
+                return;
+            }
+        }
+
+        // 游戏按键映射
+        const btn = defaultKeyMap[key];
+        if (btn && NES_BUTTONS[btn]) {
+            currentFlags |= NES_BUTTONS[btn];
+            e.preventDefault();
+        }
+
+        // 阻止方向键和空格的默认行为
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(key)) {
+            e.preventDefault();
+        }
+    });
+
+    // 键盘释放
+    document.addEventListener('keyup', function (e) {
+        const key = e.code;
+        const btn = defaultKeyMap[key];
+        if (btn && NES_BUTTONS[btn]) {
+            currentFlags &= ~NES_BUTTONS[btn];
+        }
+
+        // Tab 释放时恢复速度
+        if (key === 'Tab' && dotNetRef) {
+            // 速度恢复由页面端处理
+        }
+    });
+};
+
+// 手柄轮询
+let gamepadInterval = null;
+
+window.startGamepadPolling = function () {
+    if (gamepadInterval) return;
+    gamepadInterval = setInterval(function () {
+        const gamepads = navigator.getGamepads();
+        for (const gp of gamepads) {
+            if (!gp) continue;
+            // D-Pad (axes)
+            if (gp.axes[0] < -0.5) currentFlags |= NES_BUTTONS.LEFT;
+            else if (gp.axes[0] > 0.5) currentFlags |= NES_BUTTONS.RIGHT;
+            else { currentFlags &= ~NES_BUTTONS.LEFT; currentFlags &= ~NES_BUTTONS.RIGHT; }
+            if (gp.axes[1] < -0.5) currentFlags |= NES_BUTTONS.UP;
+            else if (gp.axes[1] > 0.5) currentFlags |= NES_BUTTONS.DOWN;
+            else { currentFlags &= ~NES_BUTTONS.UP; currentFlags &= ~NES_BUTTONS.DOWN; }
+            // Face buttons
+            if (gp.buttons[0] && gp.buttons[0].pressed) currentFlags |= NES_BUTTONS.A; else currentFlags &= ~NES_BUTTONS.A;
+            if (gp.buttons[1] && gp.buttons[1].pressed) currentFlags |= NES_BUTTONS.B; else currentFlags &= ~NES_BUTTONS.B;
+            if (gp.buttons[8] && gp.buttons[8].pressed) currentFlags |= NES_BUTTONS.SELECT; else currentFlags &= ~NES_BUTTONS.SELECT;
+            if (gp.buttons[9] && gp.buttons[9].pressed) currentFlags |= NES_BUTTONS.START; else currentFlags &= ~NES_BUTTONS.START;
+        }
+    }, 50);
+};
+
+window.stopGamepadPolling = function () {
+    if (gamepadInterval) {
+        clearInterval(gamepadInterval);
+        gamepadInterval = null;
+    }
+};
+
+window.getCurrentInputFlags = function () {
+    return currentFlags;
+};

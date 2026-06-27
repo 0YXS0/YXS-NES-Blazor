@@ -1,0 +1,99 @@
+@* 模拟器设置面板 — NES 复古风格 *@
+@inject IConfigurationService Config
+
+<div class="nes-settings-section">
+    <h3 class="nes-section-title">
+        <span class="nes-section-icon" aria-hidden="true">⚡</span>
+        模拟器设置
+    </h3>
+    <p class="nes-section-desc">调整模拟核心的制式、帧率与行为参数</p>
+
+    @* ── 制式 ── *@
+    <div class="nes-field">
+        <label class="nes-field-label">制式</label>
+        <div class="nes-radio-row">
+            <label class="nes-radio-card @(_region == "NTSC" ? "selected" : "")">
+                <input type="radio" name="region" value="NTSC"
+                       checked="@(_region == "NTSC")"
+                       @onchange="OnRegionChange" />
+                <span class="nes-radio-indicator"></span>
+                <span class="nes-radio-content">
+                    <span class="nes-radio-label">NTSC</span>
+                    <span class="nes-radio-desc">60Hz · 美版/日版</span>
+                </span>
+            </label>
+            <label class="nes-radio-card @(_region == "PAL" ? "selected" : "")">
+                <input type="radio" name="region" value="PAL"
+                       checked="@(_region == "PAL")"
+                       @onchange="OnRegionChange" />
+                <span class="nes-radio-indicator"></span>
+                <span class="nes-radio-content">
+                    <span class="nes-radio-label">PAL</span>
+                    <span class="nes-radio-desc">50Hz · 欧版</span>
+                </span>
+            </label>
+        </div>
+    </div>
+
+    @* ── 限速 FPS ── *@
+    <div class="nes-field-row-dual">
+        <div class="nes-field">
+            <label class="nes-field-label">限速 FPS</label>
+            <input type="number" class="nes-number" min="30" max="240" step="10"
+                   @bind="_fpsLimit" />
+            <span class="nes-field-hint">建议 60~120，0 为不限速</span>
+        </div>
+    </div>
+
+    @* ── 开关项 ── *@
+    <div class="nes-field nes-field-row">
+        <label class="nes-toggle" for="chkAFS">
+            <input type="checkbox" class="nes-toggle-input" id="chkAFS" @bind="_autoFrameSkip" />
+            <span class="nes-toggle-track">
+                <span class="nes-toggle-thumb"></span>
+            </span>
+            <span class="nes-toggle-label">自动跳帧</span>
+        </label>
+        <span class="nes-field-hint" style="margin-left:0.5rem;">性能不足时自动跳过渲染帧以保持速度</span>
+    </div>
+
+    <div class="nes-field nes-field-row">
+        <label class="nes-toggle" for="chk4P">
+            <input type="checkbox" class="nes-toggle-input" id="chk4P" @bind="_fourPlayer" />
+            <span class="nes-toggle-track">
+                <span class="nes-toggle-thumb"></span>
+            </span>
+            <span class="nes-toggle-label">四人模式</span>
+        </label>
+        <span class="nes-field-hint" style="margin-left:0.5rem;">启用 4 人同时游戏的配件模拟（如 Four Score）</span>
+    </div>
+
+    <div class="nes-field nes-field-row">
+        <label class="nes-toggle" for="chkIllegal">
+            <input type="checkbox" class="nes-toggle-input" id="chkIllegal" @bind="_illegalOp" />
+            <span class="nes-toggle-track">
+                <span class="nes-toggle-thumb"></span>
+            </span>
+            <span class="nes-toggle-label">启用非法指令</span>
+        </label>
+        <span class="nes-field-hint" style="margin-left:0.5rem;">启用 6502 未文档化指令模拟（部分游戏依赖）</span>
+    </div>
+</div>
+
+@code {
+    private string _region = "NTSC";
+    private bool _autoFrameSkip = true, _fourPlayer, _illegalOp;
+    private int _fpsLimit = 120;
+
+    protected override void OnInitialized()
+    {
+        var e = Config.GetConfig().emulator;
+        _autoFrameSkip = e.bAutoFrameSkip; _fpsLimit = e.nThrottleFPS;
+        _fourPlayer = e.bFourPlayer; _illegalOp = e.bIllegalOp;
+    }
+
+    private void OnRegionChange(ChangeEventArgs e)
+    {
+        _region = e.Value?.ToString() ?? "NTSC";
+    }
+}

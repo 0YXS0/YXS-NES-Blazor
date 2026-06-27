@@ -1,0 +1,489 @@
+@page "/library"
+@rendermode InteractiveServer
+
+<PageTitle>游戏库 — YXS-NES</PageTitle>
+
+<div class="library-page">
+    @* ======== 页头 ======== *@
+    <header class="library-header">
+        <h1 class="library-title">游戏库</h1>
+        <p class="library-subtitle">管理你的 NES 游戏收藏</p>
+    </header>
+
+    @* ======== 工具栏 ======== *@
+    <div class="library-toolbar">
+        @* 搜索框 *@
+        <div class="library-search">
+            <span class="library-search-icon">🔍</span>
+            <input class="library-search-input"
+                   type="text"
+                   placeholder="搜索游戏名称..."
+                   @bind="_search"
+                   @bind:event="oninput"
+                   @onkeyup="OnSearchKeyUp" />
+            @if (!string.IsNullOrEmpty(_search))
+            {
+                <button class="library-search-clear" @onclick="ClearSearch" title="清除">✕</button>
+            }
+        </div>
+
+        @* 排序下拉 *@
+        <select class="library-select" @bind="_sortBy" @bind:after="ApplyFilter">
+            <option value="time">🕐 最近上传</option>
+            <option value="name">🔤 名称排序</option>
+            <option value="size">📦 文件大小</option>
+        </select>
+
+        @* 视图切换 *@
+        <div class="library-view-toggle">
+            <button class="library-view-btn @(_viewMode == "grid" ? "active" : "")"
+                    @onclick="SetGridView" title="网格视图">
+                ▦
+            </button>
+            <button class="library-view-btn @(_viewMode == "list" ? "active" : "")"
+                    @onclick="SetListView" title="列表视图">
+                ☰
+            </button>
+        </div>
+
+        @* 上传按钮 *@
+        <button class="library-btn-upload" @onclick="ShowUpload">
+            <span class="library-btn-icon">📤</span>
+            <span>上传 ROM</span>
+        </button>
+    </div>
+
+    @* ======== 标签筛选 ======== *@
+    <div class="library-tags">
+        @foreach (var tag in _tags)
+        {
+            <button class="library-tag @(tag.Key == _activeTag ? "active" : "")"
+                    @onclick="() => SetTag(tag.Key)">
+                @tag.Label
+                @if (tag.Count.HasValue)
+                {
+                    <span class="library-tag-count">@tag.Count</span>
+                }
+            </button>
+        }
+    </div>
+
+    @* ======== 游戏列表区 — CRT 屏幕框 ======== *@
+    <div class="library-crt">
+        <div class="library-crt-screen @(_viewMode)">
+            @if (_filteredRoms.Any())
+            {
+                @* 网格/列表视图 *@
+                if (_viewMode == "grid")
+                {
+                    <div class="library-grid">
+                        @foreach (var rom in PagedRoms)
+                        {
+                            <div class="cartridge-card @(IsFavorite(rom) ? "favorite" : "")"
+                                 @onclick="() => PlayRom(rom.RomId)"
+                                 @onclick:preventDefault="false"
+                                 title="@(rom.GameName ?? rom.FileName)">
+                                @* 卡带顶部握持凹槽 *@
+                                <div class="cartridge-notch"></div>
+
+                                @* 卡带标签区 *@
+                                <div class="cartridge-label">
+                                    <div class="cartridge-label-cover">
+                                        <span class="cartridge-label-icon">🎮</span>
+                                    </div>
+                                    <div class="cartridge-label-title">@(rom.GameName ?? rom.FileName)</div>
+                                    <div class="cartridge-label-meta">
+                                        <span>Mapper #@(rom.HeaderInfo?.MapperNo ?? 0)</span>
+                                        <span class="cartridge-label-dot">·</span>
+                                        <span>@SizeToString(rom.FileSize)</span>
+                                    </div>
+                                </div>
+
+                                @* 卡带底部金手指 *@
+                                <div class="cartridge-pins"></div>
+
+                                @* 卡带操作按钮 (浮层) *@
+                                <div class="cartridge-actions" @onclick:stopPropagation="true">
+                                    <button class="cartridge-btn cartridge-btn-favorite"
+                                            @onclick="() => ToggleFavorite(rom)"
+                                            title="@FavoriteTitle(rom)">
+                                        @FavoriteIcon(rom)
+                                    </button>
+                                    <button class="cartridge-btn cartridge-btn-delete"
+                                            @onclick="() => ConfirmDelete(rom)"
+                                            title="删除">
+                                        🗑
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    @* 列表视图 *@
+                    <div class="library-list">
+                        @foreach (var rom in PagedRoms)
+                        {
+                            <div class="library-list-row @(IsFavorite(rom) ? "favorite" : "")"
+                                 @onclick="() => PlayRom(rom.RomId)">
+                                <div class="list-row-icon">🎮</div>
+                                <div class="list-row-info">
+                                    <div class="list-row-name">@(rom.GameName ?? rom.FileName)</div>
+                                    <div class="list-row-meta">
+                                        <span>Mapper #@(rom.HeaderInfo?.MapperNo ?? 0)</span>
+                                        <span>·</span>
+                                        <span>@SizeToString(rom.FileSize)</span>
+                                        <span>·</span>
+                                        <span>@FormatDate(rom.UploadedAt)</span>
+                                    </div>
+                                </div>
+                                <div class="list-row-actions" @onclick:stopPropagation="true">
+                                    <button class="cartridge-btn cartridge-btn-favorite"
+                                            @onclick="() => ToggleFavorite(rom)"
+                                            title="@FavoriteTitle(rom)">
+                                        @FavoriteIcon(rom)
+                                    </button>
+                                    <button class="cartridge-btn cartridge-btn-delete"
+                                            @onclick="() => ConfirmDelete(rom)"
+                                            title="删除">
+                                        🗑
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+            else
+            {
+                @* 空状态 — 雪花屏 *@
+                <div class="library-empty">
+                    <div class="library-empty-tv">
+                        <div class="library-empty-static"></div>
+                        <span class="library-empty-text">NO SIGNAL</span>
+                    </div>
+                    <p class="library-empty-hint">
+                        @(string.IsNullOrEmpty(_search) ? "游戏库中还没有 ROM 文件" : "没有找到匹配的游戏")
+                    </p>
+                    @if (string.IsNullOrEmpty(_search))
+                    {
+                        <button class="library-btn-upload" @onclick="ShowUpload">
+                            <span class="library-btn-icon">📤</span>
+                            <span>上传第一个 ROM</span>
+                        </button>
+                    }
+                    else
+                    {
+                        <button class="library-btn-secondary" @onclick="ClearSearch">
+                            清除搜索
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+        @* CRT 扫描线覆盖 *@
+        <div class="library-crt-scanlines"></div>
+    </div>
+
+    @* ======== 底栏：统计 + 分页 ======== *@
+    <div class="library-footer">
+        <div class="library-footer-count">
+            <span class="library-footer-num">@_filteredRoms.Count</span>
+            <span class="library-footer-label">/ @_allRoms.Count 个游戏</span>
+        </div>
+
+        @if (_totalPages > 1)
+        {
+            <div class="library-footer-pages">
+                <button class="library-page-btn @(_currentPage <= 1 ? "disabled" : "")"
+                        @onclick="() => GoToPage(_currentPage - 1)"
+                        disabled="@(_currentPage <= 1)">
+                    ◀ 上页
+                </button>
+
+                @foreach (var pg in GetVisiblePages())
+                {
+                    if (pg == -1)
+                    {
+                        <span class="library-page-ellipsis">&hellip;</span>
+                    }
+                    else
+                    {
+                        <button class="library-page-num @PageNumClass(pg)"
+                                @onclick="() => GoToPage(pg)">
+                            @pg
+                        </button>
+                    }
+                }
+
+                <button class="library-page-btn @(_currentPage >= _totalPages ? "disabled" : "")"
+                        @onclick="() => GoToPage(_currentPage + 1)"
+                        disabled="@(_currentPage >= _totalPages)">
+                    下页 ▶
+                </button>
+            </div>
+        }
+    </div>
+
+    @* ======== 上传弹窗 ======== *@
+    @if (_showUpload)
+    {
+        <div class="library-modal-backdrop" @onclick="HideUpload">
+            <div class="library-modal" @onclick:stopPropagation="true">
+                <div class="library-modal-header">
+                    <h2 class="library-modal-title">插入新卡带</h2>
+                    <button class="library-modal-close" @onclick="HideUpload">✕</button>
+                </div>
+                <div class="library-modal-body">
+                    <p class="library-modal-hint">支持 .nes / .fds / .nsf 格式，最大 10MB</p>
+                    <RomUploader OnUploaded="OnRomUploaded" />
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ======== 删除确认弹窗 ======== *@
+    @if (_deleteTarget is not null)
+    {
+        <div class="library-modal-backdrop" @onclick="CancelDelete">
+            <div class="library-modal library-modal-sm" @onclick:stopPropagation="true">
+                <div class="library-modal-header">
+                    <h2 class="library-modal-title">取出卡带</h2>
+                    <button class="library-modal-close" @onclick="CancelDelete">✕</button>
+                </div>
+                <div class="library-modal-body">
+                    <p class="library-modal-confirm-text">
+                        确定要删除 <strong>@(_deleteTarget.GameName ?? _deleteTarget.FileName)</strong> 吗？
+                    </p>
+                    <p class="library-modal-confirm-hint">此操作不可撤销，游戏和存档将被永久删除。</p>
+                </div>
+                <div class="library-modal-footer">
+                    <button class="library-btn-secondary" @onclick="CancelDelete">取消</button>
+                    <button class="library-btn-danger" @onclick="ExecuteDelete">
+                        <span>🗑</span>
+                        <span>确认删除</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Inject] private IRomStorageService RomStorage { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private string _search = "";
+    private string _sortBy = "time";
+    private string _viewMode = "grid";
+    private string _activeTag = "all";
+    private bool _showUpload;
+    private RomFileInfo? _deleteTarget;
+    private int _currentPage = 1;
+    private const int PageSize = 20;
+
+    private List<RomFileInfo> _allRoms = new();
+    private List<RomFileInfo> _filteredRoms = new();
+    private HashSet<string> _favoriteIds = new();
+    private int _totalPages => Math.Max(1, (int)Math.Ceiling(_filteredRoms.Count / (double)PageSize));
+
+    private bool IsFavorite(RomFileInfo rom) => _favoriteIds.Contains(rom.RomId);
+
+    private record TagItem(string Key, string Label, int? Count = null);
+
+    private TagItem[] _tags = Array.Empty<TagItem>();
+
+    protected override void OnInitialized()
+    {
+        _allRoms = RomStorage.GetRomList();
+        BuildTags();
+        ApplyFilter();
+    }
+
+    private void BuildTags()
+    {
+        var tags = new List<TagItem>
+        {
+            new("all", "全部", _allRoms.Count),
+            new("recent", "最近", _allRoms.Count),
+            new("favorites", "收藏 ⭐", _favoriteIds.Count),
+        };
+
+        // 从 Mapper 信息派生分类标签
+        var mapperGroups = _allRoms
+            .Where(r => r.HeaderInfo?.MapperNo is not null)
+            .Select(r => r.HeaderInfo!.MapperNo)
+            .Distinct()
+            .ToList();
+
+        if (mapperGroups.Any())
+        {
+            tags.Add(new("mapper", $"Mapper ({mapperGroups.Count} 种)"));
+        }
+
+        _tags = tags.ToArray();
+    }
+
+    private void ApplyFilter()
+    {
+        var query = _allRoms.AsEnumerable();
+
+        // 搜索过滤
+        if (!string.IsNullOrEmpty(_search))
+        {
+            query = query.Where(r =>
+                (r.GameName ?? r.FileName).Contains(_search, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // 标签过滤
+        query = _activeTag switch
+        {
+            "recent" => query.OrderByDescending(r => r.UploadedAt),
+            "favorites" => query.Where(r => _favoriteIds.Contains(r.RomId)),
+            _ => query
+        };
+
+        // 排序 (非标签排序时生效)
+        if (_activeTag is "all" or "mapper")
+        {
+            query = _sortBy switch
+            {
+                "name" => query.OrderBy(r => r.GameName ?? r.FileName),
+                "size" => query.OrderBy(r => r.FileSize),
+                _ => query.OrderByDescending(r => r.UploadedAt)
+            };
+        }
+
+        _filteredRoms = query.ToList();
+        _currentPage = 1;
+    }
+
+    private IEnumerable<RomFileInfo> PagedRoms =>
+        _filteredRoms.Skip((_currentPage - 1) * PageSize).Take(PageSize);
+
+    private void OnSearchKeyUp(KeyboardEventArgs e)
+    {
+        ApplyFilter();
+    }
+
+    private void ClearSearch()
+    {
+        _search = "";
+        ApplyFilter();
+    }
+
+    private void SetTag(string tag)
+    {
+        _activeTag = tag;
+        ApplyFilter();
+    }
+
+    private void SetGridView() => _viewMode = "grid";
+    private void SetListView() => _viewMode = "list";
+
+    private string FavoriteIcon(RomFileInfo rom) => IsFavorite(rom) ? "⭐" : "☆";
+    private string FavoriteTitle(RomFileInfo rom) => IsFavorite(rom) ? "取消收藏" : "收藏";
+    private string PageNumClass(int pg) => pg == _currentPage ? "active" : "";
+
+    private void PlayRom(string romId) => Nav.NavigateTo($"/emulator?rom={romId}");
+
+    private void ToggleFavorite(RomFileInfo rom)
+    {
+        if (_favoriteIds.Contains(rom.RomId))
+            _favoriteIds.Remove(rom.RomId);
+        else
+            _favoriteIds.Add(rom.RomId);
+
+        BuildTags();
+        ApplyFilter();
+    }
+
+    private void ShowUpload() => _showUpload = true;
+
+    private void HideUpload()
+    {
+        _showUpload = false;
+    }
+
+    private void OnRomUploaded(RomUploadResult result)
+    {
+        _showUpload = false;
+        if (result.Success)
+        {
+            _allRoms = RomStorage.GetRomList();
+            BuildTags();
+            ApplyFilter();
+        }
+    }
+
+    private void ConfirmDelete(RomFileInfo rom)
+    {
+        _deleteTarget = rom;
+    }
+
+    private void CancelDelete()
+    {
+        _deleteTarget = null;
+    }
+
+    private async Task ExecuteDelete()
+    {
+        if (_deleteTarget is null) return;
+        var rom = _deleteTarget;
+        _deleteTarget = null;
+
+        await RomStorage.DeleteRomAsync(rom.RomId);
+        _allRoms = RomStorage.GetRomList();
+        BuildTags();
+        ApplyFilter();
+    }
+
+    private void GoToPage(int page)
+    {
+        if (page < 1 || page > _totalPages) return;
+        _currentPage = page;
+    }
+
+    private IEnumerable<int> GetVisiblePages()
+    {
+        // 生成智能页码列表 (含省略号)
+        if (_totalPages <= 7)
+        {
+            return Enumerable.Range(1, _totalPages);
+        }
+
+        var pages = new List<int>();
+        pages.Add(1);
+
+        if (_currentPage > 3)
+        {
+            pages.Add(-1); // 省略号
+        }
+
+        var start = Math.Max(2, _currentPage - 1);
+        var end = Math.Min(_totalPages - 1, _currentPage + 1);
+
+        for (var i = start; i <= end; i++)
+        {
+            pages.Add(i);
+        }
+
+        if (_currentPage < _totalPages - 2)
+        {
+            pages.Add(-1); // 省略号
+        }
+
+        pages.Add(_totalPages);
+        return pages;
+    }
+
+    private static string FormatDate(DateTime dt) => dt.ToString("yyyy-MM-dd");
+
+    private static string SizeToString(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes}B",
+        < 1024 * 1024 => $"{bytes / 1024}KB",
+        _ => $"{bytes / (1024 * 1024)}MB"
+    };
+}

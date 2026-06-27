@@ -1,0 +1,106 @@
+@* 联机玩家列表 — NES 控制器端口风格 *@
+
+<div class="player-list">
+    @* 列表头 *@
+    <div class="pl-header">
+        <h6 class="pl-title">CONTROLLER @Players.Count(p => p.IsConnected) / @Players.Count</h6>
+        @if (IsHost)
+        {
+            <span class="pl-host-badge" title="你是房主">
+                <span class="pl-host-star">★</span>HOST
+            </span>
+        }
+    </div>
+
+    @* 玩家槽位 *@
+    <div class="pl-slots">
+        @foreach (var player in Players)
+        {
+            var portNum = player.SlotIndex + 1;
+            var isHost = player.Role == PlayerRole.Host;
+            var isSpectator = player.Role == PlayerRole.Spectator;
+            var isConnected = player.IsConnected;
+
+            <div class="pl-slot @(isHost ? "slot-host" : "") @(isSpectator ? "slot-spec" : "") @(!isConnected ? "slot-offline" : "")">
+                @* 端口号 — NES 风格 1P / 2P *@
+                <div class="pl-port">
+                    <span class="pl-port-num">@portNum</span>
+                    <span class="pl-port-label">P</span>
+                </div>
+
+                @* 玩家信息 *@
+                <div class="pl-info">
+                    <div class="pl-name-row">
+                        @if (isHost)
+                        {
+                            <span class="pl-crown" title="房主">👑</span>
+                        }
+                        else if (isSpectator)
+                        {
+                            <span class="pl-eye" title="观战中">👁</span>
+                        }
+                        <span class="pl-name">@(player.Nickname ?? $"P{portNum}")</span>
+                    </div>
+                    @if (isSpectator)
+                    {
+                        <span class="pl-tag spec-tag">观战</span>
+                    }
+                </div>
+
+                @* 信号强度表 *@
+                <div class="pl-signal" title="延迟 @(player.LatencyMs >= 0 ? $"{player.LatencyMs}ms" : "---")">
+                    @if (isConnected && player.LatencyMs >= 0)
+                    {
+                        var level = player.LatencyMs switch { < 20 => 4, < 50 => 3, < 100 => 2, _ => 1 };
+                        <div class="signal-bars signal-lvl-@level">
+                            <span class="signal-bar"></span>
+                            <span class="signal-bar"></span>
+                            <span class="signal-bar"></span>
+                            <span class="signal-bar"></span>
+                        </div>
+                        <span class="signal-ms @LatencyClass(player.LatencyMs)">@player.LatencyMs</span>
+                    }
+                    else
+                    {
+                        <span class="signal-no">---</span>
+                    }
+                </div>
+
+                @* 连接指示灯 *@
+                <div class="pl-led @(isConnected ? "led-live" : "led-dead")"
+                     title="@(isConnected ? "已连接" : "未连接")"></div>
+            </div>
+        }
+    </div>
+
+    @* 底部延迟汇总 *@
+    @if (Players.Any(p => p.IsConnected))
+    {
+        <div class="pl-summary">
+            <div class="pl-summary-title">SIGNAL</div>
+            @foreach (var player in Players.Where(p => p.IsConnected))
+            {
+                var name = player.Nickname ?? $"P{(player.SlotIndex + 1)}";
+                <div class="pl-summary-row">
+                    <span class="pl-summary-name">@name</span>
+                    <span class="pl-summary-val @LatencyClass(player.LatencyMs)">
+                        @(player.LatencyMs >= 0 ? $"{player.LatencyMs}ms" : "---")
+                    </span>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public List<PlayerSlot> Players { get; set; } = new();
+    [Parameter] public bool IsHost { get; set; }
+
+    private static string LatencyClass(long ms) => ms switch
+    {
+        < 0 => "",
+        < 30 => "sig-ok",
+        < 80 => "sig-warn",
+        _ => "sig-bad"
+    };
+}

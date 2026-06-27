@@ -1,0 +1,86 @@
+@page "/settings"
+@rendermode InteractiveServer
+@inject IConfigurationService ConfigService
+
+<PageTitle>系统设置 — YXS-NES-Blazor</PageTitle>
+
+<div class="settings-page">
+    @* ── 页头 ── *@
+    <header class="settings-header">
+        <h1 class="settings-title">系统设置</h1>
+        <p class="settings-subtitle">调整模拟器和游戏体验</p>
+    </header>
+
+    @* ── 主体：左侧标签 + 右侧内容 ── *@
+    <div class="settings-layout">
+        @* 左侧标签导航 *@
+        <nav class="settings-tabs" role="tablist">
+            @foreach (var tab in _tabs)
+            {
+                <button type="button"
+                        class="settings-tab @(tab.Key == _activeTab ? "active" : "")"
+                        role="tab"
+                        aria-selected="@(tab.Key == _activeTab)"
+                        @onclick="() => _activeTab = tab.Key"
+                        title="@tab.Label">
+                    <span class="settings-tab-icon" aria-hidden="true">@tab.Icon</span>
+                    <span class="settings-tab-label">@tab.Label</span>
+                </button>
+            }
+        </nav>
+
+        @* 右侧内容区 *@
+        <div class="settings-content">
+            <div class="settings-crt">
+                <div class="settings-crt-screen">
+                    @switch (_activeTab)
+                    {
+                        case "video":
+                            <VideoConfigPanel />
+                            break;
+                        case "audio":
+                            <AudioConfigPanel />
+                            break;
+                        case "emulator":
+                            <EmulatorConfigPanel />
+                            break;
+                        case "input":
+                            <InputConfigPanel />
+                            break;
+                        case "shortcut":
+                            <ShortcutConfigPanel />
+                            break;
+                    }
+                </div>
+                @* 扫描线覆盖 *@
+                <div class="settings-crt-scanlines" aria-hidden="true"></div>
+            </div>
+
+            @* ── 底部操作栏 ── *@
+            <div class="settings-actions">
+                <button type="button" class="nes-btn nes-btn-primary" @onclick="SaveSettings">
+                    <span aria-hidden="true">💾</span> 保存设置
+                </button>
+                <button type="button" class="nes-btn nes-btn-secondary" @onclick="ResetDefaults">
+                    <span aria-hidden="true">↺</span> 恢复默认
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string _activeTab = "video";
+
+    private static readonly (string Key, string Label, string Icon)[] _tabs =
+    {
+        ("video",     "图像",   "🖥"),
+        ("audio",     "声音",   "🔊"),
+        ("emulator",  "模拟器", "⚡"),
+        ("input",     "控制器", "🎮"),
+        ("shortcut",  "快捷键", "⌨"),
+    };
+
+    private void SaveSettings() => ConfigService.SaveConfig();
+    private void ResetDefaults() => ConfigService.ResetToDefaults();
+}

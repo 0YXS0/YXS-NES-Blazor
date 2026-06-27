@@ -1,0 +1,56 @@
+@* 错误提示 — 右下角弹出通知 *@
+
+@if (_visible)
+{
+    <div class="error-toast @(_isClosing ? "toast-closing" : "")" @onclick="Dismiss">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <div class="fw-bold">@Title</div>
+                <div class="small">@Message</div>
+            </div>
+            <button class="btn-close btn-close-white ms-2" @onclick="Dismiss" style="font-size:0.6rem;"></button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string Title { get; set; } = "⚠ 提示";
+    [Parameter] public string Message { get; set; } = "";
+    [Parameter] public int AutoHideMs { get; set; } = 3000;
+
+    private bool _visible;
+    private bool _isClosing;
+    private Timer? _timer;
+
+    public void Show(string title, string message, int autoHideMs = 3000)
+    {
+        Title = title;
+        Message = message;
+        AutoHideMs = autoHideMs;
+        _visible = true;
+        _isClosing = false;
+        _timer?.Dispose();
+        if (autoHideMs > 0)
+        {
+            _timer = new Timer(_ => { Dismiss(); InvokeAsync(StateHasChanged); },
+                null, autoHideMs, Timeout.Infinite);
+        }
+        StateHasChanged();
+    }
+
+    private void Dismiss()
+    {
+        _isClosing = true;
+        _timer?.Dispose();
+        // 等动画结束后隐藏
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(300);
+            _visible = false;
+            _isClosing = false;
+            await InvokeAsync(StateHasChanged);
+        });
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

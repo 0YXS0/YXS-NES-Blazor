@@ -1,0 +1,345 @@
+@page "/lobby"
+@rendermode InteractiveServer
+
+<PageTitle>联机大厅 - NES</PageTitle>
+
+<div class="lobby-page">
+    @* ─── 页头 ─── *@
+    <header class="lobby-header">
+        <h1 class="lobby-title">联机大厅</h1>
+        <p class="lobby-subtitle">浏览房间，加入对战</p>
+    </header>
+
+    @* ─── 工具栏 ─── *@
+    <div class="lobby-toolbar">
+        <div class="lobby-search">
+            <svg class="lobby-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input type="text" class="lobby-search-input" placeholder="搜索游戏名称..."
+                   @bind="_search" @bind:after="ApplyFilter" />
+            @if (!string.IsNullOrEmpty(_search))
+            {
+                <button class="lobby-search-clear" @onclick="ClearSearch" title="清除搜索">&times;</button>
+            }
+        </div>
+        <select class="nes-select lobby-filter" @bind="_statusFilter" @bind:after="ApplyFilter">
+            <option value="all">全部房间</option>
+            <option value="waiting">等待中</option>
+            <option value="playing">游戏中</option>
+            <option value="public">仅公开</option>
+            <option value="private">仅私有</option>
+        </select>
+        <button class="lobby-btn lobby-btn-create" @onclick="ShowCreateRoom">
+            <span class="lobby-btn-icon">＋</span>
+            <span>创建房间</span>
+        </button>
+    </div>
+
+    @* ─── 房间统计 ─── *@
+    <div class="lobby-count">
+        <span class="lobby-count-num">@_filteredRooms.Count</span>
+        <span class="lobby-count-label">个房间</span>
+        @if (_filteredRooms.Count != _allRooms.Count)
+        {
+            <span class="lobby-count-total">/ 共 @_allRooms.Count 个</span>
+        }
+    </div>
+
+    @* ─── 房间列表 — CRT 屏幕框 ─── *@
+    <div class="lobby-crt">
+        <div class="lobby-crt-screen">
+            @if (_filteredRooms.Any())
+            {
+                <div class="lobby-room-list">
+                    @foreach (var room in _filteredRooms)
+                    {
+                        <div class="lobby-room-card @(room.IsPlaying ? "lobby-room-playing" : "")"
+                             @onclick="() => JoinRoom(room.RoomId)"
+                             role="button" tabindex="0"
+                             title="点击加入房间">
+                            @* 游戏信息 *@
+                            <div class="lobby-room-game">
+                                <span class="lobby-room-gameicon">🎮</span>
+                                <div class="lobby-room-gameinfo">
+                                    <span class="lobby-room-gamename">@(room.GameName ?? "未选游戏")</span>
+                                    <span class="lobby-room-host">
+                                        房主: <strong>@(room.HostName ?? "---")</strong>
+                                    </span>
+                                </div>
+                            </div>
+
+                            @* 房间状态标签 *@
+                            <div class="lobby-room-tags">
+                                @if (room.IsPlaying)
+                                {
+                                    <span class="lobby-tag lobby-tag-playing">游戏中</span>
+                                }
+                                else
+                                {
+                                    <span class="lobby-tag lobby-tag-waiting">等待中</span>
+                                }
+                                @if (room.HasPassword)
+                                {
+                                    <span class="lobby-tag lobby-tag-private" title="私有房间">🔒 私有</span>
+                                }
+                                else
+                                {
+                                    <span class="lobby-tag lobby-tag-public">公开</span>
+                                }
+                            </div>
+
+                            @* 人数 *@
+                            <div class="lobby-room-players" title="@room.Players / @room.MaxPlayers 人">
+                                <span class="lobby-room-players-icon">👥</span>
+                                <span class="lobby-room-players-count @(room.Players >= room.MaxPlayers ? "lobby-room-full" : "")">
+                                    @room.Players<span class="lobby-room-players-max">/@room.MaxPlayers</span>
+                                </span>
+                            </div>
+
+                            @* 延迟 *@
+                            <div class="lobby-room-latency" title="延迟 @(room.LatencyMs)ms">
+                                <span class="lobby-latency-dot @LatencyDotClass(room.LatencyMs)"></span>
+                                <span class="lobby-latency-value @LatencyTextClass(room.LatencyMs)">
+                                    @if (room.LatencyMs >= 0)
+                                    {
+                                        @(room.LatencyMs)<span class="lobby-latency-unit">ms</span>
+                                    }
+                                    else
+                                    {
+                                        <span>---</span>
+                                    }
+                                </span>
+                            </div>
+
+                            @* 创建时间 *@
+                            <span class="lobby-room-time">@room.CreatedAt.ToString("HH:mm")</span>
+
+                            @* 加入按钮 *@
+                            <button class="lobby-btn lobby-btn-join"
+                                    @onclick="() => JoinRoom(room.RoomId)"
+                                    @onclick:stopPropagation="true"
+                                    disabled="@(room.Players >= room.MaxPlayers)">
+                                @(room.Players >= room.MaxPlayers ? "已满" : "加入")
+                            </button>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                @* ─── 空状态 — NES 无信号风格 ─── *@
+                <div class="lobby-empty">
+                    <div class="lobby-empty-icon">
+                        <span class="lobby-empty-tv">📺</span>
+                    </div>
+                    @if (!string.IsNullOrEmpty(_search) || _statusFilter != "all")
+                    {
+                        <p class="lobby-empty-title">没有匹配的房间</p>
+                        <p class="lobby-empty-hint">试试调整搜索或筛选条件</p>
+                        <button class="lobby-btn lobby-btn-secondary" @onclick="ClearFilters">清除筛选</button>
+                    }
+                    else
+                    {
+                        <p class="lobby-empty-title">暂无公开房间</p>
+                        <p class="lobby-empty-hint">创建一个房间，邀请好友加入对战</p>
+                        <button class="lobby-btn lobby-btn-create" @onclick="ShowCreateRoom">
+                            <span class="lobby-btn-icon">＋</span>
+                            <span>创建第一个房间</span>
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+        @* CRT 扫描线 *@
+        <div class="lobby-crt-scanlines" aria-hidden="true"></div>
+    </div>
+
+    @* ─── 底部操作区 ─── *@
+    <div class="lobby-bottom">
+        <div class="lobby-divider">
+            <span>或输入房间号加入</span>
+        </div>
+        <div class="lobby-roomcode">
+            <input type="text" class="lobby-roomcode-input" placeholder="输入房间号"
+                   @bind="_roomCode" @onkeydown="OnRoomCodeKeyDown"
+                   maxlength="16" autocomplete="off" />
+            <button class="lobby-btn lobby-btn-join"
+                    @onclick="() => JoinRoom(_roomCode)"
+                    disabled="@string.IsNullOrWhiteSpace(_roomCode)">
+                加入
+            </button>
+            <button class="lobby-btn lobby-btn-quick" @onclick="QuickJoin"
+                    disabled="@(!_filteredRooms.Any())" title="随机加入一个房间">
+                🎲 快速加入
+            </button>
+        </div>
+    </div>
+</div>
+
+@* ─── 创建房间弹窗 ─── *@
+@if (_showCreateModal)
+{
+    <div class="modal-backdrop-custom" @onclick="() => _showCreateModal = false">
+        <div class="modal-custom lobby-create-modal" @onclick:stopPropagation="true">
+            <div class="modal-custom-header">
+                <h6 class="lobby-modal-title">＋ 创建联机房间</h6>
+                <button class="lobby-modal-close" @onclick="() => _showCreateModal = false" aria-label="关闭">&times;</button>
+            </div>
+            <div class="modal-custom-body">
+                <div class="lobby-form-group">
+                    <label class="lobby-form-label">房间名称</label>
+                    <input class="lobby-form-input" @bind="_newRoomName" placeholder="取一个酷炫的房间名…" maxlength="32" />
+                </div>
+                <div class="lobby-form-row">
+                    <div class="lobby-form-group lobby-form-half">
+                        <label class="lobby-form-label">最大人数</label>
+                        <select class="nes-select" style="width:100%" @bind="_newMaxPlayers">
+                            <option value="2">2 人</option>
+                            <option value="3">3 人</option>
+                            <option value="4">4 人</option>
+                        </select>
+                    </div>
+                    <div class="lobby-form-group lobby-form-half">
+                        <label class="lobby-form-label">游戏 <span class="lobby-form-optional">(可选)</span></label>
+                        <select class="nes-select" style="width:100%" @bind="_newRomId">
+                            <option value="">创建后再选</option>
+                            @foreach (var rom in _romList)
+                            {
+                                <option value="@rom.RomId">@(rom.GameName ?? rom.FileName)</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="lobby-form-group">
+                    <label class="lobby-form-label">房间类型</label>
+                    <div class="lobby-form-radio-group">
+                        <label class="lobby-radio @(_isPrivateRoom ? "" : "lobby-radio-selected")">
+                            <input type="radio" name="roomType" checked="@(!_isPrivateRoom)"
+                                   @onchange="() => _isPrivateRoom = false" />
+                            <span class="lobby-radio-indicator"></span>
+                            <span class="lobby-radio-label">🌐 公开房间</span>
+                            <span class="lobby-radio-desc">所有人可见，无需密码</span>
+                        </label>
+                        <label class="lobby-radio @(_isPrivateRoom ? "lobby-radio-selected" : "")">
+                            <input type="radio" name="roomType" checked="@(_isPrivateRoom)"
+                                   @onchange="() => _isPrivateRoom = true" />
+                            <span class="lobby-radio-indicator"></span>
+                            <span class="lobby-radio-label">🔒 私有房间</span>
+                            <span class="lobby-radio-desc">仅知道密码的玩家可加入</span>
+                        </label>
+                    </div>
+                </div>
+                @if (_isPrivateRoom)
+                {
+                    <div class="lobby-form-group lobby-password-reveal">
+                        <label class="lobby-form-label">房间密码</label>
+                        <input class="lobby-form-input" @bind="_newPassword" placeholder="设置加入密码" maxlength="16" />
+                    </div>
+                }
+            </div>
+            <div class="modal-custom-footer">
+                <button class="lobby-btn lobby-btn-secondary" @onclick="() => _showCreateModal = false">取消</button>
+                <button class="lobby-btn lobby-btn-create" @onclick="CreateRoom" disabled="@string.IsNullOrWhiteSpace(_newRoomName)">
+                    <span class="lobby-btn-icon">＋</span>
+                    <span>创建房间</span>
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Inject] private IRoomService RoomService { get; set; } = default!;
+    [Inject] private IRomStorageService RomStorage { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private bool _showCreateModal;
+    private string _search = "", _roomCode = "", _statusFilter = "all";
+    private string _newRoomName = "", _newPassword = "", _newRomId = "";
+    private int _newMaxPlayers = 2;
+    private bool _isPrivateRoom;
+    private List<RoomListItem> _allRooms = new();
+    private List<RoomListItem> _filteredRooms = new();
+    private List<RomFileInfo> _romList = new();
+
+    protected override void OnInitialized()
+    {
+        _allRooms = RoomService.GetRoomList();
+        _romList = RomStorage.GetRomList();
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        var query = _allRooms.AsEnumerable();
+
+        if (!string.IsNullOrEmpty(_search))
+            query = query.Where(r => (r.GameName ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase));
+
+        query = _statusFilter switch
+        {
+            "waiting" => query.Where(r => !r.IsPlaying),
+            "playing" => query.Where(r => r.IsPlaying),
+            "public" => query.Where(r => !r.HasPassword),
+            "private" => query.Where(r => r.HasPassword),
+            _ => query
+        };
+
+        _filteredRooms = query.ToList();
+    }
+
+    private void ClearSearch()
+    {
+        _search = "";
+        ApplyFilter();
+    }
+
+    private void ClearFilters()
+    {
+        _search = "";
+        _statusFilter = "all";
+        ApplyFilter();
+    }
+
+    private async Task CreateRoom()
+    {
+        // TODO: 阶段三实现 — var room = await RoomService.CreateRoomAsync(ConnectionId, new CreateRoomRequest { ... })
+        _showCreateModal = false;
+    }
+
+    private void JoinRoom(string roomId)
+    {
+        if (!string.IsNullOrWhiteSpace(roomId))
+            Nav.NavigateTo($"/room/{roomId}");
+    }
+
+    private async Task OnRoomCodeKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") JoinRoom(_roomCode);
+    }
+
+    private void QuickJoin()
+    {
+        var room = _filteredRooms.FirstOrDefault();
+        if (room is not null) Nav.NavigateTo($"/room/{room.RoomId}");
+    }
+
+    private void ShowCreateRoom() => _showCreateModal = true;
+
+    private static string LatencyDotClass(long ms) => ms switch
+    {
+        < 0 => "",
+        < 30 => "lobby-latency-ok",
+        < 80 => "lobby-latency-warn",
+        _ => "lobby-latency-bad"
+    };
+
+    private static string LatencyTextClass(long ms) => ms switch
+    {
+        < 0 => "",
+        < 30 => "lobby-latency-ok",
+        < 80 => "lobby-latency-warn",
+        _ => "lobby-latency-bad"
+    };
+}

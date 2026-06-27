@@ -1,0 +1,827 @@
+/* ============================================
+   Room.razor — NES 联机房间 CRT 客厅风格
+   签名: CRT 电视框架 + 信号强度表 + 频道调谐感
+   ============================================ */
+
+/* === 全局布局壳 === */
+.room-shell {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 52px - 38px);
+    background: radial-gradient(ellipse at 50% 30%, #141414 0%, #0a0a0a 70%);
+}
+
+/* ============================================
+   顶部信息栏 — NES 卡带标签风格
+   ============================================ */
+.room-topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 1rem;
+    height: 44px;
+    background: linear-gradient(180deg, #1c1c1c 0%, #111 100%);
+    border-bottom: 2px solid #2a2a2a;
+    flex-shrink: 0;
+}
+
+.room-topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+/* CH. 频道标 */
+.room-topbar-label {
+    font-family: var(--nes-font-display);
+    font-size: 0.42rem;
+    color: #555;
+    letter-spacing: 0.08em;
+    background: #0a0a0a;
+    padding: 0.2rem 0.4rem;
+    border-radius: 2px;
+    flex-shrink: 0;
+}
+
+.room-topbar-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.55rem;
+    color: var(--nes-cream);
+    margin: 0;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 280px;
+    line-height: 1.3;
+}
+
+/* 状态指示灯 — NES 电源灯风格 */
+.room-status-led {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    transition: box-shadow 0.3s, background 0.3s;
+}
+
+.led-waiting {
+    background: #f7d44a;
+    box-shadow: 0 0 6px rgba(247, 212, 74, 0.6), 0 0 12px rgba(247, 212, 74, 0.2);
+    animation: led-pulse-waiting 2s ease-in-out infinite;
+}
+
+.led-playing {
+    background: #2ecc71;
+    box-shadow: 0 0 8px rgba(46, 204, 113, 0.7), 0 0 16px rgba(46, 204, 113, 0.2);
+}
+
+.led-paused {
+    background: #e52521;
+    box-shadow: 0 0 8px rgba(229, 37, 33, 0.7), 0 0 16px rgba(229, 37, 33, 0.2);
+    animation: led-pulse-paused 1s ease-in-out infinite;
+}
+
+@keyframes led-pulse-waiting {
+    0%, 100% { opacity: 0.7; }
+    50% { opacity: 1; }
+}
+
+@keyframes led-pulse-paused {
+    0%, 100% { box-shadow: 0 0 6px rgba(229, 37, 33, 0.4); }
+    50% { box-shadow: 0 0 12px rgba(229, 37, 33, 0.9); }
+}
+
+/* ON AIR / PAUSE / TUNING */
+.room-topbar-state {
+    font-family: 'Courier New', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.1em;
+    color: #555;
+    text-transform: uppercase;
+}
+
+.room-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+/* 人数指示 */
+.room-topbar-players {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: #666;
+    font-size: 0.78rem;
+}
+
+.room-icon-sm {
+    width: 14px;
+    height: 14px;
+    opacity: 0.5;
+}
+
+.room-players-count {
+    font-family: 'Courier New', monospace;
+    font-weight: 600;
+    color: var(--nes-cream-muted);
+}
+
+.room-players-max {
+    font-weight: 400;
+    color: #555;
+}
+
+.count-full {
+    color: var(--nes-gold) !important;
+}
+
+/* 徽章 */
+.room-badge {
+    font-size: 0.75rem;
+    opacity: 0.6;
+}
+
+.room-badge-lock {
+    filter: grayscale(0.3);
+}
+
+/* 离开按钮 */
+.room-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.35rem 0.85rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    border: none;
+    border-radius: 3px;
+    cursor: pointer;
+    font-family: inherit;
+    letter-spacing: 0.04em;
+    transition: transform 0.05s, box-shadow 0.05s, background 0.12s;
+    user-select: none;
+}
+
+.room-btn-leave {
+    background: transparent;
+    color: #666;
+    border: 1px solid #2a2a2a;
+    box-shadow: 0 2px 0 #1a1a1a;
+}
+
+.room-btn-leave:hover {
+    color: var(--nes-red);
+    border-color: var(--nes-red);
+    background: rgba(229, 37, 33, 0.06);
+}
+
+.room-btn-leave:active {
+    transform: translateY(2px);
+    box-shadow: 0 0 0 #1a1a1a;
+}
+
+/* ============================================
+   主体 — 左右分栏
+   ============================================ */
+.room-body {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+}
+
+.room-game-column {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-width: 0;
+}
+
+.room-sidebar {
+    width: 280px;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid #1f1f1f;
+    background: #0e0e0e;
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+/* ============================================
+   CRT 电视机 — 签名元素
+   ============================================ */
+.room-crt-tv {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    margin: 0.75rem;
+    position: relative;
+}
+
+/* 电视机品牌标 */
+.crt-brand {
+    text-align: center;
+    font-family: var(--nes-font-display);
+    font-size: 0.35rem;
+    color: #333;
+    letter-spacing: 0.12em;
+    padding: 0.25rem 0 0.4rem;
+    text-transform: uppercase;
+}
+
+/* CRT 屏幕外壳 */
+.crt-screen {
+    flex: 1;
+    position: relative;
+    border: 3px solid #1f1f1f;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow:
+        inset 0 0 100px rgba(0, 0, 0, 0.95),
+        0 0 0 6px #111,
+        0 0 0 8px #1a1a1a,
+        0 0 30px rgba(229, 37, 33, 0.06);
+    background: #000;
+}
+
+/* 开机屏幕 — 微弱的 CRT 荧光 */
+.crt-powered {
+    box-shadow:
+        inset 0 0 100px rgba(0, 0, 0, 0.95),
+        0 0 0 6px #111,
+        0 0 0 8px #1a1a1a,
+        0 0 30px rgba(229, 37, 33, 0.1),
+        0 0 60px rgba(229, 37, 33, 0.04);
+}
+
+/* Canvas 容器 */
+.crt-canvas-wrapper {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+}
+
+.crt-canvas-wrapper ::deep canvas {
+    image-rendering: pixelated;
+}
+
+/* 暂停覆盖层 */
+.crt-pause-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+}
+
+.crt-pause-text {
+    font-family: var(--nes-font-display);
+    font-size: 1.4rem;
+    color: var(--nes-cream);
+    text-shadow:
+        0 0 20px rgba(229, 37, 33, 0.5),
+        0 0 40px rgba(229, 37, 33, 0.2);
+    letter-spacing: 0.12em;
+    animation: pause-blink 1.5s ease-in-out infinite;
+}
+
+@keyframes pause-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+}
+
+/* ============================================
+   CRT 待机画面 — SMPTE 彩条 + PLEASE STAND BY
+   ============================================ */
+.crt-standby-screen {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: #0a0a0a;
+    overflow: hidden;
+}
+
+/* SMPTE 彩条 (CSS) */
+.crt-color-bars {
+    display: flex;
+    height: 60%;
+    flex-shrink: 0;
+}
+
+.crt-color-bars span {
+    flex: 1;
+    opacity: 0.85;
+}
+
+.bar-white  { background: #e6e6e6; }
+.bar-yellow { background: #e6e633; }
+.bar-cyan   { background: #33e6e6; }
+.bar-green  { background: #33e633; }
+.bar-magenta{ background: #e633e6; }
+.bar-red    { background: #e63333; }
+.bar-blue   { background: #3333e6; }
+
+/* 待机信息 — 居中叠加在彩条下方 */
+.crt-standby-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #0a0a0a;
+    gap: 0.5rem;
+    padding: 1rem;
+}
+
+.crt-standby-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.8rem;
+    color: var(--nes-cream);
+    letter-spacing: 0.1em;
+    text-shadow: 0 0 12px rgba(247, 212, 74, 0.3);
+    text-align: center;
+}
+
+.crt-standby-room {
+    font-family: 'Courier New', monospace;
+    font-size: 0.8rem;
+    color: var(--nes-cream-muted);
+    letter-spacing: 0.05em;
+}
+
+.crt-standby-hint {
+    font-size: 0.72rem;
+    color: #444;
+}
+
+/* 省略号动画 */
+.crt-standby-dot {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.crt-standby-dot .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #555;
+    animation: dot-bounce 1.4s ease-in-out infinite;
+}
+
+.crt-standby-dot .dot:nth-child(2) { animation-delay: 0.2s; }
+.crt-standby-dot .dot:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes dot-bounce {
+    0%, 80%, 100% { transform: translateY(0); opacity: 0.3; }
+    40% { transform: translateY(-6px); opacity: 0.8; }
+}
+
+/* CRT 扫描线 */
+.crt-scanlines {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.08) 2px,
+        rgba(0, 0, 0, 0.08) 4px
+    );
+    border-radius: 8px;
+}
+
+/* CRT 屏幕眩光 (模拟玻璃反射) */
+.crt-glare {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.03) 0%,
+        transparent 40%,
+        transparent 60%,
+        rgba(255, 255, 255, 0.01) 100%
+    );
+    border-radius: 8px;
+}
+
+/* ============================================
+   CRT 电视机底部面板 — 频道旋钮 + 电源灯
+   ============================================ */
+.crt-bottom-panel {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.4rem 0.75rem;
+    background: #111;
+    border: 1px solid #1a1a1a;
+    border-top: none;
+    border-radius: 0 0 6px 6px;
+    margin: 0 6px;
+}
+
+/* 频道旋钮 */
+.crt-channel-knob {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    background: #0a0a0a;
+    border: 1px solid #222;
+    border-radius: 3px;
+    padding: 0.15rem 0.4rem;
+}
+
+.knob-label {
+    font-family: var(--nes-font-display);
+    font-size: 0.32rem;
+    color: #444;
+    letter-spacing: 0.06em;
+}
+
+.knob-value {
+    font-family: 'Courier New', monospace;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--nes-gold);
+    background: #000;
+    padding: 0.05rem 0.3rem;
+    border-radius: 2px;
+}
+
+/* 电源指示灯 */
+.crt-power-light {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #2a2a2a;
+    transition: all 0.3s;
+    margin-left: auto;
+}
+
+.crt-power-light.power-on {
+    background: #2ecc71;
+    box-shadow: 0 0 8px rgba(46, 204, 113, 0.6);
+}
+
+/* 扬声器格栅 */
+.crt-speaker-grill {
+    display: flex;
+    gap: 3px;
+}
+
+.grill-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: #1a1a1a;
+}
+
+/* ============================================
+   房主控制台 — NES 控制面板风格
+   ============================================ */
+.room-host-console {
+    margin: 0 0.75rem 0.5rem;
+    background: linear-gradient(180deg, #1c1c1c 0%, #131313 100%);
+    border: 1px solid #1f1f1f;
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+}
+
+.console-label {
+    font-family: var(--nes-font-display);
+    font-size: 0.35rem;
+    color: #444;
+    letter-spacing: 0.1em;
+    margin-bottom: 0.4rem;
+    text-transform: uppercase;
+}
+
+.console-buttons {
+    display: flex;
+    gap: 0.4rem;
+    align-items: flex-start;
+}
+
+/* NES 控制台按钮 — 3D 按压效果 */
+.nes-console-btn {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.4rem 0.6rem;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: transform 0.05s, box-shadow 0.05s;
+    user-select: none;
+    min-width: 52px;
+}
+
+.console-btn-icon {
+    font-size: 0.9rem;
+    line-height: 1;
+}
+
+.console-btn-text {
+    font-family: var(--nes-font-display);
+    font-size: 0.32rem;
+    letter-spacing: 0.06em;
+    line-height: 1;
+}
+
+/* 开始按钮 — NES 红 */
+.btn-start {
+    background: var(--nes-red);
+    color: var(--nes-cream);
+    box-shadow: 0 4px 0 var(--nes-red-dark), 0 6px 10px rgba(0, 0, 0, 0.4);
+}
+
+.btn-start:hover {
+    background: #f0322e;
+}
+
+.btn-start:active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 var(--nes-red-dark), 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.btn-start:disabled {
+    background: #3a3a3a;
+    color: #555;
+    cursor: not-allowed;
+    box-shadow: 0 4px 0 #2a2a2a;
+    transform: none;
+}
+
+/* 暂停按钮 — 金色 */
+.btn-pause {
+    background: var(--nes-gold);
+    color: #1a1a1a;
+    box-shadow: 0 4px 0 #b89a20, 0 6px 10px rgba(0, 0, 0, 0.4);
+}
+
+.btn-pause:hover {
+    background: #f8da5c;
+}
+
+.btn-pause:active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 #b89a20, 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.btn-pause.active {
+    background: #2ecc71;
+    color: #0a0a0a;
+    box-shadow: 0 4px 0 #1a7a3a, 0 6px 10px rgba(0, 0, 0, 0.4);
+}
+
+/* 重置按钮 — 深色 */
+.btn-reset {
+    background: var(--nes-panel);
+    color: var(--nes-cream-muted);
+    box-shadow: 0 4px 0 #1a1a1a, 0 6px 10px rgba(0, 0, 0, 0.3);
+}
+
+.btn-reset:hover {
+    background: #3a3a3a;
+    color: var(--nes-cream);
+}
+
+.btn-reset:active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 #1a1a1a, 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* 换游戏按钮 */
+.btn-change {
+    background: var(--nes-panel);
+    color: var(--nes-cream-muted);
+    box-shadow: 0 4px 0 #1a1a1a, 0 6px 10px rgba(0, 0, 0, 0.3);
+}
+
+.btn-change:hover {
+    background: #3a3a3a;
+    color: var(--nes-cream);
+}
+
+.btn-change:active {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 #1a1a1a, 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* 踢人按钮 + 下拉 */
+.console-kick-group {
+    position: relative;
+}
+
+.btn-kick {
+    background: transparent;
+    color: #555;
+    border: 1px solid #2a2a2a;
+    box-shadow: 0 3px 0 #1a1a1a;
+}
+
+.btn-kick:hover {
+    color: #e57373;
+    border-color: #5a3030;
+    background: rgba(229, 37, 33, 0.06);
+}
+
+.btn-kick:active {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 #1a1a1a;
+}
+
+/* 踢人下拉菜单 */
+.kick-dropdown {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    min-width: 120px;
+    background: #1a1a1a;
+    border: 1px solid #2a2a2a;
+    border-radius: 4px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+    z-index: 20;
+    overflow: hidden;
+}
+
+.kick-item {
+    display: block;
+    width: 100%;
+    padding: 0.45rem 0.75rem;
+    background: none;
+    border: none;
+    color: var(--nes-cream-muted);
+    font-size: 0.78rem;
+    cursor: pointer;
+    font-family: inherit;
+    text-align: left;
+    transition: background 0.1s;
+}
+
+.kick-item:hover {
+    background: rgba(229, 37, 33, 0.12);
+    color: #e57373;
+}
+
+.kick-empty {
+    display: block;
+    padding: 0.45rem 0.75rem;
+    font-size: 0.72rem;
+    color: #444;
+    text-align: center;
+}
+
+/* ============================================
+   侧边栏 — 玩家列表 + 聊天
+   ============================================ */
+.room-sidebar {
+    width: 280px;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid #1f1f1f;
+    background: #0e0e0e;
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+/* 确保 PlayerList 和 ChatPanel 内部的组件样式 */
+.room-sidebar ::deep .player-list {
+    flex-shrink: 0;
+}
+
+.room-sidebar ::deep .chat-panel {
+    flex: 1;
+    min-height: 0;
+}
+
+/* ============================================
+   响应式 — 移动端 (< 768px)
+   ============================================ */
+@media (max-width: 768px) {
+    .room-shell {
+        height: calc(100vh - 52px - 38px);
+    }
+
+    .room-body {
+        flex-direction: column;
+    }
+
+    .room-game-column {
+        flex: 1;
+    }
+
+    .room-sidebar {
+        width: 100%;
+        max-height: 35%;
+        border-left: none;
+        border-top: 1px solid #1f1f1f;
+        flex-direction: row;
+    }
+
+    .room-sidebar ::deep .player-list {
+        width: 40%;
+        border-right: 1px solid #1f1f1f;
+        border-bottom: none;
+    }
+
+    .room-sidebar ::deep .chat-panel {
+        flex: 1;
+    }
+
+    /* CRT 电视调整 */
+    .room-crt-tv {
+        margin: 0.25rem;
+    }
+
+    .crt-brand {
+        font-size: 0.28rem;
+        padding: 0.15rem 0 0.25rem;
+    }
+
+    .crt-screen {
+        border-radius: 6px;
+        border-width: 2px;
+    }
+
+    .crt-bottom-panel {
+        padding: 0.25rem 0.5rem;
+        gap: 0.5rem;
+        margin: 0 3px;
+    }
+
+    /* 待机画面 */
+    .crt-standby-title {
+        font-size: 0.55rem;
+    }
+
+    .crt-pause-text {
+        font-size: 1rem;
+    }
+
+    /* 房主控制台 */
+    .room-host-console {
+        margin: 0 0.25rem 0.25rem;
+        padding: 0.4rem;
+    }
+
+    .console-buttons {
+        gap: 0.3rem;
+    }
+
+    .nes-console-btn {
+        min-width: 44px;
+        padding: 0.3rem 0.4rem;
+    }
+
+    .console-btn-text {
+        font-size: 0.28rem;
+    }
+
+    /* 顶栏 */
+    .room-topbar {
+        padding: 0 0.5rem;
+        height: 38px;
+    }
+
+    .room-topbar-title {
+        font-size: 0.45rem;
+        max-width: 140px;
+    }
+
+    .room-topbar-label {
+        font-size: 0.35rem;
+        padding: 0.15rem 0.3rem;
+    }
+
+    .room-topbar-state {
+        display: none;
+    }
+}
+
+/* ============================================
+   超宽屏 — 更大的 CRT
+   ============================================ */
+@media (min-width: 1400px) {
+    .room-sidebar {
+        width: 320px;
+    }
+}

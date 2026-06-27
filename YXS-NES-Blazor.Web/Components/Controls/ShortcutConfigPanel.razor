@@ -1,0 +1,50 @@
+@* 快捷键设置面板 — NES 复古风格 *@
+
+<div class="nes-settings-section">
+    <h3 class="nes-section-title">
+        <span class="nes-section-icon" aria-hidden="true">⌨</span>
+        快捷键设置
+    </h3>
+    <p class="nes-section-desc">自定义模拟器操作的键盘快捷键</p>
+
+    <div class="nes-shortcut-list">
+        @foreach (var shortcut in _shortcuts)
+        {
+            <div class="nes-shortcut-item">
+                <span class="nes-shortcut-name">@shortcut.Name</span>
+                <div class="nes-shortcut-keys">
+                    <select class="nes-select nes-select-sm">
+                        @foreach (var key in _availableKeys)
+                        {
+                            <option selected="@(key == shortcut.Default)">@key</option>
+                        }
+                    </select>
+                </div>
+            </div>
+        }
+    </div>
+
+    <p class="nes-field-hint" style="margin-top:1rem; text-align:center;">
+        按 <kbd class="nes-kbd">F1</kbd> 或 <kbd class="nes-kbd">?</kbd> 可随时查看快捷键参考
+    </p>
+</div>
+
+@code {
+    private readonly (string Name, string Default)[] _shortcuts =
+    {
+        ("开始 / 暂停", "Space"),
+        ("软复位", "F6"),
+        ("硬复位", "Ctrl+R"),
+        ("即时存档", "F5"),
+        ("即时读档", "F7"),
+        ("全屏切换", "F11"),
+        ("截图", "F12"),
+        ("快进（按住）", "Tab"),
+        ("快捷键参考", "F1"),
+        ("槽位切换", "0-9")
+    };
+    private readonly string[] _availableKeys = {
+        "Space","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12",
+        "Tab","Ctrl+R","Ctrl+S","Enter","Escape"
+    };
+}
