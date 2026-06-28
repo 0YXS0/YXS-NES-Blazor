@@ -13,6 +13,7 @@ namespace YXS_NES_Blazor.Server.Services.RomStorage;
 /// </summary>
 public class RomStorageService : IRomStorageService
 {
+    private readonly ILogger<RomStorageService> _logger;
     private readonly string _romsDir;
     private readonly string _metadataPath;
 
@@ -28,8 +29,9 @@ public class RomStorageService : IRomStorageService
         PropertyNameCaseInsensitive = true
     };
 
-    public RomStorageService(IWebHostEnvironment env)
+    public RomStorageService(ILogger<RomStorageService> logger, IWebHostEnvironment env)
     {
+        _logger = logger;
         _romsDir = Path.Combine(env.ContentRootPath, "data", "roms");
         _metadataPath = Path.Combine(_romsDir, "roms_metadata.json");
 
@@ -60,6 +62,7 @@ public class RomStorageService : IRomStorageService
         var headerInfo = RomParser.ParseHeader(romBytes);
         if (!headerInfo.IsValid)
         {
+            _logger.LogWarning("ROM 上传被拒绝：格式无效（{FileName}，{Size} 字节）", fileName, romBytes.Length);
             return new RomUploadResult
             {
                 Success = false,
@@ -94,6 +97,10 @@ public class RomStorageService : IRomStorageService
 
         // 7. 持久化元数据索引
         SaveMetadata();
+
+        _logger.LogInformation(
+            "ROM 上传成功：{RomId}，{GameName}，Mapper #{Mapper}，{Size}KB",
+            romId, headerInfo.GameName, headerInfo.MapperNo, romBytes.Length / 1024);
 
         return new RomUploadResult
         {
@@ -141,6 +148,8 @@ public class RomStorageService : IRomStorageService
     /// </summary>
     public Task DeleteRomAsync(string romId)
     {
+        _logger.LogInformation("删除 ROM：{RomId}", romId);
+
         // 清除内存缓存
         _romCache.TryRemove(romId, out _);
         _romIndex.TryRemove(romId, out _);
@@ -152,9 +161,9 @@ public class RomStorageService : IRomStorageService
             if (File.Exists(filePath))
                 File.Delete(filePath);
         }
-        catch
+        catch (Exception ex)
         {
-            // 尽力而为——元数据已与文件不同步，但用户可重新上传
+            _logger.LogWarning(ex, "删除 ROM 文件失败：{Path}", filePath);
         }
 
         // 更新元数据索引
@@ -210,11 +219,12 @@ public class RomStorageService : IRomStorageService
                     if (!string.IsNullOrEmpty(item.RomId))
                         _romIndex[item.RomId] = item;
                 }
+                _logger.LogInformation("从磁盘恢复 ROM 元数据：{Count} 个 ROM", list.Count);
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // 元数据文件损坏，从空索引开始（ROM 文件仍在磁盘上，重新上传时可恢复）
+            _logger.LogWarning(ex, "ROM 元数据文件损坏，从空索引开始：{Path}", _metadataPath);
         }
     }
 
@@ -252,10 +262,12 @@ public class RomStorageService : IRomStorageService
         {
             bytes = File.ReadAllBytes(filePath);
             _romCache[romId] = bytes;
+            _logger.LogDebug("ROM 从磁盘加载到缓存：{RomId}（{Size}KB）", romId, bytes.Length / 1024);
             return bytes;
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "从磁盘加载 ROM 失败：{Path}", filePath);
             return null;
         }
     }

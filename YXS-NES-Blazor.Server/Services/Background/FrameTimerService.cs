@@ -175,6 +175,9 @@ public class FrameTimerService : IHostedService, IDisposable
                 // 超出预算 → 累积帧债务
                 int behind = (int)((elapsed - budgetTicks) / (Stopwatch.Frequency * FrameInterval.TotalSeconds));
                 _frameDebt = Math.Min(_frameDebt + behind + 1, MaxFrameDebt);
+                _logger.LogWarning(
+                    "帧预算超时：落后 {Behind} 帧，累计债务 {Debt}/{Max}",
+                    behind + 1, _frameDebt, MaxFrameDebt);
             }
             else if (_frameDebt > 0)
             {

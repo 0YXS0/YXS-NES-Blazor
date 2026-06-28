@@ -91,15 +91,16 @@
 </div>
 
 @code {
-    [Inject] private INESHostService? NesHost { get; set; }
+    [Inject] private INESHostService NesHost { get; set; } = default!;
     [Inject] private IConfigurationService ConfigService { get; set; } = default!;
     [Inject] private ISaveStateService SaveStateService { get; set; } = default!;
     [Inject] private IRomStorageService RomStorage { get; set; } = default!;
+    [Inject] private AudioLoopService AudioLoop { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
-    [Inject] private NavigationManager Nav { get; set; } = default!;
 
     [SupplyParameterFromQuery] private string? rom { get; set; }
 
+    // 状态
     private bool _isRomLoaded;
     private bool _isPaused;
     private bool _showFps = true;
@@ -120,6 +121,17 @@
     private DotNetObjectReference<Emulator>? _dotNetRef;
     private ErrorToast _errorToast = default!;
 
+    // FPS 计数器
+    private int _frameCount;
+    private DateTime _lastFpsTime = DateTime.Now;
+
+    // Canvas 就绪标志（DOM 中存在 <canvas> 元素后才推送帧）
+    private bool _canvasReady;
+    // 事件订阅是否已完成
+    private bool _eventsSubscribed;
+    // AudioContext 是否已恢复（首次用户交互时触发）
+    private bool _audioResumed;
+
     protected override void OnInitialized()
     {
         if (!string.IsNullOrEmpty(rom)) _ = LoadRom(rom);
@@ -129,11 +141,36 @@
     {
         if (firstRender)
         {
-            // JS 互操作只能在 OnAfterRenderAsync 中进行（预渲染期间不可用）
-            _isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth < 768");
             _dotNetRef = DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("initNesInput", _dotNetRef);
-            // TODO: 阶段一连接 SignalR EmulatorHub 并监听 FrameReady 回调
+
+            // 先订阅服务事件（确保即使 JS 调用失败，帧/音频也能接收）
+            // 但帧推送延迟到 _canvasReady 为 true
+            if (!_eventsSubscribed)
+            {
+                NesHost.OnFrameReady += OnFrameFromService;
+                AudioLoop.OnAudioData += OnAudioFromService;
+                _eventsSubscribed = true;
+            }
+
+            try
+            {
+                _isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth < 768");
+                await JS.InvokeVoidAsync("initNesInput", _dotNetRef);
+                await JS.InvokeVoidAsync("startInputPush");
+                await JS.InvokeVoidAsync("startGamepadPolling");
+                await JS.InvokeVoidAsync("initAudio", 48000);
+            }
+            catch (JSException ex)
+            {
+                // JS 调用失败不阻止后续流程（预渲染或其他边界情况）
+                System.Diagnostics.Debug.WriteLine($"JS init failed: {ex.Message}");
+            }
+        }
+
+        // Canvas 已渲染到 DOM 中（_isRomLoaded 为 true 时 NESCanvas 组件才会输出 <canvas>）
+        if (!firstRender && _isRomLoaded && !_canvasReady)
+        {
+            _canvasReady = true;
         }
     }
 
@@ -143,12 +180,26 @@
     {
         try
         {
-            // TODO: 阶段一实现 — 调用 NesHost.LoadRomAsync(romId)
             _romId = romId;
-            var info = RomStorage.GetRomInfo(romId);
-            if (info?.HeaderInfo is not null) _romInfo = info.HeaderInfo;
+
+            // 通过 NESHostService 加载 ROM（创建 NES 实例、解析头部）
+            var success = await NesHost.LoadRomAsync(romId);
+            if (!success)
+            {
+                _errorToast.Show("ROM 加载失败", "NES 实例创建失败，请检查 ROM 文件是否完整。");
+                return;
+            }
+
+            _romInfo = NesHost.CurrentRomInfo;
             _saveSlots = SaveStateService.GetSlotsForRom(romId);
             _isRomLoaded = true;
+            _isPaused = false;
+            _frameCount = 0;
+            _lastFpsTime = DateTime.Now;
+
+            // 关键：触发重渲染使 Canvas 组件挂载到 DOM
+            // （LoadRom 是 fire-and-forget 异步方法，Blazor 不会自动检测其状态变更）
+            await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex)
         {
@@ -169,30 +220,78 @@
     private void TogglePause()
     {
         _isPaused = !_isPaused;
-        if (_isPaused) NesHost?.Pause(); else NesHost?.Resume();
+        if (_isPaused) NesHost.Pause(); else NesHost.Resume();
     }
 
-    private void HandleSoftReset() { NesHost?.SoftReset(); }
+    private void HandleSoftReset() { NesHost.SoftReset(); _isPaused = false; }
 
-    private void HandleHardReset() { NesHost?.Reset(); }
+    private void HandleHardReset() { NesHost.Reset(); _isPaused = false; }
 
     private void OnSpeedMultiplierChanged(double speed)
     {
-        _speedMultiplier = speed.ToString();
-        NesHost?.SetSpeedMultiplier(speed);
+        _speedMultiplier = speed.ToString("F1");
+        NesHost.SetSpeedMultiplier(speed);
     }
 
-    private void OnScaleChanged(int scale)
+    private void OnScaleChanged(int scale) => _canvasScale = scale;
+    private void OnAspectRatioChanged(string ratio) => _aspectRatio = ratio;
+
+    // ===== 画面（从 NESHostService.OnFrameReady 回调） =====
+
+    private void OnFrameFromService(byte[] pixelData)
     {
-        _canvasScale = scale;
+        // Canvas 未就绪时跳过（避免无效 JS 调用）
+        if (!_canvasReady) return;
+
+        _currentFrame = pixelData;
+        _frameCount++;
+
+        // FPS 计算（每秒更新一次）
+        var now = DateTime.Now;
+        var elapsed = (now - _lastFpsTime).TotalSeconds;
+        if (elapsed >= 1.0)
+        {
+            _currentFps = (int)(_frameCount / elapsed);
+            _frameCount = 0;
+            _lastFpsTime = now;
+        }
+
+        // 推送到浏览器 Canvas（必须在 Blazor 同步上下文中调用 JS）
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 272, 240);
+            }
+            catch (JSDisconnectedException)
+            {
+                // 页面关闭：正常，停止推送
+                _canvasReady = false;
+            }
+            catch (Exception ex)
+            {
+                // 其他 JS 异常：记录后继续
+                System.Diagnostics.Debug.WriteLine($"renderNesFrame failed: {ex.Message}");
+            }
+        });
     }
 
-    private void OnAspectRatioChanged(string ratio)
+    // ===== 音频（从 AudioLoopService.OnAudioData 回调） =====
+
+    private void OnAudioFromService(byte[] pcmData)
     {
-        _aspectRatio = ratio;
+        // 推送到浏览器 Audio（必须在 Blazor 同步上下文中调用 JS）
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("pushAudioData", pcmData);
+            }
+            catch (JSDisconnectedException) { /* 正常：页面关闭时忽略 */ }
+        });
     }
 
-    // ===== 画面 =====
+    // ===== 全屏 / 截图 =====
 
     private async void ToggleFullscreen()
     {
@@ -202,8 +301,8 @@
     private async void TakeScreenshot()
     {
         if (_currentFrame is null) return;
-        // TODO: 阶段一 — 将 _currentFrame 转为 PNG 并通过 JS 下载
-        await JS.InvokeVoidAsync("eval", "alert('截图功能将在下一阶段实现')");
+        // 将 RGBA 帧数据编码为 PNG Data URL 并通过浏览器下载
+        await JS.InvokeVoidAsync("downloadScreenshot", _currentFrame, 272, 240);
     }
 
     // ===== 侧边面板 =====
@@ -238,23 +337,59 @@
 
     private void HandleSaveState()
     {
-        // TODO: 阶段一 — var data = NesHost.GetSaveState(); SaveStateService.SaveToSlot(_romId, _currentSlot, data);
+        if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
+        var data = NesHost.GetSaveState();
+        if (data != null)
+        {
+            SaveStateService.SaveToSlot(_romId, _currentSlot, data);
+            _saveSlots = SaveStateService.GetSlotsForRom(_romId);
+        }
     }
 
     private void HandleLoadState()
     {
-        // TODO: 阶段一 — var data = SaveStateService.LoadFromSlot(_romId, _currentSlot); NesHost.LoadSaveState(data);
+        if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
+        var data = SaveStateService.LoadFromSlot(_romId, _currentSlot);
+        if (data != null)
+            NesHost.LoadSaveState(data);
     }
 
     // ===== 金手指 =====
 
-    private void HandleCheatChanged() { /* TODO: 阶段四 */ }
+    private void HandleCheatChanged() { /* TODO: 阶段五 */ }
 
-    // ===== 触屏手柄 =====
+    // ===== 输入（键盘/手柄/触屏 → NESHostService） =====
 
+    /// <summary>
+    /// 从 JS 接收键盘和手柄聚合后的按钮标志（由 emulatorInput.js 以 ~60fps 推送）。
+    /// </summary>
+    [JSInvokable]
+    public void OnInputChange(uint buttonFlags)
+    {
+        // 首次用户输入时恢复 AudioContext（浏览器要求用户交互后才能播放音频）
+        if (!_audioResumed && buttonFlags != 0)
+        {
+            _audioResumed = true;
+            _ = JS.InvokeVoidAsync("resumeAudio");
+        }
+
+        NesHost.SetControllerState(new ControllerState
+        {
+            raw0 = buttonFlags,
+            valid = true
+        });
+    }
+
+    /// <summary>
+    /// 触屏虚拟手柄输入。
+    /// </summary>
     private void HandleVirtualButton(uint flags)
     {
-        // TODO: 阶段二 — 通过 SignalR 将 flags 发送到服务端
+        NesHost.SetControllerState(new ControllerState
+        {
+            raw0 = flags,
+            valid = flags != 0
+        });
     }
 
     // ===== 快捷键处理 =====
@@ -275,20 +410,24 @@
             case "F12": TakeScreenshot(); break;
             default:
                 if (int.TryParse(key, out var slot) && slot >= 0 && slot <= 9)
-                {
                     _currentSlot = slot;
-                }
                 break;
         }
         StateHasChanged();
     }
 
-    [JSInvokable]
-    public void OnFrameReceived(byte[] pixelData)
-    {
-        _currentFrame = pixelData;
-        InvokeAsync(StateHasChanged);
-    }
+    // ===== 生命周期 =====
 
-    public void Dispose() => _dotNetRef?.Dispose();
+    public void Dispose()
+    {
+        // 取消订阅服务事件
+        NesHost.OnFrameReady -= OnFrameFromService;
+        AudioLoop.OnAudioData -= OnAudioFromService;
+
+        // 停止 JS 端输入推送
+        _ = JS.InvokeVoidAsync("stopInputPush");
+        _ = JS.InvokeVoidAsync("stopGamepadPolling");
+
+        _dotNetRef?.Dispose();
+    }
 }

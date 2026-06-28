@@ -52,7 +52,9 @@ public static class ServiceCollectionExtensions
 
         // === 阶段二：后台托管服务（IHostedService） ===
         services.AddHostedService<FrameTimerService>();
-        services.AddHostedService<AudioLoopService>();
+        // AudioLoopService 同时注册为自身类型（供 Blazor 页面订阅 OnAudioData 事件）
+        services.AddSingleton<AudioLoopService>();
+        services.AddHostedService(sp => sp.GetRequiredService<AudioLoopService>());
         services.AddHostedService<AutoSaveService>();
 
         return services;

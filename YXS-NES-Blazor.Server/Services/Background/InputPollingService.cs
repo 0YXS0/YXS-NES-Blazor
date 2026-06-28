@@ -11,11 +11,18 @@ namespace YXS_NES_Blazor.Server.Services.Background;
 /// </summary>
 public class InputPollingService : IInputPollingService
 {
+    private readonly ILogger<InputPollingService> _logger;
+
     /// <summary>
     /// 连接 ID → 该连接对应的控制器状态。
     /// 每个连接的 raw0-raw3 分别对应 Player 1-4 的按钮标志。
     /// </summary>
     private readonly ConcurrentDictionary<string, ControllerState> _inputs = new();
+
+    public InputPollingService(ILogger<InputPollingService> logger)
+    {
+        _logger = logger;
+    }
 
     /// <summary>
     /// 设置指定连接的输入状态。
@@ -29,10 +36,15 @@ public class InputPollingService : IInputPollingService
         if (playerIndex < 0 || playerIndex > 3)
             return;
 
+        var isNew = !_inputs.ContainsKey(connectionId);
         _inputs.AddOrUpdate(
             connectionId,
             // add: 创建新状态，仅设置对应玩家的 raw 字段
-            _ => CreateState(playerIndex, buttonFlags),
+            _ =>
+            {
+                _logger.LogDebug("新输入连接：{ConnId}，Player#{Player}", connectionId, playerIndex + 1);
+                return CreateState(playerIndex, buttonFlags);
+            },
             // update: 更新对应玩家的 raw 字段（替换而非 OR，因 Hub 每次发送完整状态）
             (_, existing) => UpdateState(existing, playerIndex, buttonFlags));
     }
@@ -68,7 +80,8 @@ public class InputPollingService : IInputPollingService
     /// <param name="connectionId">SignalR 连接 ID</param>
     public void RemoveConnection(string connectionId)
     {
-        _inputs.TryRemove(connectionId, out _);
+        if (_inputs.TryRemove(connectionId, out _))
+            _logger.LogDebug("输入连接已移除：{ConnId}（剩余 {Count} 个连接）", connectionId, _inputs.Count);
     }
 
     /// <summary>

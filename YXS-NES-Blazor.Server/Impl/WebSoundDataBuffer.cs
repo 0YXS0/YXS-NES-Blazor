@@ -9,10 +9,12 @@ namespace YXS_NES_Blazor.Server.Impl;
 /// </summary>
 public class WebSoundDataBuffer : VirtualNes.Core.ISoundDataBuffer
 {
+    private readonly ILogger<WebSoundDataBuffer> _logger;
     private Channel<byte> _channel;
 
-    public WebSoundDataBuffer()
+    public WebSoundDataBuffer(ILogger<WebSoundDataBuffer> logger)
     {
+        _logger = logger;
         _channel = CreateChannel();
     }
 
@@ -61,9 +63,34 @@ public class WebSoundDataBuffer : VirtualNes.Core.ISoundDataBuffer
     }
 
     /// <summary>
-    /// 获取当前缓冲区中可用的采样数。
+    /// 非阻塞地从缓冲区读取最多 <paramref name="maxSamples"/> 个可用采样。
+    /// 不会等待数据到达——若缓冲区为空则立即返回空数组。
+    /// 供 <see cref="AudioLoopService"/> 的定时采集循环使用。
     /// </summary>
-    public int AvailableSamples => _channel.Reader.Count;
+    /// <param name="maxSamples">最多读取的采样数</param>
+    /// <returns>实际读取的采样字节数组，无数据时返回空数组</returns>
+    public byte[] TryCollectSamples(int maxSamples)
+    {
+        if (maxSamples <= 0)
+            return [];
+
+        var reader = _channel.Reader;
+        var buffer = new byte[maxSamples];
+        int read = 0;
+
+        for (int i = 0; i < maxSamples; i++)
+        {
+            if (reader.TryRead(out var value))
+                buffer[read++] = value;
+            else
+                break;
+        }
+
+        if (read == 0)
+            return [];
+
+        return read == maxSamples ? buffer : buffer[..read];
+    }
 
     /// <summary>
     /// 清空并重建音频缓冲区（在 Reset/LoadState/Dispose 时调用）。
@@ -73,6 +100,7 @@ public class WebSoundDataBuffer : VirtualNes.Core.ISoundDataBuffer
     {
         var oldChannel = Interlocked.Exchange(ref _channel, CreateChannel());
         oldChannel.Writer.Complete();
+        _logger.LogDebug("音频缓冲区已重置");
     }
 
     /// <summary>

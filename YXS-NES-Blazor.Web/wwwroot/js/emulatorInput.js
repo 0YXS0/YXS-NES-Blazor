@@ -119,3 +119,25 @@ window.stopGamepadPolling = function () {
 window.getCurrentInputFlags = function () {
     return currentFlags;
 };
+
+// 输入推送循环：通过 requestAnimationFrame 以 ~60fps 将输入标志推送到 .NET
+let inputPushRunning = false;
+window.startInputPush = function () {
+    if (inputPushRunning) return;
+    inputPushRunning = true;
+    let lastFlags = 0;
+    function push() {
+        if (!inputPushRunning) return;
+        if (currentFlags !== lastFlags && dotNetRef) {
+            console.log('NES input:', currentFlags.toString(16).padStart(2,'0'));
+            dotNetRef.invokeMethodAsync('OnInputChange', currentFlags);
+            lastFlags = currentFlags;
+        }
+        requestAnimationFrame(push);
+    }
+    requestAnimationFrame(push);
+};
+
+window.stopInputPush = function () {
+    inputPushRunning = false;
+};

@@ -11,6 +11,7 @@ namespace YXS_NES_Blazor.Server.Services.SaveState;
 /// </summary>
 public class SaveStateService : ISaveStateService
 {
+    private readonly ILogger<SaveStateService> _logger;
     private readonly string _stateDir;
     private readonly string _saveDir;
 
@@ -25,8 +26,9 @@ public class SaveStateService : ISaveStateService
         PropertyNameCaseInsensitive = true
     };
 
-    public SaveStateService(IWebHostEnvironment env)
+    public SaveStateService(ILogger<SaveStateService> logger, IWebHostEnvironment env)
     {
+        _logger = logger;
         _stateDir = Path.Combine(env.ContentRootPath, "data", "state");
         _saveDir = Path.Combine(env.ContentRootPath, "data", "save");
 
@@ -61,6 +63,10 @@ public class SaveStateService : ISaveStateService
             SavedAt = DateTime.Now,
             FileSize = stateData.Length
         });
+
+        _logger.LogDebug(
+            "存档已保存：{RomId} Slot#{Slot}（{Size}KB）→ {Path}",
+            romId, slotIndex, stateData.Length / 1024, filePath);
     }
 
     /// <summary>
@@ -76,14 +82,20 @@ public class SaveStateService : ISaveStateService
 
         var filePath = GetSlotFilePath(romId, slotIndex);
         if (!File.Exists(filePath))
+        {
+            _logger.LogDebug("读档失败：{RomId} Slot#{Slot} 文件不存在", romId, slotIndex);
             return null;
+        }
 
         try
         {
-            return File.ReadAllBytes(filePath);
+            var data = File.ReadAllBytes(filePath);
+            _logger.LogDebug("读档成功：{RomId} Slot#{Slot}（{Size}KB）", romId, slotIndex, data.Length / 1024);
+            return data;
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "读档失败：{RomId} Slot#{Slot}", romId, slotIndex);
             return null;
         }
     }
@@ -102,11 +114,14 @@ public class SaveStateService : ISaveStateService
         try
         {
             if (File.Exists(filePath))
+            {
                 File.Delete(filePath);
+                _logger.LogDebug("存档已删除：{RomId} Slot#{Slot}", romId, slotIndex);
+            }
         }
-        catch
+        catch (Exception ex)
         {
-            // 尽力而为——元数据仍会更新
+            _logger.LogWarning(ex, "删除存档文件失败：{Path}", filePath);
         }
 
         // 从元数据中移除该槽位记录
@@ -183,10 +198,11 @@ public class SaveStateService : ISaveStateService
         try
         {
             File.WriteAllBytes(filePath, sramData);
+            _logger.LogDebug("SRAM 存档已保存：{RomName}（{Size} 字节）→ {Path}", romName, sramData.Length, filePath);
         }
-        catch
+        catch (Exception ex)
         {
-            // 保存失败不抛出，避免影响模拟器运行
+            _logger.LogWarning(ex, "SRAM 存档保存失败：{RomName}", romName);
         }
     }
 
@@ -205,10 +221,13 @@ public class SaveStateService : ISaveStateService
 
         try
         {
-            return File.ReadAllBytes(filePath);
+            var data = File.ReadAllBytes(filePath);
+            _logger.LogDebug("SRAM 存档已加载：{RomName}（{Size} 字节）", romName, data.Length);
+            return data;
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "SRAM 存档加载失败：{RomName}", romName);
             return null;
         }
     }

@@ -1,6 +1,6 @@
 @* 游戏画面 Canvas 渲染组件 *@
 
-<canvas id="nes-canvas" width="272" height="240"
+<canvas id="nes-canvas" @ref="_canvasRef" width="272" height="240"
         style="width: @(_displayWidth)px; height: @(_displayHeight)px;"
         @onclick="OnCanvasClick" @ondblclick="OnDoubleClick">
 </canvas>
@@ -16,7 +16,7 @@
 
     private int _displayWidth = 512;
     private int _displayHeight = 480;
-    private ElementReference _canvas;
+    private ElementReference _canvasRef;
 
     protected override void OnParametersSet()
     {
@@ -29,11 +29,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            _canvas = await JS.InvokeAsync<ElementReference>("eval",
-                "document.getElementById('nes-canvas')");
-        }
+        // @ref 由 Blazor 自动填充，无需 eval
         if (FrameData is not null)
         {
             // 将 RGBA 像素数据写入 Canvas ImageData

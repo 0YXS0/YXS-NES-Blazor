@@ -14,6 +14,7 @@ namespace YXS_NES_Blazor.Server.Impl;
 /// </summary>
 public class SupporterImpl : ISupporterImpl
 {
+    private readonly ILogger<SupporterImpl> _logger;
     private readonly IRomStorageService _romStorage;
     private readonly IConfigurationService _configService;
     private readonly ISaveStateService _saveStateService;
@@ -27,12 +28,14 @@ public class SupporterImpl : ISupporterImpl
     public string? CurrentRomId { get; set; }
 
     public SupporterImpl(
+        ILogger<SupporterImpl> logger,
         IRomStorageService romStorage,
         IConfigurationService configService,
         ISaveStateService saveStateService,
         IWebHostEnvironment env,
         IInputPollingService inputPolling)
     {
+        _logger = logger;
         _romStorage = romStorage;
         _configService = configService;
         _saveStateService = saveStateService;
@@ -55,10 +58,14 @@ public class SupporterImpl : ISupporterImpl
         {
             var stream = _romStorage.OpenRomStreamAsync(CurrentRomId).Result;
             if (stream != null)
+            {
+                _logger.LogDebug("OpenRom：从缓存加载 {RomId}", CurrentRomId);
                 return stream;
+            }
         }
 
         // 回退：直接打开磁盘文件（NESHostService 创建的 temp 文件）
+        _logger.LogDebug("OpenRom：从磁盘打开 {Path}", fname);
         return File.OpenRead(fname);
     }
 
@@ -83,8 +90,12 @@ public class SupporterImpl : ISupporterImpl
     {
         var biosPath = Path.Combine(_env.ContentRootPath, "data", "bios", "DISKSYS.ROM");
         if (File.Exists(biosPath))
+        {
+            _logger.LogInformation("FDS BIOS 已加载：{Path}", biosPath);
             return File.OpenRead(biosPath);
+        }
 
+        _logger.LogWarning("FDS BIOS 未找到（{Path}），FDS 游戏将无法运行", biosPath);
         return null;
     }
 
@@ -95,6 +106,7 @@ public class SupporterImpl : ISupporterImpl
     /// <param name="romName">ROM 名称</param>
     public void SaveSRAMToFile(byte[] sramContent, string romName)
     {
+        _logger.LogDebug("SRAM 存档：{RomName}（{Size} 字节）", romName, sramContent.Length);
         _saveStateService.SaveSRAM(romName, sramContent);
     }
 
@@ -110,7 +122,9 @@ public class SupporterImpl : ISupporterImpl
         if (!Directory.Exists(saveDir))
             Directory.CreateDirectory(saveDir);
 
-        File.WriteAllBytes(Path.Combine(saveDir, $"{romName}.dsk"), diskFileContent);
+        var filePath = Path.Combine(saveDir, $"{romName}.dsk");
+        File.WriteAllBytes(filePath, diskFileContent);
+        _logger.LogDebug("FDS 磁盘存档：{RomName} → {Path}（{Size} 字节）", romName, filePath, diskFileContent.Length);
     }
 
     /// <summary>

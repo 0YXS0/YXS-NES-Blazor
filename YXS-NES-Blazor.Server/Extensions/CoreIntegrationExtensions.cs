@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using VirtualNes.Core;
 using VirtualNes.Core.Debug;
 using YXS_NES_Blazor.Server.Impl;
@@ -31,17 +32,25 @@ public static class CoreIntegrationExtensions
     /// </remarks>
     public static IApplicationBuilder InitializeNesCore(this IApplicationBuilder app)
     {
+        var logger = app.ApplicationServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("YXS_NES_Blazor.Server.CoreInit");
+
+        logger.LogInformation("开始 NES 核心初始化...");
+
         // 1. 初始化 Debuger（日志系统最先可用）
         var debuger = app.ApplicationServices.GetRequiredService<DebugerImpl>();
         Debuger.Setup(debuger);
+        logger.LogInformation("① Debuger.Setup 完成 — 核心日志已桥接");
 
         // 2. 加载配置（Supporter 依赖 Config 已加载）
         var configService = app.ApplicationServices.GetRequiredService<IConfigurationService>();
         configService.LoadConfig();
+        logger.LogInformation("② LoadConfig 完成 — 配置已就绪");
 
         // 3. 初始化 Supporter（平台抽象层，依赖 Config 已就绪）
         var supporter = app.ApplicationServices.GetRequiredService<SupporterImpl>();
         Supporter.Setup(supporter);
+        logger.LogInformation("③ Supporter.Setup 完成 — 平台抽象层已就绪");
 
         // 4. 确保数据子目录存在
         var env = app.ApplicationServices.GetRequiredService<IWebHostEnvironment>();
@@ -51,7 +60,9 @@ public static class CoreIntegrationExtensions
         Directory.CreateDirectory(Path.Combine(dataRoot, "state"));
         Directory.CreateDirectory(Path.Combine(dataRoot, "config"));
         Directory.CreateDirectory(Path.Combine(dataRoot, "bios"));
+        logger.LogInformation("④ 数据目录已就绪：{DataRoot}", dataRoot);
 
+        logger.LogInformation("NES 核心初始化完成");
         return app;
     }
 }

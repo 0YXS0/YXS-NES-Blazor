@@ -30,6 +30,13 @@ public class AudioLoopService : IHostedService, IDisposable
     private readonly IAudioService _audioService;
     private readonly IHubContext<EmulatorHub, IEmulatorClient> _hubContext;
 
+    /// <summary>
+    /// 音频数据就绪事件。Blazor Server 页面可订阅此事件以获取 PCM 音频数据，
+    /// 推送到浏览器 JS。与 <see cref="IHubContext{T}"/> 广播并行触发，
+    /// 分别服务于单机 Blazor Server 和联机 SignalR 客户端。
+    /// </summary>
+    public event Action<byte[]>? OnAudioData;
+
     /// <summary>默认音频采样率（48000 Hz，与 APU 默认输出一致）</summary>
     public const int DefaultSampleRate = 48000;
 
@@ -151,7 +158,10 @@ public class AudioLoopService : IHostedService, IDisposable
     {
         // ROM 未加载或已暂停时跳过
         if (!_nesHost.IsRomLoaded || _nesHost.IsPaused)
+        {
+            // 仅在状态切换时记录日志，首次跳过时 Debug 级别
             return;
+        }
 
         try
         {
@@ -160,7 +170,10 @@ public class AudioLoopService : IHostedService, IDisposable
 
             if (audioData != null && audioData.Length > 0)
             {
-                // 推送给所有连接的 SignalR 客户端
+                // ① 通知 Blazor Server 页面（单机模式）
+                OnAudioData?.Invoke(audioData);
+
+                // ② 推送给所有连接的 SignalR 客户端（联机模式）
                 await _hubContext.Clients.All.AudioReady(audioData).ConfigureAwait(false);
             }
         }

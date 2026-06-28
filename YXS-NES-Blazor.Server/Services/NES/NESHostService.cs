@@ -48,6 +48,8 @@ public class NESHostService : INESHostService, IDisposable
 
     // === 直接控制器状态（与 InputPollingService 聚合的 OR 合并） ===
     private ControllerState _directState;
+    /// <summary>保护 <see cref="_directState"/> 跨线程读写的轻量锁</summary>
+    private readonly object _stateLock = new();
 
     /// <summary>
     /// 用于通过反射调用 <c>NES.SetVideoMode(bool)</c>（internal 方法）的 MethodInfo 缓存。
@@ -293,30 +295,44 @@ public class NESHostService : INESHostService, IDisposable
     public void Tick()
     {
         if (!_isRomLoaded || _isPaused || _nes == null)
+        {
+            // 仅在状态首次变化时记录 Debug 日志，避免高频日志风暴
             return;
+        }
+
+        // 0. 线程安全地读取直接控制器状态
+        ControllerState directState;
+        lock (_stateLock) { directState = _directState; }
 
         lock (_nesLock)
         {
             // 1. 聚合输入：InputPollingService 的 SignalR 连接输入 OR 直接设置的控制器状态
             var aggregated = _inputPolling.GetAggregatedState();
-            aggregated.raw0 |= _directState.raw0;
-            aggregated.raw1 |= _directState.raw1;
-            aggregated.raw2 |= _directState.raw2;
-            aggregated.raw3 |= _directState.raw3;
-            aggregated.valid |= _directState.valid;
+            aggregated.raw0 |= directState.raw0;
+            aggregated.raw1 |= directState.raw1;
+            aggregated.raw2 |= directState.raw2;
+            aggregated.raw3 |= directState.raw3;
+            aggregated.valid |= directState.valid;
 
             // 2. 注入 PAD 并执行一帧模拟
             _nes.pad.Sync(aggregated);
             _nes.EmulateFrame(true);
+
+            // 3. 音频处理：将本帧音频采样写入 WebSoundDataBuffer
+            //    dwSize = 采样率 / 帧率 × (位深/8) × 声道数
+            int sampleRate = _supporter.Config.sound.nRate;  // 默认 48000
+            int nBits = _supporter.Config.sound.nBits;        // 默认 8
+            uint dwSize = (uint)(sampleRate / 60 * (nBits / 8));
+            _nes.apu.Process(_soundBuffer, dwSize);
         }
 
-        // 3. PPU 帧缓冲转换（可在锁外执行，不影响线程安全）
+        // 4. PPU 帧缓冲转换（可在锁外执行，不影响线程安全）
         ConvertFrameBuffer();
 
-        // 4. 帧计数递增
+        // 5. 帧计数递增
         _frameCount++;
 
-        // 5. 触发帧就绪事件
+        // 6. 触发帧就绪事件
         OnFrameReady?.Invoke(_frameBuffer);
     }
 
@@ -375,7 +391,7 @@ public class NESHostService : INESHostService, IDisposable
     /// <param name="state">4 玩家的按钮标志（raw0-raw3）</param>
     public void SetControllerState(ControllerState state)
     {
-        _directState = state;
+        lock (_stateLock) { _directState = state; }
     }
 
     /// <summary>

@@ -11,6 +11,7 @@ namespace YXS_NES_Blazor.Server.Services.Audio;
 /// </summary>
 public class AudioService : IAudioService
 {
+    private readonly ILogger<AudioService> _logger;
     private readonly WebSoundDataBuffer _soundBuffer;
     private readonly INESHostService _nesHost;
 
@@ -20,8 +21,9 @@ public class AudioService : IAudioService
     /// <summary>声道音量值（0-200），默认 100</summary>
     private readonly int[] _volumes = new int[16];
 
-    public AudioService(WebSoundDataBuffer soundBuffer, INESHostService nesHost)
+    public AudioService(ILogger<AudioService> logger, WebSoundDataBuffer soundBuffer, INESHostService nesHost)
     {
+        _logger = logger;
         _soundBuffer = soundBuffer;
         _nesHost = nesHost;
         Array.Fill(_volumes, 100);
@@ -42,6 +44,7 @@ public class AudioService : IAudioService
             return;
 
         _muted[channel] = muted;
+        _logger.LogDebug("声道 #{Channel} {Action}", channel, muted ? "静音" : "取消静音");
     }
 
     /// <summary>
@@ -54,7 +57,9 @@ public class AudioService : IAudioService
         if (channel < 0 || channel >= 16)
             return;
 
-        _volumes[channel] = Math.Clamp(volume, 0, 200);
+        var clamped = Math.Clamp(volume, 0, 200);
+        _volumes[channel] = clamped;
+        _logger.LogDebug("声道 #{Channel} 音量设为 {Volume}", channel, clamped);
     }
 
     /// <summary>
@@ -74,18 +79,18 @@ public class AudioService : IAudioService
     }
 
     /// <summary>
-    /// 从音频缓冲区采集指定数量的 PCM 采样。
-    /// 同步阻塞读取，由 AudioLoopService 后台线程调用。
+    /// 从音频缓冲区非阻塞采集最多 <paramref name="maxSamples"/> 个 PCM 采样。
+    /// 由 <see cref="AudioLoopService"/> 后台线程以 ~42ms 间隔调用。
     /// </summary>
-    /// <param name="count">期望采集的采样数</param>
+    /// <param name="maxSamples">最多采集的采样数</param>
     /// <returns>PCM 采样字节数组，无数据时返回 null</returns>
-    public byte[]? CollectSamples(int count)
+    public byte[]? CollectSamples(int maxSamples)
     {
-        if (count <= 0 || _soundBuffer.AvailableSamples == 0)
+        if (maxSamples <= 0)
             return null;
 
-        var readCount = Math.Min(count, _soundBuffer.AvailableSamples);
-        return _soundBuffer.ReadSamplesAsync(readCount).Result;
+        var data = _soundBuffer.TryCollectSamples(maxSamples);
+        return data.Length > 0 ? data : null;
     }
 
     /// <summary>
@@ -94,5 +99,6 @@ public class AudioService : IAudioService
     public void ResetBuffer()
     {
         _soundBuffer.ResetBuffer();
+        _logger.LogDebug("音频缓冲区已通过 AudioService 重置");
     }
 }

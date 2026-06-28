@@ -12,6 +12,7 @@ namespace YXS_NES_Blazor.Server.Services.Configuration;
 /// </summary>
 public class ConfigurationService : IConfigurationService
 {
+    private readonly ILogger<ConfigurationService> _logger;
     private EmulatorConfig _config = new();
     private readonly string _configFilePath;
 
@@ -26,8 +27,9 @@ public class ConfigurationService : IConfigurationService
         PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate
     };
 
-    public ConfigurationService(IWebHostEnvironment env)
+    public ConfigurationService(ILogger<ConfigurationService> logger, IWebHostEnvironment env)
     {
+        _logger = logger;
         _configFilePath = Path.Combine(env.ContentRootPath, "data", "config", "emulator.json");
     }
 
@@ -51,10 +53,12 @@ public class ConfigurationService : IConfigurationService
             {
                 var json = File.ReadAllText(_configFilePath);
                 _config = JsonSerializer.Deserialize<EmulatorConfig>(json, s_jsonOptions) ?? new EmulatorConfig();
+                _logger.LogInformation("配置已加载：{Path}（{Size} 字节）", _configFilePath, json.Length);
             }
-            catch
+            catch (Exception ex)
             {
                 // 配置文件损坏，回退为默认配置并立即覆盖写入
+                _logger.LogWarning(ex, "配置文件损坏，已重置为默认配置：{Path}", _configFilePath);
                 _config = new EmulatorConfig();
                 SaveConfig();
             }
@@ -62,6 +66,7 @@ public class ConfigurationService : IConfigurationService
         else
         {
             // 首次启动，写入默认配置
+            _logger.LogInformation("首次启动，创建默认配置：{Path}", _configFilePath);
             SaveConfig();
         }
     }
@@ -73,8 +78,16 @@ public class ConfigurationService : IConfigurationService
     {
         EnsureConfigDirectory();
 
-        var json = JsonSerializer.Serialize(_config, s_jsonOptions);
-        File.WriteAllText(_configFilePath, json);
+        try
+        {
+            var json = JsonSerializer.Serialize(_config, s_jsonOptions);
+            File.WriteAllText(_configFilePath, json);
+            _logger.LogDebug("配置已保存：{Path}", _configFilePath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "配置保存失败：{Path}", _configFilePath);
+        }
     }
 
     /// <summary>
@@ -83,6 +96,7 @@ public class ConfigurationService : IConfigurationService
     public void ResetToDefaults()
     {
         _config = new EmulatorConfig();
+        _logger.LogInformation("配置已重置为默认值");
     }
 
     /// <summary>
@@ -93,6 +107,7 @@ public class ConfigurationService : IConfigurationService
     {
         apply(_config);
         SaveConfig();
+        _logger.LogDebug("配置已更新并持久化");
     }
 
     /// <summary>

@@ -103,22 +103,21 @@ public static class NESPalette
     ];
 
     /// <summary>
-    /// 将 6 位调色板索引转换成 32 位 ARGB 像素值（小端序 ABGR 字节序）。
+    /// 将 6 位调色板索引转换成 32 位 RGBA 像素值。
+    /// 小端序下 uint 的内存布局为 [R][G][B][A]，与 Canvas ImageData 的 RGBA 顺序一致。
     /// </summary>
     /// <param name="paletteIndex">PPU 输出的 6 位调色板索引（0-63）</param>
-    /// <returns>
-    /// 32 位颜色值。字节序为 [A][B][G][R]（小端序），与前端 &lt;canvas&gt; ImageData 的 ABGR 布局匹配。
-    /// 可以直接通过指针或 <see cref="System.Buffers.Binary.BinaryPrimitives"/> 写入帧缓冲。
-    /// </returns>
+    /// <returns>32 位 RGBA 颜色值（小端序内存布局：[R][G][B][A]）</returns>
     public static uint GetColor(uint paletteIndex)
     {
         int offset = (int)(paletteIndex & 0x3F) * ComponentsPerColor;
-        // 小端序：B=低位字节, G, R, A=高位字节（Canvas ImageData 使用 ABGR 布局）
+        // 小端序：[R]=低字节, [G], [B], [A]=高字节
+        // ImageData.data 期望 RGBA 顺序，小端 uint 写入 byte[] 后自动呈现 [R][G][B][A]
         return (uint)(
             (Palette[offset + 3] << 24) |   // A
-            (Palette[offset + 0] << 16) |   // R
+            (Palette[offset + 2] << 16) |   // B
             (Palette[offset + 1] << 8)  |   // G
-            Palette[offset + 2]);           // B
+            Palette[offset + 0]);           // R
     }
 
     /// <summary>

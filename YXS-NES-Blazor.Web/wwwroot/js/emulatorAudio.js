@@ -13,37 +13,44 @@ window.initAudio = async function (sampleRate) {
         sampleRate: sampleRate || 48000
     });
 
-    // 创建 ScriptProcessorNode 作为简化的音频输出 (AudioWorklet 更优但需要独立文件)
-    // 此处使用 ScriptProcessorNode 作为初始实现
     const bufferSize = 2048;
     const scriptNode = audioCtx.createScriptProcessor(bufferSize, 0, 1);
     scriptNode.onaudioprocess = function (e) {
         const output = e.outputBuffer.getChannelData(0);
-        // 从全局缓冲区读取数据
         if (window._audioBuffer && window._audioBuffer.length >= bufferSize) {
             const samples = new Float32Array(window._audioBuffer.splice(0, bufferSize));
             for (let i = 0; i < bufferSize && i < samples.length; i++) {
-                output[i] = (samples[i] - 128) / 128.0; // 8-bit unsigned → float
+                output[i] = (samples[i] - 128) / 128.0;
             }
         }
     };
     scriptNode.connect(audioCtx.destination);
     audioWorkletReady = true;
-
-    // 音频缓冲区
     window._audioBuffer = [];
+
+    // 尝试自动恢复（部分浏览器允许非用户手势创建但需显式 resume）
+    if (audioCtx.state === 'suspended') {
+        try { await audioCtx.resume(); } catch(e) {}
+    }
 };
 
 window.pushAudioData = function (pcmBytes) {
     if (!window._audioBuffer) window._audioBuffer = [];
-    // 合并新数据到缓冲区
-    for (let i = 0; i < pcmBytes.length; i++) {
-        window._audioBuffer.push(pcmBytes[i]);
+    // 批量写入（避免逐元素 push 的性能开销）
+    if (pcmBytes.length > 512) {
+        window._audioBuffer.push(...pcmBytes);
+    } else {
+        for (let i = 0; i < pcmBytes.length; i++) {
+            window._audioBuffer.push(pcmBytes[i]);
+        }
     }
 };
 
-window.resumeAudio = function () {
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+window.resumeAudio = async function () {
+    if (audioCtx && audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+        console.log('AudioContext resumed:', audioCtx.state);
+    }
 };
 
 window.closeAudio = function () {

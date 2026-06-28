@@ -379,6 +379,52 @@
 
 ---
 
+---
+## 日志功能完善（2026-06-28）
+
+> 为阶段一~三全部 12 个组件添加结构化日志，覆盖 12 条关键功能流程。
+
+### 变更组件
+
+| 组件 | 变更 | 新增日志点 |
+|------|------|-----------|
+| CoreIntegrationExtensions | 通过 ILoggerFactory 创建日志器 | 4 步初始化序列 |
+| ConfigurationService | 注入 ILogger | Load/Save/Reset/UpdateConfig |
+| RomStorageService | 注入 ILogger | Upload/Delete/LoadMetadata/磁盘回退 |
+| SupporterImpl | 注入 ILogger | OpenRom/BIOS/SRAM/FDS |
+| WebSoundDataBuffer | 注入 ILogger | ResetBuffer |
+| AudioService | 注入 ILogger | SetMute/SetVolume/ResetBuffer |
+| InputPollingService | 注入 ILogger | SetInput/RemoveConnection |
+| SaveStateService | 注入 ILogger | SaveToSlot/LoadFromSlot/DeleteSlot/SRAM |
+| NESHostService | 已有 ILogger | Tick 跳过保护 |
+| FrameTimerService | 已有 ILogger | 帧预算超时 Warning |
+| AudioLoopService | 已有 ILogger | CollectAndPushAsync 跳过保护 |
+
+### 日志级别约定
+
+| 级别 | 场景 |
+|------|------|
+| Information | 启动/停止、ROM 上传/删除、配置变更、NES 初始化/复位、自动存档 |
+| Warning | 配置损坏、文件缺失、帧预算超时、ROM 格式无效 |
+| Error | NES 实例构造失败、配置保存失败 |
+| Debug | 存档读写、输入连接、音频参数变更、ROM 缓存回退 |
+
+### 启动日志样本
+
+```
+info: CoreInit[0] 开始 NES 核心初始化...
+info: CoreInit[0] ① Debuger.Setup 完成 — 核心日志已桥接
+info: ConfigurationService[0] 配置已加载：...（13816 字节）
+info: CoreInit[0] ② LoadConfig 完成 — 配置已就绪
+info: RomStorageService[0] 从磁盘恢复 ROM 元数据：1 个 ROM
+info: CoreInit[0] ③ Supporter.Setup 完成 — 平台抽象层已就绪
+info: CoreInit[0] ④ 数据目录已就绪：...
+info: CoreInit[0] NES 核心初始化完成
+info: FrameTimerService[0] FrameTimerService 启动，帧间隔 16.67ms（~60fps）
+info: AudioLoopService[0] AudioLoopService 启动，采样率 48000Hz，每次 2048 采样
+info: AutoSaveService[0] AutoSaveService 启动，间隔 180s，目标槽位 Slot#9
+```
+
 ## 验证里程碑
 
 | 阶段 | 验证方式 | 预期结果 |
