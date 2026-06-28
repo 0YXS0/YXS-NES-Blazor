@@ -297,7 +297,6 @@
     align-items: center;
     gap: 0.35rem;
     padding: 0.35rem 0.75rem;
-    font-size: 0.72rem;
     border-radius: 3px;
     cursor: pointer;
     transition: all 0.12s;
@@ -305,7 +304,7 @@
     flex-shrink: 0;
     font-family: var(--nes-font-display);
     letter-spacing: 0.04em;
-    font-size: 0.5rem;
+    font-size: 0.6rem;
     background: transparent;
     color: #555;
     border: 1px solid #2a2a2a;
@@ -325,7 +324,7 @@
 
 .library-tag-count {
     font-family: 'Courier New', monospace;
-    font-size: 0.65rem;
+    font-size: 0.62rem;
     color: inherit;
     opacity: 0.6;
 }
@@ -729,6 +728,7 @@
     font-family: var(--nes-font-display);
     font-size: 0.75rem;
     color: var(--nes-gold);
+    transform: translateY(3px);
 }
 
 .library-footer-label {

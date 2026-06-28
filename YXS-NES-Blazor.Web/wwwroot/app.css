@@ -80,6 +80,11 @@ html, body {
 }
 .navbar-brand:hover { color: var(--nes-gold) !important; }
 
+.navbar-brand-icon {
+    display: inline-block;
+    animation: about-icon-bob 3s ease-in-out infinite;
+}
+
 .navbar-nav .nav-link {
     color: #9a9a9a;
     font-size: 0.85rem;
@@ -193,15 +198,30 @@ html, body {
 }
 
 .home-hero-title {
-    font-family: var(--nes-font-display);
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    flex-wrap: wrap;
     font-size: 1.15rem;
     color: var(--nes-cream);
     margin: 0 0 0.75rem;
-    letter-spacing: 0.06em;
-    line-height: 1.8;
+    letter-spacing: 0.03em;
+    line-height: 1.5;
     text-shadow:
         0 0 10px rgba(247, 212, 74, 0.3),
         0 0 30px rgba(229, 37, 33, 0.2);
+}
+
+.home-hero-nes {
+    font-family: var(--nes-font-display);
+    vertical-align: baseline;
+}
+
+.home-hero-cn {
+    font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    font-size: 1.35rem;
+    vertical-align: baseline;
+    margin-left: 0.35em;
 }
 
 .home-hero-subtitle {
@@ -341,6 +361,12 @@ html, body {
     position: relative;
     user-select: none;
     -webkit-user-select: none;
+}
+
+.home-btn-emoji {
+    font-size: 1rem;
+    line-height: 1;
+    vertical-align: -0.22em;
 }
 
 /* 主要按钮：NES 红 + 底部阴影 */
@@ -882,6 +908,7 @@ h1:focus { outline: none; }
     font-size: 3.5rem;
     margin-bottom: 1rem;
     opacity: 0.4;
+    animation: about-icon-bob 3s ease-in-out infinite;
 }
 
 .rom-placeholder p {
@@ -1832,7 +1859,7 @@ h1:focus { outline: none; }
 
 .settings-title {
     font-family: var(--nes-font-display);
-    font-size: 0.85rem;
+    font-size: 1rem;
     color: var(--nes-cream);
     margin: 0 0 0.5rem;
     letter-spacing: 0.06em;
@@ -1841,7 +1868,7 @@ h1:focus { outline: none; }
 }
 
 .settings-subtitle {
-    font-size: 0.8rem;
+    font-size: 0.85rem;
     color: var(--nes-cream-muted);
     margin: 0;
     font-weight: 400;
@@ -2001,7 +2028,7 @@ h1:focus { outline: none; }
     align-items: center;
     gap: 0.5rem;
     font-family: var(--nes-font-display);
-    font-size: 0.58rem;
+    font-size: 0.72rem;
     color: var(--nes-cream);
     margin: 0 0 0.35rem;
     padding-bottom: 0.6rem;
@@ -2011,12 +2038,17 @@ h1:focus { outline: none; }
 }
 
 .nes-section-icon {
-    font-size: 0.9rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    line-height: 1;
+    vertical-align: -0.28em;
     filter: grayscale(0.2);
 }
 
 .nes-section-desc {
-    font-size: 0.72rem;
+    font-size: 0.78rem;
     color: #5a5a5a;
     margin: 0 0 1.25rem;
     font-weight: 400;
@@ -2024,7 +2056,7 @@ h1:focus { outline: none; }
 
 .nes-subsection-title {
     font-family: var(--nes-font-display);
-    font-size: 0.45rem;
+    font-size: 0.6rem;
     color: #5a5a5a;
     text-transform: uppercase;
     letter-spacing: 0.08em;
@@ -2042,7 +2074,7 @@ h1:focus { outline: none; }
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    font-size: 0.82rem;
+    font-size: 0.85rem;
     color: var(--nes-cream-muted);
     margin-bottom: 0.4rem;
     font-weight: 500;
@@ -2063,7 +2095,7 @@ h1:focus { outline: none; }
 
 .nes-field-hint {
     display: block;
-    font-size: 0.68rem;
+    font-size: 0.75rem;
     color: #444;
     margin-top: 0.3rem;
     font-weight: 400;
@@ -2237,7 +2269,7 @@ h1:focus { outline: none; }
 }
 
 .nes-toggle-label {
-    font-size: 0.82rem;
+    font-size: 0.85rem;
     color: var(--nes-cream-muted);
     font-weight: 500;
     transition: color 0.15s;
@@ -2318,7 +2350,7 @@ h1:focus { outline: none; }
 }
 
 .nes-radio-desc {
-    font-size: 0.68rem;
+    font-size: 0.75rem;
     color: #555;
     font-weight: 400;
 }
@@ -2411,14 +2443,13 @@ h1:focus { outline: none; }
 }
 
 .nes-keymap-role {
-    min-width: 60px;
+    min-width: 42px;
     font-family: var(--nes-font-display);
-    font-size: 0.45rem;
+    font-size: 0.55rem;
     color: #5a5a5a;
-    text-transform: uppercase;
     letter-spacing: 0.06em;
-    text-align: right;
-    padding: 0.25rem 0.5rem;
+    text-align: center;
+    padding: 0.25rem 0.35rem;
     background: rgba(255, 255, 255, 0.03);
     border-radius: 3px;
     border: 1px solid #222;
@@ -2607,7 +2638,7 @@ h1:focus { outline: none; }
 }
 
 .save-slot .slot-time {
-    font-size: 0.52rem;
+    font-size: 0.62rem;
     color: #444;
     margin-top: 1px;
     font-family: 'Courier New', monospace;
@@ -2682,14 +2713,14 @@ h1:focus { outline: none; }
 
 .cheat-section-label {
     font-family: var(--nes-font-display);
-    font-size: 0.42rem;
+    font-size: 0.55rem;
     color: #555;
     text-transform: uppercase;
     letter-spacing: 0.06em;
 }
 
 .cheat-add-btn {
-    font-size: 0.6rem;
+    font-size: 0.68rem;
     padding: 0.2rem 0.5rem;
     background: transparent;
     color: #555;
@@ -2748,7 +2779,7 @@ h1:focus { outline: none; }
 }
 
 .cheat-form-row label {
-    font-size: 0.6rem;
+    font-size: 0.68rem;
     color: #555;
     min-width: 36px;
     font-family: 'Courier New', monospace;

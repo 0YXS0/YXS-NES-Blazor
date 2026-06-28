@@ -1,7 +1,7 @@
 @page "/library"
 @rendermode InteractiveServer
 
-<PageTitle>游戏库 — YXS-NES</PageTitle>
+<PageTitle>游戏库 - YXS-NES</PageTitle>
 
 <div class="library-page">
     @* ======== 页头 ======== *@
@@ -62,7 +62,7 @@
                 @tag.Label
                 @if (tag.Count.HasValue)
                 {
-                    <span class="library-tag-count">@tag.Count</span>
+                    <span class="library-tag-count" style="transform: translateY(1.2px);">@tag.Count</span>
                 }
             </button>
         }
@@ -190,7 +190,9 @@
     <div class="library-footer">
         <div class="library-footer-count">
             <span class="library-footer-num">@_filteredRoms.Count</span>
-            <span class="library-footer-label">/ @_allRoms.Count 个游戏</span>
+            <span class="library-footer-label">/</span>
+            <span class="library-footer-num">@_allRoms.Count</span>
+            <span class="library-footer-label">个游戏</span>
         </div>
 
         @if (_totalPages > 1)
@@ -307,7 +309,7 @@
         {
             new("all", "全部", _allRoms.Count),
             new("recent", "最近", _allRoms.Count),
-            new("favorites", "收藏 ⭐", _favoriteIds.Count),
+            new("favorites", "收藏⭐", _favoriteIds.Count),
         };
 
         // 从 Mapper 信息派生分类标签

@@ -18,7 +18,8 @@
         <div class="nes-range-wrap">
             <span class="nes-range-emoji">🔈</span>
             <input type="range" min="0" max="200" step="5"
-                   class="nes-range" @bind="_volume" />
+                   class="nes-range" value="@_volume"
+                   @oninput="OnVolumeChange" />
             <span class="nes-range-emoji">🔊</span>
         </div>
     </div>
@@ -87,6 +88,15 @@
     {
         var s = Config.GetConfig().sound;
         _volume = s.nVolume[0]; _rate = s.nRate; _buffer = s.nBufferSize; _extraSound = s.bExtraSoundEnable;
+    }
+
+    private void OnVolumeChange(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var vol))
+        {
+            _volume = vol;
+            Config.UpdateConfig(c => c.sound.nVolume[0] = (short)vol);
+        }
     }
 
     private void ToggleMute(int channel, bool muted) => AudioService.SetMute(channel, muted);

@@ -1,7 +1,7 @@
 <nav class="navbar navbar-expand-lg fixed-top">
     <div class="container-fluid">
         <a class="navbar-brand d-flex align-items-center" href="">
-            <span class="me-2" style="font-size:1.1rem;">🎮</span>
+            <span class="me-2 navbar-brand-icon" style="font-size:1.2rem;">🎮</span>
             <span>YXS-NES</span>
         </a>
 
@@ -37,42 +37,13 @@
                         设置
                     </NavLink>
                 </li>
+                <li class="nav-item">
+                    <NavLink class="nav-link" href="about">
+                        关于
+                    </NavLink>
+                </li>
             </ul>
 
-            <div class="d-flex align-items-center gap-3">
-                <div class="d-flex align-items-center">
-                    <span class="me-2" style="font-size:0.75rem;color:#5a5a5a;">🔊</span>
-                    <input type="range" class="form-range volume-slider"
-                           min="0" max="200" value="@_volume"
-                           @oninput="OnVolumeChange" style="width:100px;"
-                           aria-label="音量调节" />
-                    <span class="ms-2" style="font-size:0.7rem;min-width:40px;color:#5a5a5a;">@_volume%</span>
-                </div>
-            </div>
         </div>
     </div>
 </nav>
-
-@code {
-    [Inject] private IConfigurationService ConfigService { get; set; } = default!;
-
-    private int _volume = 100;
-
-    protected override void OnInitialized()
-    {
-        var config = ConfigService.GetConfig();
-        _volume = config.sound.nVolume[0];
-    }
-
-    private void OnVolumeChange(ChangeEventArgs e)
-    {
-        if (int.TryParse(e.Value?.ToString(), out var vol))
-        {
-            _volume = vol;
-            ConfigService.UpdateConfig(c =>
-            {
-                c.sound.nVolume[0] = (short)vol;
-            });
-        }
-    }
-}

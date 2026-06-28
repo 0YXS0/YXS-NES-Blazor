@@ -1,7 +1,7 @@
 @page "/"
 @rendermode InteractiveServer
 
-<PageTitle>NES 网页模拟器</PageTitle>
+<PageTitle>首页 - YXS-NES</PageTitle>
 
 <div class="home-page">
     @* 错误提示 *@
@@ -19,7 +19,10 @@
     <section class="home-hero">
         <div class="home-hero-screen">
             <div class="home-hero-content">
-                <h1 class="home-hero-title">NES 网页模拟器</h1>
+                <h1 class="home-hero-title">
+                    <span class="home-hero-nes">NES</span>
+                    <span class="home-hero-cn">网页模拟器</span>
+                </h1>
                 <p class="home-hero-subtitle">在浏览器中重温红白机经典</p>
             </div>
         </div>
@@ -113,7 +116,7 @@
     <section class="home-quick">
         <button class="home-btn home-btn-primary"
                 @onclick="ContinueLastGame" disabled="@(!_recentRoms.Any())">
-            🎮 继续上次游戏
+            <span class="home-btn-emoji">🎮</span> 继续上次游戏
         </button>
         <a href="library" class="home-btn home-btn-secondary">
             📚 浏览游戏库
