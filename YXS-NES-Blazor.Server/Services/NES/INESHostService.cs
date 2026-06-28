@@ -30,6 +30,7 @@ public interface INESHostService
     event Action<byte[]>? OnFrameReady;
 
     // 控制
+    void Tick();
     void SetControllerState(ControllerState state);
     void SetSpeedMultiplier(double multiplier);
     void SetRenderMethod(EnumRenderMethod method);

@@ -1,0 +1,262 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using YXS_NES_Blazor.Server.Models.Storage;
+using YXS_NES_Blazor.Server.Utilities;
+
+namespace YXS_NES_Blazor.Server.Services.RomStorage;
+
+/// <summary>
+/// ROM 文件存储服务。
+/// 负责 ROM 上传、内存缓存、磁盘持久化及元数据索引管理。
+/// ROM 文件存储于 {ContentRoot}/data/roms/，元数据索引存储于 roms_metadata.json。
+/// </summary>
+public class RomStorageService : IRomStorageService
+{
+    private readonly string _romsDir;
+    private readonly string _metadataPath;
+
+    /// <summary>ROM 字节内存缓存（romId → 字节数组），避免每次访问读取磁盘</summary>
+    private readonly ConcurrentDictionary<string, byte[]> _romCache = new();
+
+    /// <summary>ROM 元数据索引（romId → RomFileInfo），内存镜像 of roms_metadata.json</summary>
+    private readonly ConcurrentDictionary<string, RomFileInfo> _romIndex = new();
+
+    private static readonly JsonSerializerOptions s_jsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    public RomStorageService(IWebHostEnvironment env)
+    {
+        _romsDir = Path.Combine(env.ContentRootPath, "data", "roms");
+        _metadataPath = Path.Combine(_romsDir, "roms_metadata.json");
+
+        // 确保 ROM 存储目录存在
+        if (!Directory.Exists(_romsDir))
+            Directory.CreateDirectory(_romsDir);
+
+        // 从磁盘恢复元数据索引（支持应用重启后 ROM 列表不丢失）
+        LoadMetadata();
+    }
+
+    // === 公共接口 ===
+
+    /// <summary>
+    /// 上传 ROM 文件。验证头部格式 → 写入磁盘 → 内存缓存 → 更新元数据索引。
+    /// </summary>
+    public async Task<RomUploadResult> UploadRomAsync(string fileName, Stream fileStream)
+    {
+        // 1. 读取全部字节
+        byte[] romBytes;
+        using (var ms = new MemoryStream())
+        {
+            await fileStream.CopyToAsync(ms);
+            romBytes = ms.ToArray();
+        }
+
+        // 2. 验证 ROM 头部（支持 iNES、FDS、NSF 三种格式）
+        var headerInfo = RomParser.ParseHeader(romBytes);
+        if (!headerInfo.IsValid)
+        {
+            return new RomUploadResult
+            {
+                Success = false,
+                ErrorMessage = "不支持的 ROM 格式。仅支持 iNES (.nes)、FDS (.fds) 和 NSF (.nsf) 格式。"
+            };
+        }
+
+        // 3. 生成 romId（GUID 前 8 位）
+        var romId = Guid.NewGuid().ToString("N")[..8];
+
+        // 4. 写入磁盘
+        var filePath = Path.Combine(_romsDir, $"{romId}.nes");
+        await File.WriteAllBytesAsync(filePath, romBytes);
+
+        // 5. 补充头部信息
+        headerInfo.GameName ??= Path.GetFileNameWithoutExtension(fileName);
+        headerInfo.Region = RomParser.DetectRegion(fileName);
+
+        // 6. 创建 RomFileInfo 并更新缓存
+        var romInfo = new RomFileInfo
+        {
+            RomId = romId,
+            FileName = fileName,
+            FileSize = romBytes.Length,
+            GameName = headerInfo.GameName,
+            UploadedAt = DateTime.Now,
+            HeaderInfo = headerInfo
+        };
+
+        _romCache[romId] = romBytes;
+        _romIndex[romId] = romInfo;
+
+        // 7. 持久化元数据索引
+        SaveMetadata();
+
+        return new RomUploadResult
+        {
+            Success = true,
+            RomId = romId,
+            HeaderInfo = headerInfo
+        };
+    }
+
+    /// <summary>
+    /// 打开 ROM 数据流（从内存缓存读取，重启后回退到磁盘加载）。
+    /// </summary>
+    /// <returns>ROM 字节的只读 MemoryStream，若未找到则返回 null</returns>
+    public Task<Stream?> OpenRomStreamAsync(string romId)
+    {
+        var bytes = GetOrLoadRomBytes(romId);
+        if (bytes == null)
+            return Task.FromResult<Stream?>(null);
+
+        // 返回不可写的 MemoryStream（避免调用方修改缓存内容）
+        return Task.FromResult<Stream?>(new MemoryStream(bytes, writable: false));
+    }
+
+    /// <summary>
+    /// 获取 ROM 列表，按上传时间倒序排列。
+    /// </summary>
+    public List<RomFileInfo> GetRomList()
+    {
+        return _romIndex.Values
+            .OrderByDescending(r => r.UploadedAt)
+            .ToList();
+    }
+
+    /// <summary>
+    /// 获取指定 ROM 的元数据信息。
+    /// </summary>
+    public RomFileInfo? GetRomInfo(string romId)
+    {
+        _romIndex.TryGetValue(romId, out var info);
+        return info;
+    }
+
+    /// <summary>
+    /// 删除 ROM：清除内存缓存 → 删除磁盘文件 → 更新元数据索引。
+    /// </summary>
+    public Task DeleteRomAsync(string romId)
+    {
+        // 清除内存缓存
+        _romCache.TryRemove(romId, out _);
+        _romIndex.TryRemove(romId, out _);
+
+        // 删除磁盘文件
+        var filePath = Path.Combine(_romsDir, $"{romId}.nes");
+        try
+        {
+            if (File.Exists(filePath))
+                File.Delete(filePath);
+        }
+        catch
+        {
+            // 尽力而为——元数据已与文件不同步，但用户可重新上传
+        }
+
+        // 更新元数据索引
+        SaveMetadata();
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 解析 ROM 头部信息。优先从元数据缓存获取，其次从内存缓存/磁盘加载后解析。
+    /// </summary>
+    public RomHeaderInfo? ParseRomHeader(string romId)
+    {
+        // 优先从元数据索引获取
+        if (_romIndex.TryGetValue(romId, out var info) && info.HeaderInfo?.IsValid == true)
+            return info.HeaderInfo;
+
+        // 回退：从 ROM 字节重新解析
+        var bytes = GetOrLoadRomBytes(romId);
+        if (bytes == null)
+            return null;
+
+        var headerInfo = RomParser.ParseHeader(bytes);
+        return headerInfo.IsValid ? headerInfo : null;
+    }
+
+    /// <summary>
+    /// 获取 ROM 原始字节数组。优先从内存缓存获取，缓存未命中时从磁盘加载。
+    /// </summary>
+    public byte[]? GetRomBytes(string romId)
+    {
+        return GetOrLoadRomBytes(romId);
+    }
+
+    // === 私有方法 ===
+
+    /// <summary>
+    /// 从 roms_metadata.json 恢复元数据索引（应用重启后）。
+    /// </summary>
+    private void LoadMetadata()
+    {
+        if (!File.Exists(_metadataPath))
+            return;
+
+        try
+        {
+            var json = File.ReadAllText(_metadataPath);
+            var list = JsonSerializer.Deserialize<List<RomFileInfo>>(json, s_jsonOptions);
+            if (list != null)
+            {
+                foreach (var item in list)
+                {
+                    if (!string.IsNullOrEmpty(item.RomId))
+                        _romIndex[item.RomId] = item;
+                }
+            }
+        }
+        catch
+        {
+            // 元数据文件损坏，从空索引开始（ROM 文件仍在磁盘上，重新上传时可恢复）
+        }
+    }
+
+    /// <summary>
+    /// 将内存中的元数据索引序列化写入 roms_metadata.json。
+    /// </summary>
+    private void SaveMetadata()
+    {
+        try
+        {
+            var list = _romIndex.Values.ToList();
+            var json = JsonSerializer.Serialize(list, s_jsonOptions);
+            File.WriteAllText(_metadataPath, json);
+        }
+        catch
+        {
+            // 尽力而为——服务内存缓存仍然有效
+        }
+    }
+
+    /// <summary>
+    /// 获取 ROM 字节：先查内存缓存，未命中时从磁盘加载（并回写缓存）。
+    /// </summary>
+    private byte[]? GetOrLoadRomBytes(string romId)
+    {
+        if (_romCache.TryGetValue(romId, out var bytes))
+            return bytes;
+
+        // 缓存未命中，尝试从磁盘加载（应用重启后首次访问）
+        var filePath = Path.Combine(_romsDir, $"{romId}.nes");
+        if (!File.Exists(filePath))
+            return null;
+
+        try
+        {
+            bytes = File.ReadAllBytes(filePath);
+            _romCache[romId] = bytes;
+            return bytes;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

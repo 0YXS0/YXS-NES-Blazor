@@ -1,0 +1,109 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Hosting;
+using VirtualNes.Core;
+
+namespace YXS_NES_Blazor.Server.Services.Configuration;
+
+/// <summary>
+/// 模拟器配置管理服务。
+/// 负责 emulator.json 的持久化读写，运行时通过 <see cref="GetConfig"/> 返回同一引用，
+/// Core 层对配置字段的修改可立即生效。
+/// </summary>
+public class ConfigurationService : IConfigurationService
+{
+    private EmulatorConfig _config = new();
+    private readonly string _configFilePath;
+
+    /// <summary>
+    /// JSON 序列化选项：缩进输出 + 包含字段（CfgPath/CfgController 等使用 public field 而非 property）+
+    /// Populate 模式（Core 配置类 property 使用 private set，要求填充已有实例而非创建新实例）。
+    /// </summary>
+    private static readonly JsonSerializerOptions s_jsonOptions = new()
+    {
+        WriteIndented = true,
+        IncludeFields = true,
+        PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate
+    };
+
+    public ConfigurationService(IWebHostEnvironment env)
+    {
+        _configFilePath = Path.Combine(env.ContentRootPath, "data", "config", "emulator.json");
+    }
+
+    /// <summary>
+    /// 返回当前运行时配置的同一引用。Core 层通过 SupporterImpl.Config 获取此引用，
+    /// 对配置字段的修改立即生效，无需重新加载。
+    /// </summary>
+    public EmulatorConfig GetConfig() => _config;
+
+    /// <summary>
+    /// 从 {ContentRoot}/data/config/emulator.json 反序列化配置。
+    /// 若文件不存在则保存默认配置；若文件损坏则重置为默认并覆盖写入。
+    /// </summary>
+    public void LoadConfig()
+    {
+        EnsureConfigDirectory();
+
+        if (File.Exists(_configFilePath))
+        {
+            try
+            {
+                var json = File.ReadAllText(_configFilePath);
+                _config = JsonSerializer.Deserialize<EmulatorConfig>(json, s_jsonOptions) ?? new EmulatorConfig();
+            }
+            catch
+            {
+                // 配置文件损坏，回退为默认配置并立即覆盖写入
+                _config = new EmulatorConfig();
+                SaveConfig();
+            }
+        }
+        else
+        {
+            // 首次启动，写入默认配置
+            SaveConfig();
+        }
+    }
+
+    /// <summary>
+    /// 将当前运行时配置序列化写入 emulator.json。
+    /// </summary>
+    public void SaveConfig()
+    {
+        EnsureConfigDirectory();
+
+        var json = JsonSerializer.Serialize(_config, s_jsonOptions);
+        File.WriteAllText(_configFilePath, json);
+    }
+
+    /// <summary>
+    /// 重置运行时配置为全新默认值（不自动写入文件，调用 SaveConfig 后才持久化）。
+    /// </summary>
+    public void ResetToDefaults()
+    {
+        _config = new EmulatorConfig();
+    }
+
+    /// <summary>
+    /// 批量更新配置并自动持久化。
+    /// </summary>
+    /// <param name="apply">对 <see cref="EmulatorConfig"/> 实例执行变更的委托</param>
+    public void UpdateConfig(Action<EmulatorConfig> apply)
+    {
+        apply(_config);
+        SaveConfig();
+    }
+
+    /// <summary>
+    /// 确保 data/config/ 目录存在。
+    /// </summary>
+    private void EnsureConfigDirectory()
+    {
+        var dir = Path.GetDirectoryName(_configFilePath);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+    }
+}

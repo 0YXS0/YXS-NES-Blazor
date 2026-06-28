@@ -1,0 +1,511 @@
+using System.Reflection;
+using YXS_NES_Blazor.Server.Impl;
+using YXS_NES_Blazor.Server.Models.Storage;
+using YXS_NES_Blazor.Server.Services.Background;
+using YXS_NES_Blazor.Server.Services.RomStorage;
+using YXS_NES_Blazor.Server.Utilities;
+using NesCore = VirtualNes.Core.NES;
+
+namespace YXS_NES_Blazor.Server.Services.NES;
+
+/// <summary>
+/// NES 模拟器主机服务。
+/// 封装 <see cref="VirtualNes.Core.NES"/> 实例的完整生命周期管理，包括 ROM 加载/卸载、
+/// 帧模拟执行、PPU 帧缓冲转换（调色板索引→RGBA）、状态存档读写及控制器状态注入。
+/// </summary>
+/// <remarks>
+/// <para><b>线程安全：</b>所有对 <see cref="_nes"/> 的读写操作通过 <see cref="_nesLock"/> 保护。
+/// Tick() 由 <see cref="FrameTimerService"/> 以固定频率调用（单线程），
+/// GetSaveState/LoadSaveState 由 SignalR Hub 线程调用，其他控制方法可由任意线程调用。</para>
+///
+/// <para><b>状态机：</b>Idle → Loaded → Running ⇄ Paused。</para>
+/// </remarks>
+public class NESHostService : INESHostService, IDisposable
+{
+    private readonly ILogger<NESHostService> _logger;
+    private readonly IRomStorageService _romStorage;
+    private readonly SupporterImpl _supporter;
+    private readonly WebSoundDataBuffer _soundBuffer;
+    private readonly IInputPollingService _inputPolling;
+
+    // === NES 核心 ===
+    private NesCore? _nes;
+    private byte[] _frameBuffer = [];
+    private readonly object _nesLock = new();
+
+    // === 状态标志 ===
+    private volatile bool _isRunning;
+    private volatile bool _isPaused;
+    private volatile bool _isRomLoaded;
+    // 注：double 类型不能使用 volatile。读写为原子操作（在 64 位系统上），
+    // 此处的最坏情况是读到略微过期的值，可接受。
+    private double _speedMultiplier = 1.0;
+    private uint _frameCount;
+    private RomHeaderInfo? _currentRomInfo;
+
+    // === Temp ROM 文件 ===
+    private string? _tempRomPath;
+
+    // === 直接控制器状态（与 InputPollingService 聚合的 OR 合并） ===
+    private ControllerState _directState;
+
+    /// <summary>
+    /// 用于通过反射调用 <c>NES.SetVideoMode(bool)</c>（internal 方法）的 MethodInfo 缓存。
+    /// </summary>
+    private static readonly MethodInfo? s_setVideoModeMethod =
+        typeof(NesCore).GetMethod("SetVideoMode", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    public NESHostService(
+        ILogger<NESHostService> logger,
+        IRomStorageService romStorage,
+        SupporterImpl supporter,
+        WebSoundDataBuffer soundBuffer,
+        IInputPollingService inputPolling)
+    {
+        _logger = logger;
+        _romStorage = romStorage;
+        _supporter = supporter;
+        _soundBuffer = soundBuffer;
+        _inputPolling = inputPolling;
+    }
+
+    // === 状态查询 ===
+
+    /// <inheritdoc />
+    public bool IsRunning => _isRunning;
+
+    /// <inheritdoc />
+    public bool IsRomLoaded => _isRomLoaded;
+
+    /// <inheritdoc />
+    public bool IsPaused => _isPaused;
+
+    /// <inheritdoc />
+    public uint FrameCount => _frameCount;
+
+    /// <inheritdoc />
+    public RomHeaderInfo? CurrentRomInfo => _currentRomInfo;
+
+    /// <inheritdoc />
+    public double SpeedMultiplier => _speedMultiplier;
+
+    /// <summary>
+    /// 获取 Web 音频数据缓冲区引用，供 <see cref="AudioLoopService"/> 消费音频采样。
+    /// </summary>
+    public WebSoundDataBuffer SoundBuffer => _soundBuffer;
+
+    // === 事件 ===
+
+    /// <inheritdoc />
+    public event Action<byte[]>? OnFrameReady;
+
+    // === 生命周期 ===
+
+    /// <summary>
+    /// 加载 ROM 文件并创建 NES 模拟器实例。
+    /// </summary>
+    /// <param name="romId">ROM 存储系统中的唯一标识符</param>
+    /// <returns>加载成功返回 true，ROM 不存在或格式错误返回 false</returns>
+    /// <remarks>
+    /// <para>加载流程：
+    /// 1. 从 <see cref="IRomStorageService"/> 获取 ROM 字节数据
+    /// 2. 若已有 NES 实例则先卸载
+    /// 3. 将 ROM 写入临时文件（NES 构造函数要求文件路径）
+    /// 4. 设置 <see cref="SupporterImpl.CurrentRomId"/>，使 <c>Supporter.S.OpenRom()</c> 可从内存缓存返回 ROM 数据
+    /// 5. 构造 <see cref="NES"/> 实例（同步调用，内部触发所有 Supporter 回调）
+    /// 6. 分配 RGBA 帧缓冲（272×240×4 字节）
+    /// 7. 解析 ROM 头信息
+    /// </para>
+    /// </remarks>
+    public async Task<bool> LoadRomAsync(string romId)
+    {
+        // 1. 从 RomStorageService 获取 ROM 字节数据
+        var romBytes = _romStorage.GetRomBytes(romId);
+        if (romBytes == null || romBytes.Length == 0)
+        {
+            _logger.LogError("ROM 未找到或为空：{RomId}", romId);
+            return false;
+        }
+
+        // 2. 若已有 NES 实例则先卸载
+        if (_isRomLoaded)
+            UnloadRom();
+
+        // 3. 将 ROM 写入临时文件
+        var tempDir = Path.GetTempPath();
+        _tempRomPath = Path.Combine(tempDir, $"nes_{romId}.nes");
+        await File.WriteAllBytesAsync(_tempRomPath, romBytes).ConfigureAwait(false);
+
+        // 4. 设置 SupporterImpl 的当前 ROM ID（Supporter.S.OpenRom() 从内存缓存返回 ROM 流）
+        _supporter.CurrentRomId = romId;
+
+        try
+        {
+            // 5. 构造 NES 实例（同步调用）
+            NesCore? newNes = null;
+            await Task.Run(() =>
+            {
+                lock (_nesLock)
+                {
+                    newNes = new NesCore(_tempRomPath);
+                    _frameCount = 0;
+                }
+            }).ConfigureAwait(false);
+
+            if (newNes == null)
+                return false;
+
+            lock (_nesLock)
+            {
+                _nes = newNes;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "NES 实例构造失败：{RomId}", romId);
+            _supporter.CurrentRomId = null;
+            CleanupTempFile();
+            return false;
+        }
+
+        // 6. 分配 RGBA 帧缓冲
+        _frameBuffer = new byte[PPU.SCREEN_WIDTH * PPU.SCREEN_HEIGHT * 4];
+
+        // 7. 解析 ROM 头信息
+        _currentRomInfo = _romStorage.ParseRomHeader(romId);
+
+        _isRomLoaded = true;
+        _isPaused = false;
+        _isRunning = true;
+
+        _logger.LogInformation(
+            "ROM 加载成功：{RomId}，Mapper #{Mapper}，PRG={PrgSize}KB，CHR={ChrSize}KB",
+            romId, _currentRomInfo?.MapperNo, _currentRomInfo?.PrgRomSize, _currentRomInfo?.ChrRomSize);
+
+        return true;
+    }
+
+    /// <summary>
+    /// 卸载当前 ROM 并释放 NES 实例。
+    /// </summary>
+    public void UnloadRom()
+    {
+        lock (_nesLock)
+        {
+            _isRunning = false;
+            _isPaused = false;
+
+            if (_nes != null)
+            {
+                _nes.Dispose();
+                _nes = null;
+            }
+        }
+
+        _isRomLoaded = false;
+        _frameCount = 0;
+        _currentRomInfo = null;
+        _frameBuffer = [];
+        _directState = default;
+        _supporter.CurrentRomId = null;
+
+        CleanupTempFile();
+
+        _logger.LogInformation("ROM 已卸载");
+    }
+
+    /// <summary>
+    /// 暂停帧模拟。暂停期间 Tick() 不执行任何操作。
+    /// </summary>
+    public void Pause()
+    {
+        _isPaused = true;
+        _isRunning = false;
+        _logger.LogDebug("NES 已暂停");
+    }
+
+    /// <summary>
+    /// 恢复帧模拟。
+    /// </summary>
+    public void Resume()
+    {
+        if (!_isRomLoaded)
+        {
+            _logger.LogWarning("无法恢复运行：未加载 ROM");
+            return;
+        }
+
+        _isPaused = false;
+        _isRunning = true;
+        _logger.LogDebug("NES 已恢复运行");
+    }
+
+    /// <summary>
+    /// 硬件复位（完全重新初始化）。
+    /// 触发 NES 的完整 <see cref="NES.Reset"/> 流程：
+    /// 保存 SRAM → 复位 Mapper/CPU/PPU/APU/PAD → 重新加载 ROM 配置。
+    /// </summary>
+    public void Reset()
+    {
+        if (_nes == null) return;
+
+        lock (_nesLock)
+        {
+            _nes.Reset();
+        }
+
+        // 复位时清空音频缓冲区，避免残留数据导致噪音
+        _soundBuffer.ResetBuffer();
+        _logger.LogInformation("NES 硬件复位完成");
+    }
+
+    /// <summary>
+    /// 软件复位（仅复位 CPU/APU/PAD，保留内存数据）。
+    /// </summary>
+    public void SoftReset()
+    {
+        if (_nes == null) return;
+
+        lock (_nesLock)
+        {
+            _nes.SoftReset();
+        }
+
+        _soundBuffer.ResetBuffer();
+        _logger.LogInformation("NES 软件复位完成");
+    }
+
+    // === 帧模拟 ===
+
+    /// <summary>
+    /// 帧模拟执行入口。由 <see cref="FrameTimerService"/> 以固定频率（~16.67ms NTSC / 20ms PAL）调用。
+    /// </summary>
+    /// <remarks>
+    /// <para><b>执行流程：</b>
+    /// 1. 检查状态（ROM 已加载、未暂停、NES 实例存在）
+    /// 2. 在锁内注入聚合控制器状态 → 执行 <c>EmulateFrame(true)</c>
+    /// 3. 在锁外转换 PPU 帧缓冲（调色板索引→RGBA）
+    /// 4. 帧计数器 +1
+    /// 5. 触发 <see cref="OnFrameReady"/> 事件
+    /// </para>
+    /// <para><b>线程安全：</b>步骤 2 持有 <c>_nesLock</c>，步骤 3-5 在锁外执行以避免阻塞其他操作。</para>
+    /// </remarks>
+    public void Tick()
+    {
+        if (!_isRomLoaded || _isPaused || _nes == null)
+            return;
+
+        lock (_nesLock)
+        {
+            // 1. 聚合输入：InputPollingService 的 SignalR 连接输入 OR 直接设置的控制器状态
+            var aggregated = _inputPolling.GetAggregatedState();
+            aggregated.raw0 |= _directState.raw0;
+            aggregated.raw1 |= _directState.raw1;
+            aggregated.raw2 |= _directState.raw2;
+            aggregated.raw3 |= _directState.raw3;
+            aggregated.valid |= _directState.valid;
+
+            // 2. 注入 PAD 并执行一帧模拟
+            _nes.pad.Sync(aggregated);
+            _nes.EmulateFrame(true);
+        }
+
+        // 3. PPU 帧缓冲转换（可在锁外执行，不影响线程安全）
+        ConvertFrameBuffer();
+
+        // 4. 帧计数递增
+        _frameCount++;
+
+        // 5. 触发帧就绪事件
+        OnFrameReady?.Invoke(_frameBuffer);
+    }
+
+    // === 帧缓冲转换 ===
+
+    /// <summary>
+    /// 将 PPU 输出的 6 位调色板索引（0-63）转换为 RGBA 像素数据。
+    /// 转换后的数据布局为 [R][G][B][A] 每像素 4 字节，共 272×240 像素。
+    /// </summary>
+    /// <remarks>
+    /// 使用 <see cref="NESPalette.GetColor"/> 查表转换，通过 unsafe 指针直接操作 PPU 帧缓冲，
+    /// 相比逐像素调用 <see cref="NESPalette.WriteRgba"/> 减少函数调用开销。
+    /// </remarks>
+    private unsafe void ConvertFrameBuffer()
+    {
+        if (_nes == null) return;
+
+        var screenPtr = _nes.ppu.GetScreenPtr();
+        if ((nint)screenPtr == 0) return;
+
+        int pixelCount = PPU.SCREEN_WIDTH * PPU.SCREEN_HEIGHT;
+
+        fixed (byte* pBuffer = _frameBuffer)
+        {
+            var pDest = (uint*)pBuffer;
+            for (int i = 0; i < pixelCount; i++)
+            {
+                uint paletteIndex = screenPtr[i] & 0x3F;
+                pDest[i] = NESPalette.GetColor(paletteIndex);
+            }
+        }
+    }
+
+    // === 帧数据 ===
+
+    /// <summary>
+    /// 获取当前帧的 RGBA 像素数据快照副本。
+    /// </summary>
+    /// <returns>272×240 RGBA 字节数组的副本，未加载 ROM 时返回 null</returns>
+    public byte[]? GetCurrentFramePixels()
+    {
+        if (_frameBuffer.Length == 0)
+            return null;
+
+        var copy = new byte[_frameBuffer.Length];
+        Array.Copy(_frameBuffer, copy, _frameBuffer.Length);
+        return copy;
+    }
+
+    // === 控制 ===
+
+    /// <summary>
+    /// 直接设置控制器状态（不通过 InputPollingService 的连接聚合）。
+    /// 在 Tick() 中与 SignalR 连接输入 OR 合并后注入 PAD。
+    /// </summary>
+    /// <param name="state">4 玩家的按钮标志（raw0-raw3）</param>
+    public void SetControllerState(ControllerState state)
+    {
+        _directState = state;
+    }
+
+    /// <summary>
+    /// 设置模拟速度倍率。1.0 = 正常速度, 2.0 = 2x, 0.5 = 半速。
+    /// <see cref="FrameTimerService"/> 每周期以此倍率决定调用 Tick 的次数。
+    /// </summary>
+    /// <param name="multiplier">速度倍率，范围 0.25-4.0</param>
+    public void SetSpeedMultiplier(double multiplier)
+    {
+        _speedMultiplier = Math.Clamp(multiplier, 0.25, 4.0);
+        _logger.LogDebug("速度倍率设为 {Multiplier}x", _speedMultiplier);
+    }
+
+    /// <summary>
+    /// 设置 PPU 渲染方式。
+    /// </summary>
+    /// <param name="method">
+    /// 渲染方式：POST_ALL_RENDER / PRE_ALL_RENDER / POST_RENDER / PRE_RENDER / TILE_RENDER
+    /// </param>
+    public void SetRenderMethod(EnumRenderMethod method)
+    {
+        if (_nes == null) return;
+
+        lock (_nesLock)
+        {
+            _nes.SetRenderMethod(method);
+        }
+
+        _logger.LogDebug("渲染方式设为 {Method}", method);
+    }
+
+    /// <summary>
+    /// 切换 NTSC / PAL 制式。
+    /// </summary>
+    /// <param name="pal">true = PAL（50Hz），false = NTSC（60Hz）</param>
+    /// <remarks>
+    /// <c>NES.SetVideoMode(bool)</c> 为 internal 方法，此处通过反射调用。
+    /// 若反射失败（如未来版本的 Core 移除了该方法），则仅记录警告。
+    /// </remarks>
+    public void SetVideoMode(bool pal)
+    {
+        if (_nes == null) return;
+
+        if (s_setVideoModeMethod != null)
+        {
+            lock (_nesLock)
+            {
+                s_setVideoModeMethod.Invoke(_nes, [pal]);
+            }
+
+            _logger.LogInformation("制式切换为 {Mode}", pal ? "PAL" : "NTSC");
+        }
+        else
+        {
+            _logger.LogWarning("SetVideoMode 不可用：NES 核心中未找到该方法");
+        }
+    }
+
+    // === 存档 ===
+
+    /// <summary>
+    /// 获取当前 NES 实例的完整状态快照。
+    /// </summary>
+    /// <returns>状态序列化后的字节数组，NES 未加载时返回 null</returns>
+    public byte[]? GetSaveState()
+    {
+        if (_nes == null) return null;
+
+        lock (_nesLock)
+        {
+            return _nes.GetState().ToBytes();
+        }
+    }
+
+    /// <summary>
+    /// 从状态快照恢复 NES 实例。
+    /// </summary>
+    /// <param name="stateData"><see cref="GetSaveState"/> 保存的状态数据</param>
+    public void LoadSaveState(byte[] stateData)
+    {
+        if (_nes == null)
+        {
+            _logger.LogWarning("无法加载存档：NES 实例未初始化");
+            return;
+        }
+
+        lock (_nesLock)
+        {
+            var state = new State();
+            state.FromByte(stateData);
+            _nes.LoadState(state);
+        }
+
+        // 加载状态后清空音频缓冲区（旧音频数据与新状态不匹配）
+        _soundBuffer.ResetBuffer();
+        _logger.LogDebug("存档已加载（{Bytes} 字节）", stateData.Length);
+    }
+
+    // === IDisposable ===
+
+    /// <summary>
+    /// 释放 NES 实例及相关资源。
+    /// </summary>
+    public void Dispose()
+    {
+        UnloadRom();
+        GC.SuppressFinalize(this);
+    }
+
+    // === 私有辅助方法 ===
+
+    /// <summary>
+    /// 清理临时 ROM 文件。
+    /// </summary>
+    private void CleanupTempFile()
+    {
+        if (_tempRomPath != null && File.Exists(_tempRomPath))
+        {
+            try
+            {
+                File.Delete(_tempRomPath);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "清理临时 ROM 文件失败：{Path}", _tempRomPath);
+            }
+            finally
+            {
+                _tempRomPath = null;
+            }
+        }
+    }
+}

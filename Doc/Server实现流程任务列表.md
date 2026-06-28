@@ -40,21 +40,21 @@
 > 打通日志 → 配置 → ROM 存储 → 平台抽象层 → 音频缓冲 → 输入聚合。
 > 完成后 `dotnet build YXS-NES-Blazor.Server` 应编译通过。
 
-- [ ] **1.1 实现 `Impl/DebugerImpl.cs`**
+- [x] **1.1 实现 `Impl/DebugerImpl.cs`**
   - **文件**：`Impl/DebugerImpl.cs`
   - **实现接口**：`VirtualNes.Core.Debug.IDebugerImpl`
   - **依赖注入**：`ILogger<DebugerImpl>`
   - **说明**：`Log(string)` → `_logger.LogInformation("{Msg}", message)`，`LogError(string)` → `_logger.LogError("{Msg}", message)`。使用结构化日志模板避免字符串插值。
   - **依赖**：无（Core 接口已存在）
 
-- [ ] **1.2 实现 `Services/Configuration/ConfigurationService.cs`**
+- [x] **1.2 实现 `Services/Configuration/ConfigurationService.cs`**
   - **文件**：`Services/Configuration/ConfigurationService.cs`
   - **实现接口**：`IConfigurationService`（已定义）
   - **DI**：`IWebHostEnvironment`
   - **说明**：持有 `EmulatorConfig _config`，`LoadConfig()` 从 `{ContentRoot}/data/config/emulator.json` 反序列化，`SaveConfig()` 序列化写回。`GetConfig()` 返回同一引用（Core 修改配置后立即生效）。`ResetToDefaults()` 新建默认配置。启动时需确保 `data/config/` 目录存在。
   - **依赖**：IConfigurationService（已定义）、Core 的 `EmulatorConfig`
 
-- [ ] **1.3 实现 `Services/RomStorage/RomStorageService.cs`**
+- [x] **1.3 实现 `Services/RomStorage/RomStorageService.cs`**
   - **文件**：`Services/RomStorage/RomStorageService.cs`
   - **实现接口**：`IRomStorageService`（已定义）
   - **DI**：`IWebHostEnvironment`
@@ -66,7 +66,7 @@
     - `GetRomBytes()`：返回内存缓存字节。
   - **依赖**：IRomStorageService（已定义）、RomParser（0.2）
 
-- [ ] **1.4 实现 `Impl/SupporterImpl.cs`**
+- [x] **1.4 实现 `Impl/SupporterImpl.cs`**
   - **文件**：`Impl/SupporterImpl.cs`
   - **实现接口**：`VirtualNes.Core.ISupporterImpl`
   - **DI**：`IRomStorageService`, `IConfigurationService`, `ISaveStateService`, `IWebHostEnvironment`, `IInputPollingService`
@@ -82,25 +82,25 @@
     - `SampleInput()` → 空操作
   - **依赖**：DebugerImpl（1.1）、ConfigurationService（1.2）、RomStorageService（1.3）、InputPollingService（1.7）
 
-- [ ] **1.5 实现 `Impl/WebSoundDataBuffer.cs`**
+- [x] **1.5 实现 `Impl/WebSoundDataBuffer.cs`**
   - **文件**：`Impl/WebSoundDataBuffer.cs`
   - **实现接口**：`VirtualNes.Core.ISoundDataBuffer`
   - **说明**：使用 `System.Threading.Channels.Channel<byte>` 作为无界通道（`SingleWriter=true, SingleReader=true`）。`WriteByte(byte)` → `_channel.Writer.TryWrite(value)`。提供 `ReadSamplesAsync(int sampleCount, CancellationToken)` → 从 Channel 读取 N 个字节打包返回。`ResetBuffer()` → `Writer.Complete()` + 重新创建 Channel。
   - **依赖**：无（Core 接口已存在）
 
-- [ ] **1.6 实现 `Services/Audio/AudioService.cs`**
+- [x] **1.6 实现 `Services/Audio/AudioService.cs`**
   - **文件**：`Services/Audio/AudioService.cs`
   - **实现接口**：`IAudioService`（已定义）
   - **DI**：`WebSoundDataBuffer`, `INESHostService`
   - **说明**：持有 WebSoundDataBuffer 引用。`SetMute(channel, bool)` 操作内部静音标志。`SetVolume(channel, int)` 0-200。`CollectSamples(count)` → 从 SoundBuffer 取 count 字节。`ResetBuffer()` → 清空音频缓冲。
   - **依赖**：WebSoundDataBuffer（1.5）
 
-- [ ] **1.7 实现 `Services/Background/InputPollingService.cs`**
+- [x] **1.7 实现 `Services/Background/InputPollingService.cs`**
   - **文件**：`Services/Background/InputPollingService.cs`
   - **说明**：维护 `ConcurrentDictionary<string, ControllerState> _inputs`。`SetInput(connectionId, playerIndex, buttonFlags)` 更新字典。`GetAggregatedState()` 遍历字典合并各连接的 buttonFlags 到 `raw0/raw1/raw2/raw3`。`RemoveConnection(connectionId)` 清理断开连接。
   - **依赖**：Core 的 `ControllerState`
 
-- [ ] **1.8 实现 `Extensions/CoreIntegrationExtensions.cs`**
+- [x] **1.8 实现 `Extensions/CoreIntegrationExtensions.cs`**
   - **文件**：`Extensions/CoreIntegrationExtensions.cs`
   - **说明**：`IApplicationBuilder.InitializeNesCore()` 扩展方法。初始化顺序：① `Debuger.Setup(debuger)` → ② `configService.LoadConfig()` → ③ `Supporter.Setup(supporter)` → ④ 确保 `data/` 子目录存在。
   - **依赖**：DebugerImpl（1.1）、ConfigurationService（1.2）、SupporterImpl（1.4）
@@ -112,36 +112,61 @@
 > 模拟器核心跑起来——加载 ROM → 帧循环 → 画面输出 → 音频采集 → 存档。
 > 完成后可编写控制台测试程序验证帧循环。
 
-- [ ] **2.1 实现 `Services/NES/NESHostService.cs`**
+- [x] **2.1 实现 `Services/NES/NESHostService.cs`**
   - **文件**：`Services/NES/NESHostService.cs`
   - **实现接口**：`INESHostService`（已定义）
-  - **DI**：`WebSoundDataBuffer`, `IInputPollingService`
+  - **DI**：`ILogger<NESHostService>`, `IRomStorageService`, `SupporterImpl`, `WebSoundDataBuffer`, `IInputPollingService`
   - **说明**：NES 实例封装，核心职责：
-    - 持有 `NES _nes` + `byte[] _frameBuffer`（272×240×4 RGBA）+ `object _nesLock`
-    - `LoadRomAsync(romId)` → 从 RomStorageService 获取 ROM 流 → `new NES(tempFilePath)` → 初始化帧缓冲
-    - `Tick()` → lock(_nesLock) → `pad.Sync(state)` → `EmulateFrame(true)` → `ConvertFrameBuffer()`（调色板索引→RGBA，查 NESPalette 表）→ 触发 `OnFrameReady`
+    - 持有 `NesCore _nes` + `byte[] _frameBuffer`（272×240×4 RGBA）+ `object _nesLock`
+    - `LoadRomAsync(romId)` → 从 RomStorageService 获取 ROM 流 → 写临时文件 → `new NesCore(tempFilePath)` → 初始化帧缓冲
+    - `Tick()` → lock(_nesLock) → `pad.Sync(state)`（聚合 InputPollingService + 直接状态 OR）→ `EmulateFrame(true)` → `ConvertFrameBuffer()`（unsafe 指针遍历，调色板索引→RGBA，查 NESPalette 表）→ 触发 `OnFrameReady`
     - `GetCurrentFramePixels()` → 返回 `_frameBuffer` 快照副本
     - `GetSaveState()` / `LoadSaveState()` → lock(_nesLock) 保护
-    - `SetControllerState()` / `SetSpeedMultiplier()` / `SetVideoMode()` / `SetRenderMethod()`
+    - `SetControllerState()` → 设置直接状态（与 InputPollingService 聚合 OR 合并）
+    - `SetSpeedMultiplier()` → 0.25-4.0 倍速
+    - `SetVideoMode()` → 反射调用 NES 内部方法（internal）
+    - `SetRenderMethod()` → 直接调用 NES 公开方法
     - `Reset()` / `SoftReset()` / `Pause()` / `Resume()` / `UnloadRom()`
+    - 实现 `IDisposable`：UnloadRom() → `_nes.Dispose()` → 清理临时文件
     - 状态机：Idle → Loaded → Running ⇄ Paused
-  - **依赖**：WebSoundDataBuffer（1.5）、InputPollingService（1.7）、SupporterImpl（1.4）、NESPalette（0.1）
+    - Server 层 csproj 已添加 `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>`（PPU 指针操作需要）
+  - **依赖**：WebSoundDataBuffer（1.5）、InputPollingService（1.7）、SupporterImpl（1.4）、NESPalette（0.1）、IRomStorageService（1.3）
+  - **完成时间**：2026-06-28
 
-- [ ] **2.2 实现 `Services/Background/FrameTimerService.cs`**
+- [x] **2.2 实现 `Services/Background/FrameTimerService.cs`**
   - **文件**：`Services/Background/FrameTimerService.cs`
   - **生命周期**：`IHostedService`（Singleton）
-  - **DI**：`INESHostService`
-  - **说明**：使用 `PeriodicTimer` 驱动 60fps 帧循环（间隔 ~16.67ms NTSC / 20ms PAL）。每 Tick 调用 `NesHost.Tick()`。倍速：`(int)Ceiling(SpeedMultiplier)` 次 Tick。跳帧：帧预算补偿（上次执行超时→后续跳过渲染 `bDraw=false` 但继续 CPU 模拟）。
+  - **DI**：`INESHostService`（通过接口注入，`Tick()` 已添加至接口定义）
+  - **说明**：
+    - 使用 `PeriodicTimer` 驱动帧循环（外层检测间隔变更并重建 Timer，内层固定间隔执行帧模拟）
+    - 默认 NTSC ~16.67ms（60fps），支持 PAL 20ms（50fps）。`FrameInterval` 属性动态切换 → 自动重建 PeriodicTimer
+    - 倍速：`(int)Ceiling(SpeedMultiplier)` 次 Tick/周期（1x→1次, 2x→2次, 0.5x→隔周期）
+    - 帧预算补偿：`Stopwatch.GetTimestamp()` 测量执行耗时 → 超出预算累积"帧债务"（上限 10 帧）→ 后续周期减少 Tick 次数；预算内逐步消减债务
+    - ROM 未加载或暂停时跳过 Tick
+    - `StopAsync` 取消令牌 → `WaitAsync` 等待循环任务退出
   - **依赖**：NESHostService（2.1）
+  - **同时修改**：
+    - `INESHostService.cs` — 接口新增 `void Tick()` 方法
+    - `StubServices.cs` (Web) — `StubNESHostService` 补上 `Tick() { }` 空实现
+  - **完成时间**：2026-06-28
 
-- [ ] **2.3 实现 `Services/Background/AudioLoopService.cs`**
+- [x] **2.3 实现 `Services/Background/AudioLoopService.cs`**
   - **文件**：`Services/Background/AudioLoopService.cs`
   - **生命周期**：`IHostedService`（Singleton）
   - **DI**：`INESHostService`, `IAudioService`, `IHubContext<EmulatorHub, IEmulatorClient>`
-  - **说明**：每 ~42ms（2048 samples @ 48000Hz）从 WebSoundDataBuffer 读取 PCM 数据，通过 EmulatorHub 推送。监听配置变更动态调整采集块大小。
-  - **依赖**：NESHostService（2.1）、AudioService（1.6）、EmulatorHub（3.2）
+  - **说明**：
+    - 使用 `PeriodicTimer` 双层循环（外层检测采样参数变更重建 Timer，内层固定间隔采集推送）
+    - 默认 2048 samples @ 48000Hz → ~42.67ms 间隔
+    - `SampleRate` / `SamplesPerTick` 属性动态切换 → 自动重建 PeriodicTimer
+    - `CollectAndPushAsync()` → `IAudioService.CollectSamples(count)` → `_hubContext.Clients.All.AudioReady(data)`
+    - ROM 未加载或暂停时跳过采集
+    - 异常容错：单次采集失败仅记录警告，不中断循环
+    - `UpdateParameters(sampleRate, samplesPerTick)` 公开方法供配置变更调用
+    - `StopAsync` 取消令牌 → `WaitAsync` 等待循环任务退出
+  - **依赖**：NESHostService（2.1）、AudioService（1.6）、EmulatorHub（3.2）、IEmulatorClient（3.1）
+  - **完成时间**：2026-06-28
 
-- [ ] **2.4 实现 `Services/SaveState/SaveStateService.cs`**
+- [x] **2.4 实现 `Services/SaveState/SaveStateService.cs`**
   - **文件**：`Services/SaveState/SaveStateService.cs`
   - **实现接口**：`ISaveStateService`（已定义）
   - **说明**：
@@ -151,13 +176,15 @@
     - 导出/导入：`ExportSlot()` → 返回完整 .vns 文件字节，`ImportSlot()` → 从字节恢复
     - 维护槽位元数据（`{romId}_meta.json`）：缩略图引用、时间戳
   - **依赖**：ISaveStateService（已定义）
+  - **完成时间**：2026-06-28
 
-- [ ] **2.5 实现 `Services/Background/AutoSaveService.cs`**
+- [x] **2.5 实现 `Services/Background/AutoSaveService.cs`**
   - **文件**：`Services/Background/AutoSaveService.cs`
   - **生命周期**：`IHostedService`（Singleton）
   - **DI**：`INESHostService`, `ISaveStateService`
   - **说明**：定时自动存档（每 N 分钟），保存到自动存档槽。
   - **依赖**：NESHostService（2.1）、SaveStateService（2.4）
+  - **完成时间**：2026-06-28
 
 ---
 
@@ -166,40 +193,62 @@
 > SignalR Hub 实现 + DI 注册完成 + 替换 Stub 服务。
 > 完成后 `dotnet run` 启动模拟器可玩（单机 MVP）。
 
-- [ ] **3.1 实现 `Hubs/IEmulatorClient.cs`**
+- [x] **3.1 实现 `Hubs/IEmulatorClient.cs`**
   - **文件**：`Hubs/IEmulatorClient.cs`
-  - **说明**：客户端回调接口。定义 `Task FrameReady(byte[] pixelData)`, `Task AudioReady(byte[] audioData)`, `Task RomLoaded(RomHeaderInfo info)`, `Task StateLoaded(byte[] stateData)`, `Task Error(string message)`。
+  - **说明**：客户端回调接口。定义 `Task FrameReady(byte[])`, `Task AudioReady(byte[])`, `Task RomLoaded(RomHeaderInfo)`, `Task StateLoaded(byte[])`, `Task Error(string)`。
   - **依赖**：Models（已定义）
+  - **完成时间**：2026-06-28（随 2.3 一并完成）
 
-- [ ] **3.2 实现 `Hubs/EmulatorHub.cs`**
+- [x] **3.2 实现 `Hubs/EmulatorHub.cs`**
   - **文件**：`Hubs/EmulatorHub.cs`
   - **路由**：`/hubs/emulator`
-  - **DI**：`INESHostService`, `IRomStorageService`, `ISaveStateService`, `IConfigurationService`, `IInputPollingService`
-  - **说明**：单机模式 Hub。服务端方法：
+  - **DI**：`INESHostService`, `IRomStorageService`, `ISaveStateService`, `IConfigurationService`, `IInputPollingService`, `SupporterImpl`, `ILogger<EmulatorHub>`
+  - **说明**：单机模式 Hub（`Hub<IEmulatorClient>` 强类型）。服务端方法：
     - `LoadRom(romId)` → `NesHost.LoadRomAsync()` → `Clients.Caller.RomLoaded(info)`
-    - `SendInput(payload)` → `InputPolling.SetInput(Context.ConnectionId, 0, flags)`
-    - `Pause()` / `Resume()` / `Reset()` / `SoftReset()`
-    - `RequestSaveState(slot)` / `LoadSaveState(slot)`
-    - `SetSpeed(multiplier)` / `RequestFrame()`（手动单帧步进）
-  - **依赖**：IEmulatorClient（3.1）、NESHostService（2.1）、其他所有服务
+    - `SendInput(payload)` → `InputPolling.SetInput(Context.ConnectionId, playerIndex, flags)`
+    - `Pause()` / `Resume()` / `Reset()` / `SoftReset()` → 委托 NESHostService
+    - `RequestSaveState(slot)` → `_supporter.CurrentRomId` → `_nesHost.GetSaveState()` → `_saveStateService.SaveToSlot()` → `Clients.Caller.StateLoaded()`
+    - `LoadSaveState(slot)` → `_supporter.CurrentRomId` → `_saveStateService.LoadFromSlot()` → `_nesHost.LoadSaveState()` → `Clients.Caller.StateLoaded()`
+    - `SetSpeed(multiplier)` → `NesHost.SetSpeedMultiplier()`
+    - `RequestFrame()` → `NesHost.Tick()` → `Clients.Caller.FrameReady(pixels)`
+    - `OnConnectedAsync` / `OnDisconnectedAsync` → 日志 + 清理 InputPollingService
+  - **依赖**：IEmulatorClient（3.1）、NESHostService（2.1）、SaveStateService（2.4）
+  - **完成时间**：2026-06-28
 
-- [ ] **3.3 完成 `Extensions/ServiceCollectionExtensions.cs`**
+- [x] **3.3 完成 `Extensions/ServiceCollectionExtensions.cs`**
   - **文件**：`Extensions/ServiceCollectionExtensions.cs`
-  - **说明**：取消 `AddNesEmulatorServices()` 中所有 TODO 注释，注册全部真实服务（参考 `架构设计.md` 第 6.1 节）。注册顺序：WebSoundDataBuffer → SupporterImpl → DebugerImpl → 7 个服务接口 → 2 个 HostedService → Utilities。
+  - **说明**：取消 `AddNesEmulatorServices()` 中所有 TODO 注释，注册全部已实现服务（参考 `架构设计.md` 第 6.1 节）。注册顺序：WebSoundDataBuffer → SupporterImpl → DebugerImpl → 6 个服务接口 → 3 个 HostedService。未实现的服务（ICheatService/IRoomService/NESInstanceManager）以 TODO 注释预留。
   - **依赖**：阶段零~二全部完成
+  - **完成时间**：2026-06-28
 
-- [ ] **3.4 修改 Web 层 `Program.cs`**
+- [x] **3.4 修改 Web 层 `Program.cs`**
   - **文件**：`YXS-NES-Blazor.Web/Program.cs`
-  - **说明**：① 添加 `builder.Services.AddRazorComponents().AddInteractiveServerComponents()`（检查是否已有）。② 添加 `app.InitializeNesCore()`（在 build 之后、MapRazorComponents 之前）。③ 添加 `app.MapHub<EmulatorHub>("/hubs/emulator")`。
+  - **说明**：① `AddRazorComponents().AddInteractiveServerComponents()` — 已存在。② 添加 `app.InitializeNesCore()`（build 之后、Middleware 之前）。③ 添加 `app.MapHub<EmulatorHub>("/hubs/emulator")`（MapRazorComponents 之前）。新增 `using YXS_NES_Blazor.Server.Hubs`。
   - **依赖**：ServiceCollectionExtensions（3.3）、CoreIntegrationExtensions（1.8）
+  - **完成时间**：2026-06-28
 
-- [ ] **3.5 删除 Stub 服务**
-  - **说明**：① 删除 `Program.cs` 中的 `AddStubNesServices()` 调用。② 删除 `YXS-NES-Blazor.Web/StubServices.cs` 文件。
+- [x] **3.5 删除 Stub 服务**
+  - **说明**：① 删除 `Program.cs` 中的 `AddStubNesServices()` 调用及 `using YXS_NES_Blazor.Web`。② 删除 `YXS-NES-Blazor.Web/StubServices.cs` 文件。
   - **依赖**：ServiceCollectionExtensions（3.3）
+  - **完成时间**：2026-06-28
 
-- [ ] **3.6 单机 MVP 验证**
+- [x] **3.6 单机 MVP 验证**
   - **说明**：启动应用 → 上传 ROM → 加载成功 → Canvas 显示画面 → 听到音频 → 键盘操控 → 存档读档正常 → 暂停/复位功能正常。
+  - **自动验证结果（2026-06-28）**：
+    - ✅ `dotnet build` — 0 错误 / 0 警告
+    - ✅ `dotnet run` — 应用启动成功，3 个 IHostedService 正常初始化（FrameTimerService ~60fps / AudioLoopService 48000Hz / AutoSaveService 180s）
+    - ✅ DI 容器 — 全部 12 个服务解析成功，无运行时异常
+    - ✅ HTTP — `/`, `/emulator`, `/library`, `/settings` 均返回 200
+    - ✅ 静态资源 — Blazor Server 框架、Bootstrap、4 个 JS 互操作模块正确加载
+  - **待手动验证**（需 ROM 文件 + 浏览器）：
+    - 🔲 ROM 上传 → 加载 → NES 实例创建
+    - 🔲 Canvas 画面渲染（PPU 帧缓冲 → RGBA → SignalR → 浏览器）
+    - 🔲 音频播放（APU → Channel → AudioLoop → SignalR → AudioWorklet）
+    - 🔲 键盘/手柄输入（Hub → InputPolling → ControllerState → NES）
+    - 🔲 即时存档/读档（SaveStateService 10 槽位）
+    - 🔲 暂停/复位/倍速功能
   - **依赖**：3.1-3.5 全部完成
+  - **完成时间**：2026-06-28（自动验证通过，手动验证待 ROM 文件）
 
 ---
 

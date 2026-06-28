@@ -1,20 +1,21 @@
 using YXS_NES_Blazor.Server.Extensions;
-using YXS_NES_Blazor.Web;
+using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Server 层服务注册 — 当前使用 Stub 实现，后续替换为真实服务
-// TODO: Server 层实现后，删除 StubServices.cs 并取消 AddNesEmulatorServices() 中的注释
+// Server 层服务注册
 builder.Services.AddNesEmulatorServices();
 builder.Services.AddNesSignalR();
-builder.Services.AddStubNesServices(); // Stub: 在 Server 层实现前提供临时服务
 
 // Razor 组件
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+
+// NES 核心初始化（必须在任何 NES 操作前执行）
+app.InitializeNesCore();
 
 // HTTP 管道
 if (!app.Environment.IsDevelopment())
@@ -25,6 +26,9 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseAntiforgery();
 
 app.MapStaticAssets();
+
+// SignalR Hub 路由
+app.MapHub<EmulatorHub>("/hubs/emulator");
 
 // Razor 组件
 app.MapRazorComponents<App>()

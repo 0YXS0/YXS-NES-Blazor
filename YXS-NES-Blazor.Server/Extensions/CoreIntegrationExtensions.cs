@@ -1,0 +1,57 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using VirtualNes.Core;
+using VirtualNes.Core.Debug;
+using YXS_NES_Blazor.Server.Impl;
+using YXS_NES_Blazor.Server.Services.Configuration;
+
+namespace YXS_NES_Blazor.Server.Extensions;
+
+/// <summary>
+/// NES 核心集成扩展方法。
+/// 在应用启动时按严格顺序初始化核心静态服务定位器。
+/// </summary>
+public static class CoreIntegrationExtensions
+{
+    /// <summary>
+    /// 初始化 NES 核心的静态服务定位器。
+    /// 必须在 <c>app.Build()</c> 之后、<c>app.Run()</c> 之前调用。
+    /// </summary>
+    /// <param name="app">应用程序构建器</param>
+    /// <returns>应用程序构建器（支持链式调用）</returns>
+    /// <remarks>
+    /// 初始化顺序严格遵循依赖关系：
+    /// <list type="number">
+    ///   <item><b>Debuger.Setup</b> — 最优先，确保日志在后续步骤中可用</item>
+    ///   <item><b>LoadConfig</b> — 加载配置文件，Supporter 依赖 Config</item>
+    ///   <item><b>Supporter.Setup</b> — 平台抽象层，依赖 Config 已加载</item>
+    ///   <item><b>CreateDirectories</b> — 确保 <c>data/</c> 子目录存在</item>
+    /// </list>
+    /// </remarks>
+    public static IApplicationBuilder InitializeNesCore(this IApplicationBuilder app)
+    {
+        // 1. 初始化 Debuger（日志系统最先可用）
+        var debuger = app.ApplicationServices.GetRequiredService<DebugerImpl>();
+        Debuger.Setup(debuger);
+
+        // 2. 加载配置（Supporter 依赖 Config 已加载）
+        var configService = app.ApplicationServices.GetRequiredService<IConfigurationService>();
+        configService.LoadConfig();
+
+        // 3. 初始化 Supporter（平台抽象层，依赖 Config 已就绪）
+        var supporter = app.ApplicationServices.GetRequiredService<SupporterImpl>();
+        Supporter.Setup(supporter);
+
+        // 4. 确保数据子目录存在
+        var env = app.ApplicationServices.GetRequiredService<IWebHostEnvironment>();
+        var dataRoot = Path.Combine(env.ContentRootPath, "data");
+        Directory.CreateDirectory(Path.Combine(dataRoot, "roms"));
+        Directory.CreateDirectory(Path.Combine(dataRoot, "save"));
+        Directory.CreateDirectory(Path.Combine(dataRoot, "state"));
+        Directory.CreateDirectory(Path.Combine(dataRoot, "config"));
+        Directory.CreateDirectory(Path.Combine(dataRoot, "bios"));
+
+        return app;
+    }
+}
