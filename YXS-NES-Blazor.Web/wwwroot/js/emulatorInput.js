@@ -16,7 +16,7 @@ const defaultKeyMap = {
     'KeyK': 'A', 'KeyX': 'A',
     'KeyJ': 'B', 'KeyZ': 'B',
     'Enter': 'START', 'ShiftRight': 'START',
-    'ShiftLeft': 'SELECT', 'Space': 'SELECT'
+    'ShiftLeft': 'SELECT', 'ShiftRight': 'SELECT'
 };
 
 // 快捷键映射 (不产生输入标志，而是触发页面功能)
@@ -48,10 +48,12 @@ window.initNesInput = function (dotNetObjectRef) {
         if (shortcutKeys[key]) {
             e.preventDefault();
             if (dotNetRef) {
-                dotNetRef.invokeMethodAsync('OnKeyDown', shortcutKeys[key]);
+                dotNetRef.invokeMethodAsync('OnKeyDown', shortcutKeys[key])
+                    .catch(function () { /* 静默处理过期引用 */ });
             }
-            // Space/Tab/F1/F5/F6/F7/F11/F12 不作为游戏输入
-            if (['Space', 'F1', 'F5', 'F6', 'F7', 'F11', 'F12', 'Tab', 'Escape'].includes(key)) {
+            // Tab/F1/F5/F6/F7/F11/F12 不作为游戏输入
+            // 注：Space 从排除列表中移除——它既触发暂停又作为 SELECT 按键
+            if (['F1', 'F5', 'F6', 'F7', 'F11', 'F12', 'Tab', 'Escape'].includes(key)) {
                 return;
             }
         }
@@ -82,6 +84,11 @@ window.initNesInput = function (dotNetObjectRef) {
             // 速度恢复由页面端处理
         }
     });
+};
+
+// 更新 .NET 对象引用（用于 Blazor 电路重连后恢复输入，无需重新绑定事件监听器）
+window.updateNesInputRef = function (dotNetObjectRef) {
+    dotNetRef = dotNetObjectRef;
 };
 
 // 手柄轮询
@@ -126,12 +133,26 @@ window.startInputPush = function () {
     if (inputPushRunning) return;
     inputPushRunning = true;
     let lastFlags = 0;
-    function push() {
+    async function push() {
         if (!inputPushRunning) return;
         if (currentFlags !== lastFlags && dotNetRef) {
-            console.log('NES input:', currentFlags.toString(16).padStart(2,'0'));
-            dotNetRef.invokeMethodAsync('OnInputChange', currentFlags);
-            lastFlags = currentFlags;
+            try {
+                await dotNetRef.invokeMethodAsync('OnInputChange', currentFlags);
+                lastFlags = currentFlags;
+            } catch (e) {
+                // dotNetRef 可能在 Blazor 电路重连后过期，尝试通过静态方法获取新引用
+                try {
+                    var freshRef = await DotNet.invokeMethodAsync(
+                        'YXS-NES-Blazor.Web', 'GetFreshInputRef');
+                    if (freshRef) {
+                        window.updateNesInputRef(freshRef);
+                        await freshRef.invokeMethodAsync('OnInputChange', currentFlags);
+                        lastFlags = currentFlags;
+                    }
+                } catch (e2) {
+                    console.warn('NES input recovery failed:', e2);
+                }
+            }
         }
         requestAnimationFrame(push);
     }

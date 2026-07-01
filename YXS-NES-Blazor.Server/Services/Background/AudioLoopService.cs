@@ -40,8 +40,11 @@ public class AudioLoopService : IHostedService, IDisposable
     /// <summary>默认音频采样率（48000 Hz，与 APU 默认输出一致）</summary>
     public const int DefaultSampleRate = 48000;
 
-    /// <summary>默认每次采集的采样数（2048 samples ≈ 42.67ms @ 48000Hz）</summary>
-    public const int DefaultSamplesPerTick = 2048;
+    /// <summary>默认每次采集的目标采样数（1024 samples ≈ 21.33ms @ 48000Hz，低延迟）</summary>
+    public const int DefaultSamplesPerTick = 1024;
+
+    /// <summary>单次采集上限（4096 samples ≈ 85ms），用于排出累积数据</summary>
+    private const int MaxCollectPerTick = 4096;
 
     /// <summary>当前采样率（Hz）。运行时变更后，下次定时器重建时生效。</summary>
     public int SampleRate { get; set; } = DefaultSampleRate;
@@ -153,6 +156,8 @@ public class AudioLoopService : IHostedService, IDisposable
 
     /// <summary>
     /// 从音频缓冲区采集采样并推送给所有客户端。
+    /// 每次采集最多 <see cref="MaxCollectPerTick"/> 字节（而非固定 <see cref="SamplesPerTick"/>），
+    /// 以排出因定时器不对齐等原因在 Channel 中短暂累积的数据，降低音频延迟。
     /// </summary>
     private async Task CollectAndPushAsync(CancellationToken cancellationToken)
     {
@@ -165,8 +170,8 @@ public class AudioLoopService : IHostedService, IDisposable
 
         try
         {
-            // 从音频缓冲区采集 PCM 采样
-            var audioData = _audioService.CollectSamples(SamplesPerTick);
+            // 从音频缓冲区采集 PCM 采样（最多 MaxCollectPerTick，排出累积数据）
+            var audioData = _audioService.CollectSamples(MaxCollectPerTick);
 
             if (audioData != null && audioData.Length > 0)
             {

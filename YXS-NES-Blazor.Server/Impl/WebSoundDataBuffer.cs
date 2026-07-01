@@ -4,8 +4,9 @@ namespace YXS_NES_Blazor.Server.Impl;
 
 /// <summary>
 /// NES 音频数据缓冲区实现。
-/// 使用 <see cref="Channel{T}"/> 作为无锁 SPSC（单生产者/单消费者）通道，
+/// 使用有界 <see cref="Channel{T}"/> 作为无锁 SPSC（单生产者/单消费者）通道，
 /// 接收 APU 以 48000Hz 速率写入的 8-bit PCM 采样，供 <see cref="AudioLoopService"/> 批量消费。
+/// 容量上限 4096 字节（~85ms @ 48000Hz），超出时丢弃最旧数据以防止音频延迟累积。
 /// </summary>
 public class WebSoundDataBuffer : VirtualNes.Core.ISoundDataBuffer
 {
@@ -104,16 +105,17 @@ public class WebSoundDataBuffer : VirtualNes.Core.ISoundDataBuffer
     }
 
     /// <summary>
-    /// 创建配置为 SPSC 的无界 Channel。
-    /// SingleWriter = true（APU 单线程写入）、SingleReader = true（AudioLoopService 单线程读取）
-    /// 以禁用内部锁，最大化吞吐量。
+    /// 创建配置为 SPSC 的有界 Channel（容量 4096 字节 ≈ 85ms @ 48000Hz）。
+    /// SingleWriter = true（APU 单线程写入）、SingleReader = true（AudioLoopService 单线程读取）。
+    /// FullMode = DropOldest：缓冲区满时丢弃最旧数据，防止音频延迟无限增长。
     /// </summary>
     private static Channel<byte> CreateChannel()
     {
-        return Channel.CreateUnbounded<byte>(new UnboundedChannelOptions
+        return Channel.CreateBounded<byte>(new BoundedChannelOptions(4096)
         {
             SingleWriter = true,
-            SingleReader = true
+            SingleReader = true,
+            FullMode = BoundedChannelFullMode.DropOldest
         });
     }
 }

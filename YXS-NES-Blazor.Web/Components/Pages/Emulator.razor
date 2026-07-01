@@ -132,8 +132,38 @@
     // AudioContext 是否已恢复（首次用户交互时触发）
     private bool _audioResumed;
 
+    // === Blazor 电路重连恢复 ===
+
+    /// <summary>
+    /// 按电路持有当前 Emulator 实例的弱引用，
+    /// 供静态 <see cref="GetFreshInputRef"/> 获取以恢复输入管线。
+    /// </summary>
+    private static readonly AsyncLocal<WeakReference<Emulator>> _currentInstance = new();
+
+    /// <summary>
+    /// 获取当前 Emulator 组件的 DotNetObjectReference。
+    /// Blazor 电路重连后由 JS 端调用，用于恢复输入管线引用。
+    /// </summary>
+    [JSInvokable]
+    public static DotNetObjectReference<Emulator>? GetFreshInputRef()
+    {
+        if (_currentInstance.Value != null && _currentInstance.Value.TryGetTarget(out var instance))
+        {
+            instance._dotNetRef ??= DotNetObjectReference.Create(instance);
+            return instance._dotNetRef;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 连通性检测（供 JS 端验证 .NET 引用是否有效）。
+    /// </summary>
+    [JSInvokable]
+    public static string Ping() => "pong";
+
     protected override void OnInitialized()
     {
+        _currentInstance.Value = new WeakReference<Emulator>(this);
         if (!string.IsNullOrEmpty(rom)) _ = LoadRom(rom);
     }
 
@@ -219,16 +249,28 @@
 
     private void TogglePause()
     {
+        EnsureAudioResumed();
         _isPaused = !_isPaused;
         if (_isPaused) NesHost.Pause(); else NesHost.Resume();
     }
 
-    private void HandleSoftReset() { NesHost.SoftReset(); _isPaused = false; }
+    private void HandleSoftReset()
+    {
+        EnsureAudioResumed();
+        NesHost.SoftReset();
+        _isPaused = false;
+    }
 
-    private void HandleHardReset() { NesHost.Reset(); _isPaused = false; }
+    private void HandleHardReset()
+    {
+        EnsureAudioResumed();
+        NesHost.Reset();
+        _isPaused = false;
+    }
 
     private void OnSpeedMultiplierChanged(double speed)
     {
+        EnsureAudioResumed();
         _speedMultiplier = speed.ToString("F1");
         NesHost.SetSpeedMultiplier(speed);
     }
@@ -295,6 +337,7 @@
 
     private async void ToggleFullscreen()
     {
+        EnsureAudioResumed();
         await JS.InvokeVoidAsync("toggleFullscreen", "emulator-canvas-area");
     }
 
@@ -385,11 +428,27 @@
     /// </summary>
     private void HandleVirtualButton(uint flags)
     {
+        if (flags != 0)
+            EnsureAudioResumed();
+
         NesHost.SetControllerState(new ControllerState
         {
             raw0 = flags,
             valid = flags != 0
         });
+    }
+
+    /// <summary>
+    /// 首次用户交互时恢复 AudioContext（浏览器要求用户手势后才能播放音频）。
+    /// 在键盘/触屏/工具栏按钮等所有用户交互入口调用，确保各种操作方式都能启动音频。
+    /// </summary>
+    private void EnsureAudioResumed()
+    {
+        if (!_audioResumed)
+        {
+            _audioResumed = true;
+            _ = JS.InvokeVoidAsync("resumeAudio");
+        }
     }
 
     // ===== 快捷键处理 =====

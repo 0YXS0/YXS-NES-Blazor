@@ -294,7 +294,9 @@ public class NESHostService : INESHostService, IDisposable
     /// </remarks>
     public void Tick()
     {
-        if (!_isRomLoaded || _isPaused || _nes == null)
+        // 本地快照 _nes（避免 TOCTOU：UnloadRom 可能在 guard 和 lock 之间设置 _nes = null）
+        var nes = _nes;
+        if (!_isRomLoaded || _isPaused || nes == null)
         {
             // 仅在状态首次变化时记录 Debug 日志，避免高频日志风暴
             return;
@@ -306,6 +308,10 @@ public class NESHostService : INESHostService, IDisposable
 
         lock (_nesLock)
         {
+            // 双重检查：lock 内 _nes 可能已被 UnloadRom 置空
+            if (_nes == null)
+                return;
+
             // 1. 聚合输入：InputPollingService 的 SignalR 连接输入 OR 直接设置的控制器状态
             var aggregated = _inputPolling.GetAggregatedState();
             aggregated.raw0 |= directState.raw0;
@@ -320,9 +326,10 @@ public class NESHostService : INESHostService, IDisposable
 
             // 3. 音频处理：将本帧音频采样写入 WebSoundDataBuffer
             //    dwSize = 采样率 / 帧率 × (位深/8) × 声道数
-            int sampleRate = _supporter.Config.sound.nRate;  // 默认 48000
-            int nBits = _supporter.Config.sound.nBits;        // 默认 8
-            uint dwSize = (uint)(sampleRate / 60 * (nBits / 8));
+            int sampleRate = _supporter.Config.sound.nRate;     // 默认 48000
+            int nBits = _supporter.Config.sound.nBits;           // 默认 8
+            int frameRate = _nes.nescfg.FrameRate;               // NTSC=60, PAL=50
+            uint dwSize = (uint)(sampleRate / frameRate * (nBits / 8));
             _nes.apu.Process(_soundBuffer, dwSize);
         }
 
@@ -332,8 +339,10 @@ public class NESHostService : INESHostService, IDisposable
         // 5. 帧计数递增
         _frameCount++;
 
-        // 6. 触发帧就绪事件
-        OnFrameReady?.Invoke(_frameBuffer);
+        // 6. 触发帧就绪事件（使用深拷贝避免订阅者异步读取时被下一帧覆盖）
+        var frameCopy = GetCurrentFramePixels();
+        if (frameCopy != null)
+            OnFrameReady?.Invoke(frameCopy);
     }
 
     // === 帧缓冲转换 ===
