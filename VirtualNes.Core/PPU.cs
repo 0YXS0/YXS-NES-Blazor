@@ -158,12 +158,21 @@ namespace VirtualNes.Core
             SPwrite = (byte*)SPwriteGCH.AddrOfPinnedObject();
         }
 
+        private bool _disposed;
+
         public void Dispose()
         {
-            lpScreenGCH.Free();
-            BGwriteGCH.Free();
-            BGmonoGCH.Free();
-            SPwriteGCH.Free();
+            if (_disposed) return;
+            _disposed = true;
+
+            if (lpScreenGCH.IsAllocated)
+                lpScreenGCH.Free();
+            if (BGwriteGCH.IsAllocated)
+                BGwriteGCH.Free();
+            if (BGmonoGCH.IsAllocated)
+                BGmonoGCH.Free();
+            if (SPwriteGCH.IsAllocated)
+                SPwriteGCH.Free();
         }
 
         internal byte Read(ushort addr)
@@ -178,24 +187,24 @@ namespace VirtualNes.Core
                 case 0x2003: // SPR-RAM Address Register(W)
                 case 0x2005: // PPU Scroll Register(W2)
                 case 0x2006: // VRAM Address Register(W2)
-                    data = MMU.PPU7_Temp;   // 懡暘
+                    data = nes.mmu.PPU7_Temp;   // 懡暘
                     break;
                 // Read/Write Register
                 case 0x2002: // PPU Status Register(R)
                              //DEBUGOUT( "2002 RD L:%3d C:%8d\n", ScanlineNo, nes->cpu->GetTotalCycles() );
-                    data = (byte)(MMU.PPUREG[2] | VSSecurityData);
-                    MMU.PPU56Toggle = 0;
+                    data = (byte)(nes.mmu.PPUREG[2] | VSSecurityData);
+                    nes.mmu.PPU56Toggle = 0;
                     byte temp = unchecked((byte)~PPU_VBLANK_FLAG);
-                    MMU.PPUREG[2] &= temp;
+                    nes.mmu.PPUREG[2] &= temp;
                     break;
                 case 0x2004: // SPR_RAM I/O Register(RW)
-                    data = MMU.SPRAM[MMU.PPUREG[3]++];
+                    data = nes.mmu.SPRAM[nes.mmu.PPUREG[3]++];
                     break;
                 case 0x2007: // VRAM I/O Register(RW)
-                    addr = (ushort)(MMU.loopy_v & 0x3FFF);
-                    data = MMU.PPU7_Temp;
-                    if ((MMU.PPUREG[0] & PPU_INC32_BIT) != 0) MMU.loopy_v += 32;
-                    else MMU.loopy_v++;
+                    addr = (ushort)(nes.mmu.loopy_v & 0x3FFF);
+                    data = nes.mmu.PPU7_Temp;
+                    if ((nes.mmu.PPUREG[0] & PPU_INC32_BIT) != 0) nes.mmu.loopy_v += 32;
+                    else nes.mmu.loopy_v++;
                     if (addr >= 0x3000)
                     {
                         if (addr >= 0x3F00)
@@ -203,16 +212,16 @@ namespace VirtualNes.Core
                             //					data &= 0x3F;
                             if ((addr & 0x0010) == 0)
                             {
-                                return MMU.BGPAL[addr & 0x000F];
+                                return nes.mmu.BGPAL[addr & 0x000F];
                             }
                             else
                             {
-                                return MMU.SPPAL[addr & 0x000F];
+                                return nes.mmu.SPPAL[addr & 0x000F];
                             }
                         }
                         addr &= 0xEFFF;
                     }
-                    MMU.PPU7_Temp = MMU.PPU_MEM_BANK[addr >> 10][addr & 0x03FF];
+                    nes.mmu.PPU7_Temp = nes.mmu.PPU_MEM_BANK[addr >> 10][addr & 0x03FF];
                     break;
             }
 
@@ -251,68 +260,68 @@ namespace VirtualNes.Core
                 case 0x2000: // PPU Control Register #1(W)
                              // NameTable select
                              // t:0000110000000000=d:00000011
-                    MMU.loopy_t = (ushort)((MMU.loopy_t & 0xF3FF) | ((data & 0x03) << 10));
+                    nes.mmu.loopy_t = (ushort)((nes.mmu.loopy_t & 0xF3FF) | ((data & 0x03) << 10));
 
-                    if ((data & 0x80) != 0 && (MMU.PPUREG[0] & 0x80) == 0 && (MMU.PPUREG[2] & 0x80) != 0)
+                    if ((data & 0x80) != 0 && (nes.mmu.PPUREG[0] & 0x80) == 0 && (nes.mmu.PPUREG[2] & 0x80) != 0)
                     {
                         nes.cpu.NMI(); // hmm...
                     }
 
-                    MMU.PPUREG[0] = data;
+                    nes.mmu.PPUREG[0] = data;
                     break;
                 case 0x2001: // PPU Control Register #2(W)
-                    MMU.PPUREG[1] = data;
+                    nes.mmu.PPUREG[1] = data;
                     break;
                 case 0x2003: // SPR-RAM Address Register(W)
-                    MMU.PPUREG[3] = data;
+                    nes.mmu.PPUREG[3] = data;
                     break;
                 case 0x2004: // SPR_RAM I/O Register(RW)
-                    MMU.SPRAM[MMU.PPUREG[3]++] = data;
+                    nes.mmu.SPRAM[nes.mmu.PPUREG[3]++] = data;
                     break;
 
                 case 0x2005: // PPU Scroll Register(W2)
                              //DEBUGOUT( "SCR WRT L:%3d C:%8d\n", ScanlineNo, nes->cpu->GetTotalCycles() );
-                    if (MMU.PPU56Toggle == 0)
+                    if (nes.mmu.PPU56Toggle == 0)
                     {
                         // First write
                         // tile X t:0000000000011111=d:11111000
-                        MMU.loopy_t = (ushort)((MMU.loopy_t & 0xFFE0) | ((data) >> 3));
+                        nes.mmu.loopy_t = (ushort)((nes.mmu.loopy_t & 0xFFE0) | ((data) >> 3));
                         // scroll offset X x=d:00000111
-                        MMU.loopy_x = (ushort)(data & 0x07);
+                        nes.mmu.loopy_x = (ushort)(data & 0x07);
                     }
                     else
                     {
                         // Second write
                         // tile Y t:0000001111100000=d:11111000
-                        MMU.loopy_t = (ushort)((MMU.loopy_t & 0xFC1F) | (((data) & 0xF8) << 2));
+                        nes.mmu.loopy_t = (ushort)((nes.mmu.loopy_t & 0xFC1F) | (((data) & 0xF8) << 2));
                         // scroll offset Y t:0111000000000000=d:00000111
-                        MMU.loopy_t = (ushort)((MMU.loopy_t & 0x8FFF) | (((data) & 0x07) << 12));
+                        nes.mmu.loopy_t = (ushort)((nes.mmu.loopy_t & 0x8FFF) | (((data) & 0x07) << 12));
                     }
-                    MMU.PPU56Toggle = (byte)(MMU.PPU56Toggle == 0 ? 1 : 0);
+                    nes.mmu.PPU56Toggle = (byte)(nes.mmu.PPU56Toggle == 0 ? 1 : 0);
                     break;
                 case 0x2006: // VRAM Address Register(W2)
-                    if (MMU.PPU56Toggle == 0)
+                    if (nes.mmu.PPU56Toggle == 0)
                     {
                         // First write
                         // t:0011111100000000=d:00111111
                         // t:1100000000000000=0
-                        MMU.loopy_t = (ushort)((MMU.loopy_t & 0x00FF) | (((data) & 0x3F) << 8));
+                        nes.mmu.loopy_t = (ushort)((nes.mmu.loopy_t & 0x00FF) | (((data) & 0x3F) << 8));
                     }
                     else
                     {
                         // Second write
                         // t:0000000011111111=d:11111111
-                        MMU.loopy_t = (ushort)((MMU.loopy_t & 0xFF00) | data);
+                        nes.mmu.loopy_t = (ushort)((nes.mmu.loopy_t & 0xFF00) | data);
                         // v=t
-                        MMU.loopy_v = MMU.loopy_t;
-                        nes.mapper.PPU_Latch(MMU.loopy_v);
+                        nes.mmu.loopy_v = nes.mmu.loopy_t;
+                        nes.mapper.PPU_Latch(nes.mmu.loopy_v);
                     }
-                    MMU.PPU56Toggle = (byte)(MMU.PPU56Toggle == 0 ? 1 : 0);
+                    nes.mmu.PPU56Toggle = (byte)(nes.mmu.PPU56Toggle == 0 ? 1 : 0);
                     break;
                 case 0x2007: // VRAM I/O Register(RW)
-                    ushort vaddr = (ushort)(MMU.loopy_v & 0x3FFF);
-                    if ((MMU.PPUREG[0] & PPU_INC32_BIT) != 0) MMU.loopy_v += 32;
-                    else MMU.loopy_v++;
+                    ushort vaddr = (ushort)(nes.mmu.loopy_v & 0x3FFF);
+                    if ((nes.mmu.PPUREG[0] & PPU_INC32_BIT) != 0) nes.mmu.loopy_v += 32;
+                    else nes.mmu.loopy_v++;
 
                     if (vaddr >= 0x3000)
                     {
@@ -330,25 +339,25 @@ namespace VirtualNes.Core
 
                             if ((vaddr & 0x000F) == 0)
                             {
-                                MMU.BGPAL[0] = MMU.SPPAL[0] = data;
+                                nes.mmu.BGPAL[0] = nes.mmu.SPPAL[0] = data;
                             }
                             else if ((vaddr & 0x0010) == 0)
                             {
-                                MMU.BGPAL[vaddr & 0x000F] = data;
+                                nes.mmu.BGPAL[vaddr & 0x000F] = data;
                             }
                             else
                             {
-                                MMU.SPPAL[vaddr & 0x000F] = data;
+                                nes.mmu.SPPAL[vaddr & 0x000F] = data;
                             }
-                            MMU.BGPAL[0x04] = MMU.BGPAL[0x08] = MMU.BGPAL[0x0C] = MMU.BGPAL[0x00];
-                            MMU.SPPAL[0x00] = MMU.SPPAL[0x04] = MMU.SPPAL[0x08] = MMU.SPPAL[0x0C] = MMU.BGPAL[0x00];
+                            nes.mmu.BGPAL[0x04] = nes.mmu.BGPAL[0x08] = nes.mmu.BGPAL[0x0C] = nes.mmu.BGPAL[0x00];
+                            nes.mmu.SPPAL[0x00] = nes.mmu.SPPAL[0x04] = nes.mmu.SPPAL[0x08] = nes.mmu.SPPAL[0x0C] = nes.mmu.BGPAL[0x00];
                             return;
                         }
                         vaddr &= 0xEFFF;
                     }
-                    if (MMU.PPU_MEM_TYPE[vaddr >> 10] != MMU.BANKTYPE_VROM)
+                    if (nes.mmu.PPU_MEM_TYPE[vaddr >> 10] != MMU.BANKTYPE_VROM)
                     {
-                        MMU.PPU_MEM_BANK[vaddr >> 10][vaddr & 0x03FF] = data;
+                        nes.mmu.PPU_MEM_BANK[vaddr >> 10][vaddr & 0x03FF] = data;
                     }
                     break;
             }
@@ -360,7 +369,7 @@ namespace VirtualNes.Core
 
             for (ushort i = 0; i < 256; i++)
             {
-                MMU.SPRAM[i] = nes.Read((ushort)(addr + i));
+                nes.mmu.SPRAM[i] = nes.Read((ushort)(addr + i));
             }
         }
 
@@ -371,15 +380,15 @@ namespace VirtualNes.Core
             bExtNameTable = false;
             bExtMono = false;
 
-            MMU.PPUREG[0] = MMU.PPUREG[1] = 0;
+            nes.mmu.PPUREG[0] = nes.mmu.PPUREG[1] = 0;
 
-            MMU.PPU56Toggle = 0;
+            nes.mmu.PPU56Toggle = 0;
 
-            MMU.PPU7_Temp = 0xFF;   // VS Excitebike偱偍偐偟偔側傞($2006傪撉傒偵峴偔僶僌偑偁傞)
+            nes.mmu.PPU7_Temp = 0xFF;   // VS Excitebike偱偍偐偟偔側傞($2006傪撉傒偵峴偔僶僌偑偁傞)
                                     //	PPU7_Temp = 0;
 
-            MMU.loopy_v = MMU.loopy_t = 0;
-            MMU.loopy_x = loopy_y = 0;
+            nes.mmu.loopy_v = nes.mmu.loopy_t = 0;
+            nes.mmu.loopy_x = loopy_y = 0;
             loopy_shift = 0;
 
             if (lpScreen != null)
@@ -390,11 +399,11 @@ namespace VirtualNes.Core
 
         internal void FrameStart()
         {
-            if ((MMU.PPUREG[1] & (PPU_SPDISP_BIT | PPU_BGDISP_BIT)) != 0)
+            if ((nes.mmu.PPUREG[1] & (PPU_SPDISP_BIT | PPU_BGDISP_BIT)) != 0)
             {
-                MMU.loopy_v = MMU.loopy_t;
-                loopy_shift = MMU.loopy_x;
-                loopy_y = (ushort)((MMU.loopy_v & 0x7000) >> 12);
+                nes.mmu.loopy_v = nes.mmu.loopy_t;
+                loopy_shift = nes.mmu.loopy_x;
+                loopy_y = (ushort)((nes.mmu.loopy_v & 0x7000) >> 12);
             }
 
             if (lpScreen != null)
@@ -409,44 +418,44 @@ namespace VirtualNes.Core
 
         internal void ScanlineNext()
         {
-            if ((MMU.PPUREG[1] & (PPU_BGDISP_BIT | PPU_SPDISP_BIT)) != 0)
+            if ((nes.mmu.PPUREG[1] & (PPU_BGDISP_BIT | PPU_SPDISP_BIT)) != 0)
             {
-                if ((MMU.loopy_v & 0x7000) == 0x7000)
+                if ((nes.mmu.loopy_v & 0x7000) == 0x7000)
                 {
-                    MMU.loopy_v &= 0x8FFF;
-                    if ((MMU.loopy_v & 0x03E0) == 0x03A0)
+                    nes.mmu.loopy_v &= 0x8FFF;
+                    if ((nes.mmu.loopy_v & 0x03E0) == 0x03A0)
                     {
-                        MMU.loopy_v ^= 0x0800;
-                        MMU.loopy_v &= 0xFC1F;
+                        nes.mmu.loopy_v ^= 0x0800;
+                        nes.mmu.loopy_v &= 0xFC1F;
                     }
                     else
                     {
-                        if ((MMU.loopy_v & 0x03E0) == 0x03E0)
+                        if ((nes.mmu.loopy_v & 0x03E0) == 0x03E0)
                         {
-                            MMU.loopy_v &= 0xFC1F;
+                            nes.mmu.loopy_v &= 0xFC1F;
                         }
                         else
                         {
-                            MMU.loopy_v += 0x0020;
+                            nes.mmu.loopy_v += 0x0020;
                         }
                     }
                 }
                 else
                 {
-                    MMU.loopy_v += 0x1000;
+                    nes.mmu.loopy_v += 0x1000;
                 }
-                loopy_y = (ushort)((MMU.loopy_v & 0x7000) >> 12);
+                loopy_y = (ushort)((nes.mmu.loopy_v & 0x7000) >> 12);
             }
         }
 
         internal void ScanlineStart()
         {
-            if ((MMU.PPUREG[1] & (PPU_BGDISP_BIT | PPU_SPDISP_BIT)) != 0)
+            if ((nes.mmu.PPUREG[1] & (PPU_BGDISP_BIT | PPU_SPDISP_BIT)) != 0)
             {
-                MMU.loopy_v = (ushort)((MMU.loopy_v & 0xFBE0) | (MMU.loopy_t & 0x041F));
-                loopy_shift = MMU.loopy_x;
-                loopy_y = (ushort)((MMU.loopy_v & 0x7000) >> 12);
-                nes.mapper.PPU_Latch((ushort)(0x2000 + (MMU.loopy_v & 0x0FFF)));
+                nes.mmu.loopy_v = (ushort)((nes.mmu.loopy_v & 0xFBE0) | (nes.mmu.loopy_t & 0x041F));
+                loopy_shift = nes.mmu.loopy_x;
+                loopy_y = (ushort)((nes.mmu.loopy_v & 0x7000) >> 12);
+                nes.mapper.PPU_Latch((ushort)(0x2000 + (nes.mmu.loopy_v & 0x0FFF)));
             }
         }
 
@@ -458,12 +467,12 @@ namespace VirtualNes.Core
             MemoryUtility.memset(BGmono, 0, 34);
 
             // Linecolor mode
-            lpColormode[scanline] = (byte)(((MMU.PPUREG[1] & PPU_BGCOLOR_BIT) >> 5) | ((MMU.PPUREG[1] & PPU_COLORMODE_BIT) << 7));
+            lpColormode[scanline] = (byte)(((nes.mmu.PPUREG[1] & PPU_BGCOLOR_BIT) >> 5) | ((nes.mmu.PPUREG[1] & PPU_COLORMODE_BIT) << 7));
 
             // Render BG
-            if ((MMU.PPUREG[1] & PPU_BGDISP_BIT) == 0)
+            if ((nes.mmu.PPUREG[1] & PPU_BGDISP_BIT) == 0)
             {
-                MemoryUtility.memset(lpScanline, MMU.BGPAL[0], SCREEN_WIDTH);
+                MemoryUtility.memset(lpScanline, nes.mmu.BGPAL[0], SCREEN_WIDTH);
                 if (nes.GetRenderMethod() == EnumRenderMethod.TILE_RENDER)
                 {
                     nes.EmulationCPU(NES.FETCH_CYCLES * 4 * 32);
@@ -478,12 +487,12 @@ namespace VirtualNes.Core
                         // Without Extension Latch
                         uint* pScn = lpScanline + (8 - loopy_shift);
                         byte* pBGw = BGwrite;
-                        int tileofs = (MMU.PPUREG[0] & PPU_BGTBL_BIT) << 8;
-                        int ntbladr = 0x2000 + (MMU.loopy_v & 0x0FFF);
-                        int attradr = 0x23C0 + (MMU.loopy_v & 0x0C00) + ((MMU.loopy_v & 0x0380) >> 4);
+                        int tileofs = (nes.mmu.PPUREG[0] & PPU_BGTBL_BIT) << 8;
+                        int ntbladr = 0x2000 + (nes.mmu.loopy_v & 0x0FFF);
+                        int attradr = 0x23C0 + (nes.mmu.loopy_v & 0x0C00) + ((nes.mmu.loopy_v & 0x0380) >> 4);
                         int ntbl_x = ntbladr & 0x001F;
                         int attrsft = (ntbladr & 0x0040) >> 4;
-                        var pNTBL = MMU.PPU_MEM_BANK[ntbladr >> 10];
+                        var pNTBL = nes.mmu.PPU_MEM_BANK[ntbladr >> 10];
 
                         int tileadr;
                         int cache_tile = unchecked((int)(0xFFFF0000));
@@ -508,11 +517,11 @@ namespace VirtualNes.Core
                             {
                                 cache_tile = tileadr;
                                 cache_attr = attr;
-                                chr_l = MMU.PPU_MEM_BANK[tileadr >> 10][tileadr & 0x03FF];
-                                chr_h = MMU.PPU_MEM_BANK[tileadr >> 10][(tileadr & 0x03FF) + 8];
+                                chr_l = nes.mmu.PPU_MEM_BANK[tileadr >> 10][tileadr & 0x03FF];
+                                chr_h = nes.mmu.PPU_MEM_BANK[tileadr >> 10][(tileadr & 0x03FF) + 8];
                                 *pBGw = (byte)(chr_h | chr_l);
 
-                                fixed (byte* pBGPAL = &MMU.BGPAL[attr])
+                                fixed (byte* pBGPAL = &nes.mmu.BGPAL[attr])
                                 {
                                     int c1 = ((chr_l >> 1) & 0x55) | (chr_h & 0xAA);
                                     int c2 = (chr_l & 0x55) | ((chr_h << 1) & 0xAA);
@@ -540,7 +549,7 @@ namespace VirtualNes.Core
                                 ntbl_x = 0;
                                 ntbladr ^= 0x41F;
                                 attradr = 0x03C0 + ((ntbladr & 0x0380) >> 4);
-                                pNTBL = MMU.PPU_MEM_BANK[ntbladr >> 10];
+                                pNTBL = nes.mmu.PPU_MEM_BANK[ntbladr >> 10];
                             }
                             else
                             {
@@ -554,7 +563,7 @@ namespace VirtualNes.Core
                         uint* pScn = lpScanline + (8 - loopy_shift);
                         byte* pBGw = BGwrite;
 
-                        int ntbladr = 0x2000 + (MMU.loopy_v & 0x0FFF);
+                        int ntbladr = 0x2000 + (nes.mmu.loopy_v & 0x0FFF);
                         int ntbl_x = ntbladr & 0x1F;
 
                         int cache_tile = unchecked((int)(0xFFFF0000));
@@ -575,7 +584,7 @@ namespace VirtualNes.Core
                                 cache_attr = attr;
                                 *pBGw = (byte)(chr_h | chr_l);
 
-                                fixed (byte* pBGPAL = &MMU.BGPAL[attr])
+                                fixed (byte* pBGPAL = &nes.mmu.BGPAL[attr])
                                 {
                                     int c1 = ((chr_l >> 1) & 0x55) | (chr_h & 0xAA);
                                     int c2 = (chr_l & 0x55) | ((chr_h << 1) & 0xAA);
@@ -620,11 +629,11 @@ namespace VirtualNes.Core
                             uint* pScn = lpScanline + (8 - loopy_shift);
                             byte* pBGw = BGwrite;
 
-                            int ntbladr = 0x2000 + (MMU.loopy_v & 0x0FFF);
-                            int attradr = 0x03C0 + ((MMU.loopy_v & 0x0380) >> 4);
+                            int ntbladr = 0x2000 + (nes.mmu.loopy_v & 0x0FFF);
+                            int attradr = 0x03C0 + ((nes.mmu.loopy_v & 0x0380) >> 4);
                             int ntbl_x = ntbladr & 0x001F;
                             int attrsft = (ntbladr & 0x0040) >> 4;
-                            var pNTBL = MMU.PPU_MEM_BANK[ntbladr >> 10];
+                            var pNTBL = nes.mmu.PPU_MEM_BANK[ntbladr >> 10];
 
                             int tileadr = 0;
                             int cache_tile = unchecked((int)(0xFFFF0000));
@@ -634,7 +643,7 @@ namespace VirtualNes.Core
 
                             for (int i = 0; i < 33; i++)
                             {
-                                tileadr = ((MMU.PPUREG[0] & PPU_BGTBL_BIT) << 8) + pNTBL[ntbladr & 0x03FF] * 0x10 + loopy_y;
+                                tileadr = ((nes.mmu.PPUREG[0] & PPU_BGTBL_BIT) << 8) + pNTBL[ntbladr & 0x03FF] * 0x10 + loopy_y;
 
                                 if (i != 0)
                                 {
@@ -648,11 +657,11 @@ namespace VirtualNes.Core
                                     cache_tile = tileadr;
                                     cache_attr = attr;
 
-                                    chr_l = MMU.PPU_MEM_BANK[tileadr >> 10][tileadr & 0x03FF];
-                                    chr_h = MMU.PPU_MEM_BANK[tileadr >> 10][(tileadr & 0x03FF) + 8];
+                                    chr_l = nes.mmu.PPU_MEM_BANK[tileadr >> 10][tileadr & 0x03FF];
+                                    chr_h = nes.mmu.PPU_MEM_BANK[tileadr >> 10][(tileadr & 0x03FF) + 8];
                                     *pBGw = (byte)(chr_l | chr_h);
 
-                                    fixed (byte* pBGPAL = &MMU.BGPAL[attr])
+                                    fixed (byte* pBGPAL = &nes.mmu.BGPAL[attr])
                                     {
                                         int c1 = ((chr_l >> 1) & 0x55) | (chr_h & 0xAA);
                                         int c2 = (chr_l & 0x55) | ((chr_h << 1) & 0xAA);
@@ -686,7 +695,7 @@ namespace VirtualNes.Core
                                     ntbl_x = 0;
                                     ntbladr ^= 0x41F;
                                     attradr = 0x03C0 + ((ntbladr & 0x0380) >> 4);
-                                    pNTBL = MMU.PPU_MEM_BANK[ntbladr >> 10];
+                                    pNTBL = nes.mmu.PPU_MEM_BANK[ntbladr >> 10];
                                 }
                                 else
                                 {
@@ -706,7 +715,7 @@ namespace VirtualNes.Core
 
                             chr_h = chr_l = attr = 0;
 
-                            ushort loopy_v_tmp = MMU.loopy_v;
+                            ushort loopy_v_tmp = nes.mmu.loopy_v;
 
                             for (int i = 0; i < 33; i++)
                             {
@@ -715,20 +724,20 @@ namespace VirtualNes.Core
                                     nes.EmulationCPU(NES.FETCH_CYCLES * 4);
                                 }
 
-                                ntbladr = 0x2000 + (MMU.loopy_v & 0x0FFF);
-                                tileadr = ((MMU.PPUREG[0] & PPU_BGTBL_BIT) << 8) + MMU.PPU_MEM_BANK[ntbladr >> 10][ntbladr & 0x03FF] * 0x10 + ((MMU.loopy_v & 0x7000) >> 12);
-                                attr = (byte)(((MMU.PPU_MEM_BANK[ntbladr >> 10][0x03C0 + ((ntbladr & 0x0380) >> 4) + ((ntbladr & 0x001C) >> 2)] >> (((ntbladr & 0x40) >> 4) + (ntbladr & 0x02))) & 3) << 2);
+                                ntbladr = 0x2000 + (nes.mmu.loopy_v & 0x0FFF);
+                                tileadr = ((nes.mmu.PPUREG[0] & PPU_BGTBL_BIT) << 8) + nes.mmu.PPU_MEM_BANK[ntbladr >> 10][ntbladr & 0x03FF] * 0x10 + ((nes.mmu.loopy_v & 0x7000) >> 12);
+                                attr = (byte)(((nes.mmu.PPU_MEM_BANK[ntbladr >> 10][0x03C0 + ((ntbladr & 0x0380) >> 4) + ((ntbladr & 0x001C) >> 2)] >> (((ntbladr & 0x40) >> 4) + (ntbladr & 0x02))) & 3) << 2);
 
                                 if (cache_tile != tileadr || cache_attr != attr)
                                 {
                                     cache_tile = tileadr;
                                     cache_attr = attr;
 
-                                    chr_l = MMU.PPU_MEM_BANK[tileadr >> 10][tileadr & 0x03FF];
-                                    chr_h = MMU.PPU_MEM_BANK[tileadr >> 10][(tileadr & 0x03FF) + 8];
+                                    chr_l = nes.mmu.PPU_MEM_BANK[tileadr >> 10][tileadr & 0x03FF];
+                                    chr_h = nes.mmu.PPU_MEM_BANK[tileadr >> 10][(tileadr & 0x03FF) + 8];
                                     *pBGw = (byte)(chr_l | chr_h);
 
-                                    fixed (byte* pBGPAL = &MMU.BGPAL[attr])
+                                    fixed (byte* pBGPAL = &nes.mmu.BGPAL[attr])
                                     {
                                         int c1 = ((chr_l >> 1) & 0x55) | (chr_h & 0xAA);
                                         int c2 = (chr_l & 0x55) | ((chr_h << 1) & 0xAA);
@@ -757,16 +766,16 @@ namespace VirtualNes.Core
                                     nes.mapper.PPU_ChrLatch((ushort)tileadr);
                                 }
 
-                                if ((MMU.loopy_v & 0x1F) == 0x1F)
+                                if ((nes.mmu.loopy_v & 0x1F) == 0x1F)
                                 {
-                                    MMU.loopy_v ^= 0x041F;
+                                    nes.mmu.loopy_v ^= 0x041F;
                                 }
                                 else
                                 {
-                                    MMU.loopy_v++;
+                                    nes.mmu.loopy_v++;
                                 }
                             }
-                            MMU.loopy_v = loopy_v_tmp;
+                            nes.mmu.loopy_v = loopy_v_tmp;
                         }
                     }
                     else
@@ -775,7 +784,7 @@ namespace VirtualNes.Core
                         uint* pScn = lpScanline + (8 - loopy_shift);
                         byte* pBGw = BGwrite;
 
-                        int ntbladr = 0x2000 + (MMU.loopy_v & 0x0FFF);
+                        int ntbladr = 0x2000 + (nes.mmu.loopy_v & 0x0FFF);
                         int ntbl_x = ntbladr & 0x1F;
 
                         int cache_tile = unchecked((int)0xFFFF0000);
@@ -800,7 +809,7 @@ namespace VirtualNes.Core
                                 cache_attr = attr;
                                 *pBGw = (byte)(chr_l | chr_h);
 
-                                fixed (byte* pBGPAL = &MMU.BGPAL[attr])
+                                fixed (byte* pBGPAL = &nes.mmu.BGPAL[attr])
                                 {
                                     int c1 = ((chr_l >> 1) & 0x55) | (chr_h & 0xAA);
                                     int c2 = (chr_l & 0x55) | ((chr_h << 1) & 0xAA);
@@ -835,25 +844,25 @@ namespace VirtualNes.Core
                         }
                     }
                 }
-                if ((MMU.PPUREG[1] & PPU_BGCLIP_BIT) == 0 && bLeftClip)
+                if ((nes.mmu.PPUREG[1] & PPU_BGCLIP_BIT) == 0 && bLeftClip)
                 {
                     uint* pScn = lpScanline + 8;
                     for (int i = 0; i < 8; i++)
                     {
-                        pScn[i] = MMU.BGPAL[0];
+                        pScn[i] = nes.mmu.BGPAL[0];
                     }
                 }
             }
 
             // Render sprites
             var temp = ~PPU_SPMAX_FLAG;
-            MMU.PPUREG[2] &= (byte)(MMU.PPUREG[2] & temp);
+            nes.mmu.PPUREG[2] &= (byte)(nes.mmu.PPUREG[2] & temp);
 
             // 昞帵婜娫奜偱偁傟偽僉儍儞僙儖
             if (scanline > 239)
                 return;
 
-            if ((MMU.PPUREG[1] & PPU_SPDISP_BIT) == 0)
+            if ((nes.mmu.PPUREG[1] & PPU_SPDISP_BIT) == 0)
             {
                 return;
             }
@@ -869,11 +878,11 @@ namespace VirtualNes.Core
                 MemoryUtility.memset(pSPw, 0, 34);
 
                 spmax = 0;
-                Sprite sp = new Sprite(MMU.SPRAM, 0);
-                sp_h = (MMU.PPUREG[0] & PPU_SP16_BIT) != 0 ? 15 : 7;
+                Sprite sp = new Sprite(nes.mmu.SPRAM, 0);
+                sp_h = (nes.mmu.PPUREG[0] & PPU_SP16_BIT) != 0 ? 15 : 7;
 
                 // Left clip
-                if (bLeftClip && ((MMU.PPUREG[1] & PPU_SPCLIP_BIT) == 0))
+                if (bLeftClip && ((nes.mmu.PPUREG[1] & PPU_SPCLIP_BIT) == 0))
                 {
                     SPwrite[0] = 0xFF;
                 }
@@ -885,10 +894,10 @@ namespace VirtualNes.Core
                     if (sp_y != (sp_y & sp_h))
                         continue;
 
-                    if ((MMU.PPUREG[0] & PPU_SP16_BIT) == 0)
+                    if ((nes.mmu.PPUREG[0] & PPU_SP16_BIT) == 0)
                     {
                         // 8x8 Sprite
-                        spraddr = ((MMU.PPUREG[0] & PPU_SPTBL_BIT) << 9) + (sp.tile << 4);
+                        spraddr = ((nes.mmu.PPUREG[0] & PPU_SPTBL_BIT) << 9) + (sp.tile << 4);
                         if ((sp.attr & SP_VMIRROR_BIT) == 0)
                             spraddr += sp_y;
                         else
@@ -904,8 +913,8 @@ namespace VirtualNes.Core
                             spraddr += ((~sp_y & 8) << 1) + (7 - (sp_y & 7));
                     }
                     // Character pattern
-                    chr_l = MMU.PPU_MEM_BANK[spraddr >> 10][spraddr & 0x3FF];
-                    chr_h = MMU.PPU_MEM_BANK[spraddr >> 10][(spraddr & 0x3FF) + 8];
+                    chr_l = nes.mmu.PPU_MEM_BANK[spraddr >> 10][spraddr & 0x3FF];
+                    chr_h = nes.mmu.PPU_MEM_BANK[spraddr >> 10][(spraddr & 0x3FF) + 8];
 
                     // Character latch(For MMC2/MMC4)
                     if (bChrLatch)
@@ -922,7 +931,7 @@ namespace VirtualNes.Core
                     byte SPpat = (byte)(chr_l | chr_h);
 
                     // Sprite hitcheck
-                    if (i == 0 && (MMU.PPUREG[2] & PPU_SPHIT_FLAG) == 0)
+                    if (i == 0 && (nes.mmu.PPUREG[2] & PPU_SPHIT_FLAG) == 0)
                     {
                         int BGpos = ((sp.x & 0xF8) + ((loopy_shift + (sp.x & 7)) & 8)) >> 3;
                         int BGsft = 8 - ((loopy_shift + sp.x) & 7);
@@ -930,7 +939,7 @@ namespace VirtualNes.Core
 
                         if ((SPpat & BGmsk) != 0)
                         {
-                            MMU.PPUREG[2] |= PPU_SPHIT_FLAG;
+                            nes.mmu.PPUREG[2] |= PPU_SPHIT_FLAG;
                         }
                     }
 
@@ -954,7 +963,7 @@ namespace VirtualNes.Core
                     }
 
                     // Attribute
-                    fixed (byte* pSPPAL = &MMU.SPPAL[(sp.attr & SP_COLOR_BIT) << 2])
+                    fixed (byte* pSPPAL = &nes.mmu.SPPAL[(sp.attr & SP_COLOR_BIT) << 2])
                     {
                         // Ptr
                         uint* pScn = lpScanline + sp.x + 8;
@@ -998,7 +1007,7 @@ namespace VirtualNes.Core
                 }
                 if (spmax > 8 - 1)
                 {
-                    MMU.PPUREG[2] |= PPU_SPMAX_FLAG;
+                    nes.mmu.PPUREG[2] |= PPU_SPMAX_FLAG;
                 }
             }
         }
@@ -1006,23 +1015,23 @@ namespace VirtualNes.Core
         internal bool IsSprite0(int scanline)
         {
             // 僗僾儔僀僩orBG旕昞帵偼僉儍儞僙儖(僸僢僩偟側偄)
-            if ((MMU.PPUREG[1] & (PPU_SPDISP_BIT | PPU_BGDISP_BIT)) != (PPU_SPDISP_BIT | PPU_BGDISP_BIT))
+            if ((nes.mmu.PPUREG[1] & (PPU_SPDISP_BIT | PPU_BGDISP_BIT)) != (PPU_SPDISP_BIT | PPU_BGDISP_BIT))
                 return false;
 
             // 婛偵僸僢僩偟偰偄偨傜僉儍儞僙儖
-            if ((MMU.PPUREG[2] & PPU_SPHIT_FLAG) != 0)
+            if ((nes.mmu.PPUREG[2] & PPU_SPHIT_FLAG) != 0)
                 return false;
 
-            if ((MMU.PPUREG[0] & PPU_SP16_BIT) == 0)
+            if ((nes.mmu.PPUREG[0] & PPU_SP16_BIT) == 0)
             {
                 // 8x8
-                if ((scanline < MMU.SPRAM[0] + 1) || (scanline > (MMU.SPRAM[0] + 7 + 1)))
+                if ((scanline < nes.mmu.SPRAM[0] + 1) || (scanline > (nes.mmu.SPRAM[0] + 7 + 1)))
                     return false;
             }
             else
             {
                 // 8x16
-                if ((scanline < MMU.SPRAM[0] + 1) || (scanline > (MMU.SPRAM[0] + 15 + 1)))
+                if ((scanline < nes.mmu.SPRAM[0] + 1) || (scanline > (nes.mmu.SPRAM[0] + 15 + 1)))
                     return false;
             }
 
@@ -1035,18 +1044,18 @@ namespace VirtualNes.Core
             int spmax;
             int sp_h;
 
-            MMU.PPUREG[2] = (byte)(MMU.PPUREG[2] & ~PPU_SPMAX_FLAG);
+            nes.mmu.PPUREG[2] = (byte)(nes.mmu.PPUREG[2] & ~PPU_SPMAX_FLAG);
 
             // 僗僾儔僀僩旕昞帵偼僉儍儞僙儖
-            if ((MMU.PPUREG[1] & PPU_SPDISP_BIT) == 0)
+            if ((nes.mmu.PPUREG[1] & PPU_SPDISP_BIT) == 0)
                 return;
 
             // 昞帵婜娫奜偱偁傟偽僉儍儞僙儖
             if (scanline < 0 || scanline > 239)
                 return;
 
-            Sprite sp = new Sprite(MMU.SPRAM, 0);
-            sp_h = (MMU.PPUREG[0] & PPU_SP16_BIT) != 0 ? 15 : 7;
+            Sprite sp = new Sprite(nes.mmu.SPRAM, 0);
+            sp_h = (nes.mmu.PPUREG[0] & PPU_SP16_BIT) != 0 ? 15 : 7;
 
             spmax = 0;
             // Sprite Max check
@@ -1060,7 +1069,7 @@ namespace VirtualNes.Core
 
                 if (++spmax > 8 - 1)
                 {
-                    MMU.PPUREG[2] |= PPU_SPMAX_FLAG;
+                    nes.mmu.PPUREG[2] |= PPU_SPMAX_FLAG;
                     break;
                 }
             }
@@ -1068,15 +1077,15 @@ namespace VirtualNes.Core
 
         internal void VBlankEnd()
         {
-            MMU.PPUREG[2] = (byte)(MMU.PPUREG[2] & ~PPU_VBLANK_FLAG);
+            nes.mmu.PPUREG[2] = (byte)(nes.mmu.PPUREG[2] & ~PPU_VBLANK_FLAG);
             // VBlank扙弌帪偵僋儕傾偝傟傞
             // 僄僉僒僀僩僶僀僋偱廳梫
-            MMU.PPUREG[2] = (byte)(MMU.PPUREG[2] & ~PPU_SPHIT_FLAG);
+            nes.mmu.PPUREG[2] = (byte)(nes.mmu.PPUREG[2] & ~PPU_SPHIT_FLAG);
         }
 
         internal void VBlankStart()
         {
-            MMU.PPUREG[2] |= PPU_VBLANK_FLAG;
+            nes.mmu.PPUREG[2] |= PPU_VBLANK_FLAG;
         }
 
         public uint* GetScreenPtr()
@@ -1102,7 +1111,7 @@ namespace VirtualNes.Core
 
         internal bool IsDispON()
         {
-            return (MMU.PPUREG[1] & (PPU_BGDISP_BIT | PPU_SPDISP_BIT)) != 0;
+            return (nes.mmu.PPUREG[1] & (PPU_BGDISP_BIT | PPU_SPDISP_BIT)) != 0;
         }
 
         internal void SetExtLatchMode(bool bMode)
@@ -1112,7 +1121,7 @@ namespace VirtualNes.Core
 
         internal ushort GetPPUADDR()
         {
-            return MMU.loopy_v;
+            return nes.mmu.loopy_v;
         }
 
         internal ushort GetTILEY()

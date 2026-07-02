@@ -2,7 +2,6 @@
 // Mapper182  PC-SuperDonkeyKong                                        //
 //////////////////////////////////////////////////////////////////////////
 using static VirtualNes.Core.CPU;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 
 

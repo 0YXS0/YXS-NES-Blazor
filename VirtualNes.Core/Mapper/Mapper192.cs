@@ -2,7 +2,6 @@
 // Mapper192  WaiXingTypeC Base ON Nintendo MMC3                        //
 //////////////////////////////////////////////////////////////////////////
 using static VirtualNes.Core.CPU;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 
 

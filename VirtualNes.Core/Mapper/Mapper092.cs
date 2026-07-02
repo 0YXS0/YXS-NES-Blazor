@@ -2,7 +2,6 @@
 // Mapper092  Jaleco/Type1 Higher bank switch                           //
 //////////////////////////////////////////////////////////////////////////
 using VirtualNes.Core.Debug;
-using static VirtualNes.MMU;
 using INT = System.Int32;
 
 namespace VirtualNes.Core

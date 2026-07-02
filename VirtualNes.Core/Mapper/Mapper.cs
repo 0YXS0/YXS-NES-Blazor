@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace VirtualNes.Core
 {
@@ -11,9 +11,89 @@ namespace VirtualNes.Core
             nes = parent;
         }
 
-        public virtual void Dispose() { }
+        // === MMU 代理成员（MMU 从 static 改为实例化后，子类通过此处访问） ===
 
-        public abstract void Reset();
+        // 常量（const 仍可通过 MMU.XXX 访问，此处提供便捷别名）
+        protected const byte BANKTYPE_ROM = MMU.BANKTYPE_ROM;
+        protected const byte BANKTYPE_RAM = MMU.BANKTYPE_RAM;
+        protected const byte BANKTYPE_DRAM = MMU.BANKTYPE_DRAM;
+        protected const byte BANKTYPE_MAPPER = MMU.BANKTYPE_MAPPER;
+        protected const byte BANKTYPE_VROM = MMU.BANKTYPE_VROM;
+        protected const byte BANKTYPE_CRAM = MMU.BANKTYPE_CRAM;
+        protected const byte BANKTYPE_VRAM = MMU.BANKTYPE_VRAM;
+        protected const byte VRAM_HMIRROR = MMU.VRAM_HMIRROR;
+        protected const byte VRAM_VMIRROR = MMU.VRAM_VMIRROR;
+        protected const byte VRAM_MIRROR4 = MMU.VRAM_MIRROR4;
+        protected const byte VRAM_MIRROR4L = MMU.VRAM_MIRROR4L;
+        protected const byte VRAM_MIRROR4H = MMU.VRAM_MIRROR4H;
+
+        // ROM 银行尺寸字段
+        protected int PROM_8K_SIZE { get => nes.mmu.PROM_8K_SIZE; set => nes.mmu.PROM_8K_SIZE = value; }
+        protected int PROM_16K_SIZE { get => nes.mmu.PROM_16K_SIZE; set => nes.mmu.PROM_16K_SIZE = value; }
+        protected int PROM_32K_SIZE { get => nes.mmu.PROM_32K_SIZE; set => nes.mmu.PROM_32K_SIZE = value; }
+        protected int VROM_1K_SIZE { get => nes.mmu.VROM_1K_SIZE; set => nes.mmu.VROM_1K_SIZE = value; }
+        protected int VROM_2K_SIZE { get => nes.mmu.VROM_2K_SIZE; set => nes.mmu.VROM_2K_SIZE = value; }
+        protected int VROM_4K_SIZE { get => nes.mmu.VROM_4K_SIZE; set => nes.mmu.VROM_4K_SIZE = value; }
+        protected int VROM_8K_SIZE { get => nes.mmu.VROM_8K_SIZE; set => nes.mmu.VROM_8K_SIZE = value; }
+
+        // 内存缓冲引用
+        protected byte[] RAM => nes.mmu.RAM;
+        protected byte[] WRAM => nes.mmu.WRAM;
+        protected byte[] CRAM => nes.mmu.CRAM;
+        protected byte[] VRAM => nes.mmu.VRAM;
+        protected byte[] ERAM => nes.mmu.ERAM;
+        protected byte[] DRAM => nes.mmu.DRAM;
+        protected byte[] XRAM => nes.mmu.XRAM;
+        protected byte[] VROM => nes.mmu.VROM;
+        protected byte[] PPUREG => nes.mmu.PPUREG;
+        protected byte[] CPUREG => nes.mmu.CPUREG;
+        protected byte[] SPRAM => nes.mmu.SPRAM;
+        protected byte[] BGPAL => nes.mmu.BGPAL;
+        protected byte[] SPPAL => nes.mmu.SPPAL;
+
+        // 银行管理数组
+        protected ArrayRef<byte>[] CPU_MEM_BANK => nes.mmu.CPU_MEM_BANK;
+        protected byte[] CPU_MEM_TYPE => nes.mmu.CPU_MEM_TYPE;
+        protected int[] CPU_MEM_PAGE => nes.mmu.CPU_MEM_PAGE;
+        protected ArrayRef<byte>[] PPU_MEM_BANK => nes.mmu.PPU_MEM_BANK;
+        protected byte[] PPU_MEM_TYPE => nes.mmu.PPU_MEM_TYPE;
+        protected int[] PPU_MEM_PAGE => nes.mmu.PPU_MEM_PAGE;
+        protected byte[] CRAM_USED => nes.mmu.CRAM_USED;
+
+        // === CPU 银行管理 ===
+        protected void SetPROM_Bank(byte page, byte[] ptr, byte type) => nes.mmu.SetPROM_Bank(page, ptr, type);
+        protected void SetPROM_Bank(byte page, ArrayRef<byte> ptr, byte type) => nes.mmu.SetPROM_Bank(page, ptr, type);
+        protected void SetPROM_8K_Bank(byte page, int bank) => nes.mmu.SetPROM_8K_Bank(page, bank);
+        protected void SetPROM_16K_Bank(byte page, int bank) => nes.mmu.SetPROM_16K_Bank(page, bank);
+        protected void SetPROM_32K_Bank(int bank) => nes.mmu.SetPROM_32K_Bank(bank);
+        protected void SetPROM_32K_Bank(int b0, int b1, int b2, int b3) => nes.mmu.SetPROM_32K_Bank(b0, b1, b2, b3);
+
+        // === PPU 银行管理 ===
+        protected void SetVROM_Bank(byte page, ArrayRef<byte> ptr, byte type) => nes.mmu.SetVROM_Bank(page, ptr, type);
+        protected void SetVROM_1K_Bank(byte page, int bank) => nes.mmu.SetVROM_1K_Bank(page, bank);
+        protected void SetVROM_2K_Bank(byte page, int bank) => nes.mmu.SetVROM_2K_Bank(page, bank);
+        protected void SetVROM_4K_Bank(byte page, int bank) => nes.mmu.SetVROM_4K_Bank(page, bank);
+        protected void SetVROM_8K_Bank(int bank) => nes.mmu.SetVROM_8K_Bank(bank);
+        protected void SetVROM_8K_Bank(int b0, int b1, int b2, int b3, int b4, int b5, int b6, int b7) => nes.mmu.SetVROM_8K_Bank(b0, b1, b2, b3, b4, b5, b6, b7);
+
+        // === CRAM 银行管理 ===
+        protected void SetCRAM_1K_Bank(byte page, int bank) => nes.mmu.SetCRAM_1K_Bank(page, bank);
+        protected void SetCRAM_2K_Bank(byte page, int bank) => nes.mmu.SetCRAM_2K_Bank(page, bank);
+        protected void SetCRAM_4K_Bank(byte page, int bank) => nes.mmu.SetCRAM_4K_Bank(page, bank);
+        protected void SetCRAM_8K_Bank(int bank) => nes.mmu.SetCRAM_8K_Bank(bank);
+
+        // === VRAM 银行管理 ===
+        protected void SetVRAM_1K_Bank(byte page, int bank) => nes.mmu.SetVRAM_1K_Bank(page, bank);
+        protected void SetVRAM_Bank(int b0, int b1, int b2, int b3) => nes.mmu.SetVRAM_Bank(b0, b1, b2, b3);
+        protected void SetVRAM_Mirror(int type) => nes.mmu.SetVRAM_Mirror(type);
+        protected void SetVRAM_Mirror(int b0, int b1, int b2, int b3) => nes.mmu.SetVRAM_Mirror(b0, b1, b2, b3);
+
+        // === SetPROM_4K_Bank（未实现） ===
+        protected void SetPROM_4K_Bank(ushort addr, int bank) => nes.mmu.SetPROM_4K_Bank(addr, bank);
+
+        public virtual void Dispose( ) { }
+
+        public abstract void Reset( );
 
         // $8000-$FFFF Memory write
         public virtual void Write(ushort addr, byte data) { }
@@ -24,18 +104,18 @@ namespace VirtualNes.Core
         public virtual byte ReadLow(ushort addr)
         {
             // $6000-$7FFF WRAM
-            if (addr >= 0x6000 && addr <= 0x7FFF)
+            if(addr >= 0x6000 && addr <= 0x7FFF)
             {
-                return MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF];
+                return nes.mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF];
             }
 
             return (byte)(addr >> 8);
         }
         public virtual void WriteLow(ushort addr, byte data)
         {
-            if (addr >= 0x6000 && addr <= 0x7FFF)
+            if(addr >= 0x6000 && addr <= 0x7FFF)
             {
-                MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] = data;
+                nes.mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] = data;
             }
         }
 
@@ -48,7 +128,7 @@ namespace VirtualNes.Core
 
         // H sync/V sync/Clock sync
         public virtual void HSync(int scanline) { }
-        public virtual void VSync() { }
+        public virtual void VSync( ) { }
         public virtual void Clock(int cycles) { }
         // PPU address bus latch
         public virtual void PPU_Latch(ushort addr) { }
@@ -58,7 +138,7 @@ namespace VirtualNes.Core
         public virtual void PPU_ExtLatchX(int x) { }
         public virtual void PPU_ExtLatch(ushort addr, ref byte chr_l, ref byte chr_h, ref byte attr) { }
         // For State save
-        public virtual bool IsStateSave() { return false; }
+        public virtual bool IsStateSave( ) { return false; }
         public virtual void SaveState(byte[] p) { }
         public virtual void LoadState(byte[] p) { }
 
@@ -80,168 +160,166 @@ namespace VirtualNes.Core
         public static Mapper CreateMapper(NES parent, int no)
         {
             //todo : 实现加载mapper
-            switch (no)
+            return no switch
             {
-                case 0: return new Mapper000(parent);
-                case 1: return new Mapper001(parent);
-                case 2: return new Mapper002(parent);
-                case 3: return new Mapper003(parent);
-                case 4: return new Mapper004(parent);
-                case 5: return new Mapper005(parent);
-                case 6: return new Mapper006(parent);
-                case 7: return new Mapper007(parent);
-                case 8: return new Mapper008(parent);
-                case 9: return new Mapper009(parent);
-                case 10: return new Mapper010(parent);
-                case 11: return new Mapper011(parent);
-                case 12: return new Mapper012(parent);
-                case 13: return new Mapper013(parent);
-                case 15: return new Mapper015(parent);
-                case 16: return new Mapper016(parent);
-                case 17: return new Mapper017(parent);
-                case 18: return new Mapper018(parent);
-                case 19: return new Mapper019(parent);
-                case 21: return new Mapper021(parent);
-                case 22: return new Mapper022(parent);
-                case 23: return new Mapper023(parent);
-                case 24: return new Mapper024(parent);
-                case 25: return new Mapper025(parent);
-                case 26: return new Mapper026(parent);
-                case 27: return new Mapper027(parent);
-                case 32: return new Mapper032(parent);
-                case 33: return new Mapper033(parent);
-                case 34: return new Mapper034(parent);
-                case 35: return new Mapper035(parent);
-                case 40: return new Mapper040(parent);
-                case 41: return new Mapper041(parent);
-                case 42: return new Mapper042(parent);
-                case 43: return new Mapper043(parent);
-                case 44: return new Mapper044(parent);
-                case 45: return new Mapper045(parent);
-                case 46: return new Mapper046(parent);
-                case 47: return new Mapper047(parent);
-                case 48: return new Mapper048(parent);
-                case 50: return new Mapper050(parent);
-                case 51: return new Mapper051(parent);
-                case 57: return new Mapper057(parent);
-                case 58: return new Mapper058(parent);
-                case 60: return new Mapper060(parent);
-                case 61: return new Mapper061(parent);
-                case 62: return new Mapper062(parent);
-                case 64: return new Mapper064(parent);
-                case 65: return new Mapper065(parent);
-                case 66: return new Mapper066(parent);
-                case 67: return new Mapper067(parent);
-                case 68: return new Mapper068(parent);
-                case 69: return new Mapper069(parent);
-                case 70: return new Mapper070(parent);
-                case 71: return new Mapper071(parent);
-                case 72: return new Mapper072(parent);
-                case 73: return new Mapper073(parent);
-                case 74: return new Mapper074(parent);
-                case 75: return new Mapper075(parent);
-                case 76: return new Mapper076(parent);
-                case 77: return new Mapper077(parent);
-                case 78: return new Mapper078(parent);
-                case 79: return new Mapper079(parent);
-                case 80: return new Mapper080(parent);
-                case 82: return new Mapper082(parent);
-                case 83: return new Mapper083(parent);
-                case 85: return new Mapper085(parent);
-                case 86: return new Mapper086(parent);
-                case 87: return new Mapper087(parent);
-                case 88: return new Mapper088(parent);
-                case 89: return new Mapper089(parent);
-                case 90: return new Mapper090(parent);
-                case 91: return new Mapper091(parent);
-                case 92: return new Mapper092(parent);
-                case 93: return new Mapper093(parent);
-                case 94: return new Mapper094(parent);
-                case 95: return new Mapper095(parent);
-                case 96: return new Mapper096(parent);
-                case 97: return new Mapper097(parent);
-                case 99: return new Mapper099(parent);
-                case 100: return new Mapper100(parent);
-                case 101: return new Mapper101(parent);
-                case 105: return new Mapper105(parent);
-                case 108: return new Mapper108(parent);
-                case 109: return new Mapper109(parent);
-                case 110: return new Mapper110(parent);
-                case 111: return new Mapper111(parent);
-                case 112: return new Mapper112(parent);
-                case 113: return new Mapper113(parent);
-                case 114: return new Mapper114(parent);
-                case 115: return new Mapper115(parent);
-                case 116: return new Mapper116(parent);
-                case 117: return new Mapper117(parent);
-                case 118: return new Mapper118(parent);
-                case 119: return new Mapper119(parent);
-                case 122: return new Mapper122(parent);
-                case 133: return new Mapper133(parent);
-                case 134: return new Mapper134(parent);
-                case 135: return new Mapper135(parent);
-                case 140: return new Mapper140(parent);
-                case 142: return new Mapper142(parent);
-                case 151: return new Mapper151(parent);
-                case 160: return new Mapper160(parent);
-                case 162: return new Mapper162(parent);
-                case 163: return new Mapper163(parent);
-                case 164: return new Mapper164(parent);
-                case 165: return new Mapper165(parent);
-                case 167: return new Mapper167(parent);
-                case 175: return new Mapper175(parent);
-                case 176: return new Mapper176(parent);
-                case 178: return new Mapper178(parent);
-                case 180: return new Mapper180(parent);
-                case 181: return new Mapper181(parent);
-                case 182: return new Mapper182(parent);
-                case 183: return new Mapper183(parent);
-                case 185: return new Mapper185(parent);
-                case 187: return new Mapper187(parent);
-                case 188: return new Mapper188(parent);
-                case 189: return new Mapper189(parent);
-                case 190: return new Mapper190(parent);
-                case 191: return new Mapper191(parent);
-                case 192: return new Mapper192(parent);
-                case 193: return new Mapper193(parent);
-                case 194: return new Mapper194(parent);
-                case 195: return new Mapper195(parent);
-                case 198: return new Mapper198(parent);
-                case 199: return new Mapper199(parent);
-                case 200: return new Mapper200(parent);
-                case 201: return new Mapper201(parent);
-                case 202: return new Mapper202(parent);
-                case 216: return new Mapper216(parent);
-                case 222: return new Mapper222(parent);
-                case 225: return new Mapper225(parent);
-                case 226: return new Mapper226(parent);
-                case 227: return new Mapper227(parent);
-                case 228: return new Mapper228(parent);
-                case 229: return new Mapper229(parent);
-                case 230: return new Mapper230(parent);
-                case 231: return new Mapper231(parent);
-                case 232: return new Mapper232(parent);
-                case 233: return new Mapper233(parent);
-                case 234: return new Mapper234(parent);
-                case 235: return new Mapper235(parent);
-                case 236: return new Mapper236(parent);
-                case 240: return new Mapper240(parent);
-                case 241: return new Mapper241(parent);
-                case 242: return new Mapper242(parent);
-                case 243: return new Mapper243(parent);
-                case 244: return new Mapper244(parent);
-                case 245: return new Mapper245(parent);
-                case 246: return new Mapper246(parent);
-                case 248: return new Mapper248(parent);
-                case 249: return new Mapper249(parent);
-                case 251: return new Mapper251(parent);
-                case 252: return new Mapper252(parent);
-                case 254: return new Mapper254(parent);
-                case 255: return new Mapper255(parent);
-
-                default:
-                    throw new NotImplementedException($"Mapper#{no:000} is not Impl");
-            }
+                0 => new Mapper000(parent),
+                1 => new Mapper001(parent),
+                2 => new Mapper002(parent),
+                3 => new Mapper003(parent),
+                4 => new Mapper004(parent),
+                5 => new Mapper005(parent),
+                6 => new Mapper006(parent),
+                7 => new Mapper007(parent),
+                8 => new Mapper008(parent),
+                9 => new Mapper009(parent),
+                10 => new Mapper010(parent),
+                11 => new Mapper011(parent),
+                12 => new Mapper012(parent),
+                13 => new Mapper013(parent),
+                15 => new Mapper015(parent),
+                16 => new Mapper016(parent),
+                17 => new Mapper017(parent),
+                18 => new Mapper018(parent),
+                19 => new Mapper019(parent),
+                21 => new Mapper021(parent),
+                22 => new Mapper022(parent),
+                23 => new Mapper023(parent),
+                24 => new Mapper024(parent),
+                25 => new Mapper025(parent),
+                26 => new Mapper026(parent),
+                27 => new Mapper027(parent),
+                32 => new Mapper032(parent),
+                33 => new Mapper033(parent),
+                34 => new Mapper034(parent),
+                35 => new Mapper035(parent),
+                40 => new Mapper040(parent),
+                41 => new Mapper041(parent),
+                42 => new Mapper042(parent),
+                43 => new Mapper043(parent),
+                44 => new Mapper044(parent),
+                45 => new Mapper045(parent),
+                46 => new Mapper046(parent),
+                47 => new Mapper047(parent),
+                48 => new Mapper048(parent),
+                50 => new Mapper050(parent),
+                51 => new Mapper051(parent),
+                57 => new Mapper057(parent),
+                58 => new Mapper058(parent),
+                60 => new Mapper060(parent),
+                61 => new Mapper061(parent),
+                62 => new Mapper062(parent),
+                64 => new Mapper064(parent),
+                65 => new Mapper065(parent),
+                66 => new Mapper066(parent),
+                67 => new Mapper067(parent),
+                68 => new Mapper068(parent),
+                69 => new Mapper069(parent),
+                70 => new Mapper070(parent),
+                71 => new Mapper071(parent),
+                72 => new Mapper072(parent),
+                73 => new Mapper073(parent),
+                74 => new Mapper074(parent),
+                75 => new Mapper075(parent),
+                76 => new Mapper076(parent),
+                77 => new Mapper077(parent),
+                78 => new Mapper078(parent),
+                79 => new Mapper079(parent),
+                80 => new Mapper080(parent),
+                82 => new Mapper082(parent),
+                83 => new Mapper083(parent),
+                85 => new Mapper085(parent),
+                86 => new Mapper086(parent),
+                87 => new Mapper087(parent),
+                88 => new Mapper088(parent),
+                89 => new Mapper089(parent),
+                90 => new Mapper090(parent),
+                91 => new Mapper091(parent),
+                92 => new Mapper092(parent),
+                93 => new Mapper093(parent),
+                94 => new Mapper094(parent),
+                95 => new Mapper095(parent),
+                96 => new Mapper096(parent),
+                97 => new Mapper097(parent),
+                99 => new Mapper099(parent),
+                100 => new Mapper100(parent),
+                101 => new Mapper101(parent),
+                105 => new Mapper105(parent),
+                108 => new Mapper108(parent),
+                109 => new Mapper109(parent),
+                110 => new Mapper110(parent),
+                111 => new Mapper111(parent),
+                112 => new Mapper112(parent),
+                113 => new Mapper113(parent),
+                114 => new Mapper114(parent),
+                115 => new Mapper115(parent),
+                116 => new Mapper116(parent),
+                117 => new Mapper117(parent),
+                118 => new Mapper118(parent),
+                119 => new Mapper119(parent),
+                122 => new Mapper122(parent),
+                133 => new Mapper133(parent),
+                134 => new Mapper134(parent),
+                135 => new Mapper135(parent),
+                140 => new Mapper140(parent),
+                142 => new Mapper142(parent),
+                151 => new Mapper151(parent),
+                160 => new Mapper160(parent),
+                162 => new Mapper162(parent),
+                163 => new Mapper163(parent),
+                164 => new Mapper164(parent),
+                165 => new Mapper165(parent),
+                167 => new Mapper167(parent),
+                175 => new Mapper175(parent),
+                176 => new Mapper176(parent),
+                178 => new Mapper178(parent),
+                180 => new Mapper180(parent),
+                181 => new Mapper181(parent),
+                182 => new Mapper182(parent),
+                183 => new Mapper183(parent),
+                185 => new Mapper185(parent),
+                187 => new Mapper187(parent),
+                188 => new Mapper188(parent),
+                189 => new Mapper189(parent),
+                190 => new Mapper190(parent),
+                191 => new Mapper191(parent),
+                192 => new Mapper192(parent),
+                193 => new Mapper193(parent),
+                194 => new Mapper194(parent),
+                195 => new Mapper195(parent),
+                198 => new Mapper198(parent),
+                199 => new Mapper199(parent),
+                200 => new Mapper200(parent),
+                201 => new Mapper201(parent),
+                202 => new Mapper202(parent),
+                216 => new Mapper216(parent),
+                222 => new Mapper222(parent),
+                225 => new Mapper225(parent),
+                226 => new Mapper226(parent),
+                227 => new Mapper227(parent),
+                228 => new Mapper228(parent),
+                229 => new Mapper229(parent),
+                230 => new Mapper230(parent),
+                231 => new Mapper231(parent),
+                232 => new Mapper232(parent),
+                233 => new Mapper233(parent),
+                234 => new Mapper234(parent),
+                235 => new Mapper235(parent),
+                236 => new Mapper236(parent),
+                240 => new Mapper240(parent),
+                241 => new Mapper241(parent),
+                242 => new Mapper242(parent),
+                243 => new Mapper243(parent),
+                244 => new Mapper244(parent),
+                245 => new Mapper245(parent),
+                246 => new Mapper246(parent),
+                248 => new Mapper248(parent),
+                249 => new Mapper249(parent),
+                251 => new Mapper251(parent),
+                252 => new Mapper252(parent),
+                254 => new Mapper254(parent),
+                255 => new Mapper255(parent),
+                _ => throw new NotImplementedException($"Mapper#{no:000} is not Impl"),
+            };
         }
     }
 }

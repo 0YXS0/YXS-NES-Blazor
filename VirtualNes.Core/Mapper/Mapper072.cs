@@ -2,7 +2,6 @@
 // Mapper072  Jaleco/Type1 lower bank switch                            //
 //////////////////////////////////////////////////////////////////////////
 using VirtualNes.Core.Debug;
-using static VirtualNes.MMU;
 
 namespace VirtualNes.Core
 {

@@ -131,6 +131,10 @@
     private bool _eventsSubscribed;
     // AudioContext 是否已恢复（首次用户交互时触发）
     private bool _audioResumed;
+    // 帧传输进行中标志（防止 InvokeAsync 积压导致延迟雪崩）
+    private bool _framePending;
+    // 音频数据暂存队列（在帧发送时合并推送，减少 Blazor 同步上下文竞争）
+    private readonly ConcurrentQueue<byte[]> _pendingAudioChunks = new();
 
     // === Blazor 电路重连恢复 ===
 
@@ -284,6 +288,8 @@
     {
         // Canvas 未就绪时跳过（避免无效 JS 调用）
         if (!_canvasReady) return;
+        // 上一帧仍在传输中 → 丢弃当前帧（防止 InvokeAsync 积压导致延迟雪崩）
+        if (_framePending) return;
 
         _currentFrame = pixelData;
         _frameCount++;
@@ -298,12 +304,24 @@
             _lastFpsTime = now;
         }
 
-        // 推送到浏览器 Canvas（必须在 Blazor 同步上下文中调用 JS）
+        // 排出暂存的音频数据，与帧合并为单次 JS 调用
+        var audioChunks = new List<byte[]>();
+        while (_pendingAudioChunks.TryDequeue(out var chunk))
+            audioChunks.Add(chunk);
+
+        _framePending = true;
+        // 推送到浏览器 Canvas + 音频（单次 InvokeAsync，减少同步上下文竞争）
         _ = InvokeAsync(async () =>
         {
             try
             {
                 await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 272, 240);
+                // 合并推送积压的音频数据
+                foreach (var audio in audioChunks)
+                {
+                    try { await JS.InvokeVoidAsync("pushAudioData", audio); }
+                    catch (JSDisconnectedException) { break; }
+                }
             }
             catch (JSDisconnectedException)
             {
@@ -315,6 +333,10 @@
                 // 其他 JS 异常：记录后继续
                 System.Diagnostics.Debug.WriteLine($"renderNesFrame failed: {ex.Message}");
             }
+            finally
+            {
+                _framePending = false;
+            }
         });
     }
 
@@ -322,15 +344,11 @@
 
     private void OnAudioFromService(byte[] pcmData)
     {
-        // 推送到浏览器 Audio（必须在 Blazor 同步上下文中调用 JS）
-        _ = InvokeAsync(async () =>
-        {
-            try
-            {
-                await JS.InvokeVoidAsync("pushAudioData", pcmData);
-            }
-            catch (JSDisconnectedException) { /* 正常：页面关闭时忽略 */ }
-        });
+        // 音频数据暂存到队列，等待下一帧渲染时合并推送。
+        // 如果积压超过 8 块（~170ms @ 21.33ms/块），丢弃最旧数据防止延迟累积。
+        _pendingAudioChunks.Enqueue(pcmData);
+        while (_pendingAudioChunks.Count > 8)
+            _pendingAudioChunks.TryDequeue(out _);
     }
 
     // ===== 全屏 / 截图 =====

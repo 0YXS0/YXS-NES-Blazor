@@ -2,7 +2,6 @@
 // Mapper246  Phone Serm Berm                                           //
 //////////////////////////////////////////////////////////////////////////
 
-using static VirtualNes.MMU;
 
 
 namespace VirtualNes.Core

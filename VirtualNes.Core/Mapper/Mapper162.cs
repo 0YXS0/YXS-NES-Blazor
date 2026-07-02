@@ -2,7 +2,6 @@
 // Mapper162  Pocket Monster Gold                                       //
 //////////////////////////////////////////////////////////////////////////
 using VirtualNes.Core.Debug;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 
 namespace VirtualNes.Core

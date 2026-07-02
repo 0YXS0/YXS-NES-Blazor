@@ -241,16 +241,16 @@ namespace VirtualNes.Core
 
         private void SetBank_PPU()
         {
-            if (MMU.VROM_1K_SIZE != 0)
+            if (nes.mmu.VROM_1K_SIZE != 0)
             {
                 if ((reg[0] & 0x80) != 0)
                 {
-                    MMU.SetVROM_8K_Bank(chr4, chr5, chr6, chr7,
+                    nes.mmu.SetVROM_8K_Bank(chr4, chr5, chr6, chr7,
                              chr01, chr01 + 1, chr23, chr23 + 1);
                 }
                 else
                 {
-                    MMU.SetVROM_8K_Bank(chr01, chr01 + 1, chr23, chr23 + 1,
+                    nes.mmu.SetVROM_8K_Bank(chr01, chr01 + 1, chr23, chr23 + 1,
                              chr4, chr5, chr6, chr7);
                 }
             }
@@ -258,25 +258,25 @@ namespace VirtualNes.Core
             {
                 if ((reg[0] & 0x80) != 0)
                 {
-                    MMU.SetCRAM_1K_Bank(4, (chr01 + 0) & 0x07);
-                    MMU.SetCRAM_1K_Bank(5, (chr01 + 1) & 0x07);
-                    MMU.SetCRAM_1K_Bank(6, (chr23 + 0) & 0x07);
-                    MMU.SetCRAM_1K_Bank(7, (chr23 + 1) & 0x07);
-                    MMU.SetCRAM_1K_Bank(0, chr4 & 0x07);
-                    MMU.SetCRAM_1K_Bank(1, chr5 & 0x07);
-                    MMU.SetCRAM_1K_Bank(2, chr6 & 0x07);
-                    MMU.SetCRAM_1K_Bank(3, chr7 & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(4, (chr01 + 0) & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(5, (chr01 + 1) & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(6, (chr23 + 0) & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(7, (chr23 + 1) & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(0, chr4 & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(1, chr5 & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(2, chr6 & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(3, chr7 & 0x07);
                 }
                 else
                 {
-                    MMU.SetCRAM_1K_Bank(0, (chr01 + 0) & 0x07);
-                    MMU.SetCRAM_1K_Bank(1, (chr01 + 1) & 0x07);
-                    MMU.SetCRAM_1K_Bank(2, (chr23 + 0) & 0x07);
-                    MMU.SetCRAM_1K_Bank(3, (chr23 + 1) & 0x07);
-                    MMU.SetCRAM_1K_Bank(4, chr4 & 0x07);
-                    MMU.SetCRAM_1K_Bank(5, chr5 & 0x07);
-                    MMU.SetCRAM_1K_Bank(6, chr6 & 0x07);
-                    MMU.SetCRAM_1K_Bank(7, chr7 & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(0, (chr01 + 0) & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(1, (chr01 + 1) & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(2, (chr23 + 0) & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(3, (chr23 + 1) & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(4, chr4 & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(5, chr5 & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(6, chr6 & 0x07);
+                    nes.mmu.SetCRAM_1K_Bank(7, chr7 & 0x07);
                 }
             }
         }
@@ -287,7 +287,7 @@ namespace VirtualNes.Core
             {
                 if (addr >= 0x5000 && addr <= 0x5FFF)
                 {
-                    return MMU.XRAM[addr - 0x4000];
+                    return nes.mmu.XRAM[addr - 0x4000];
                 }
             }
             else if (vs_patch == 1)
@@ -359,7 +359,7 @@ namespace VirtualNes.Core
         {
             if (addr >= 0x5000 && addr <= 0x5FFF)
             {
-                MMU.XRAM[addr - 0x4000] = data;
+                nes.mmu.XRAM[addr - 0x4000] = data;
             }
             else
             {
@@ -419,8 +419,8 @@ namespace VirtualNes.Core
                     reg[2] = data;
                     if (!nes.rom.Is4SCREEN())
                     {
-                        if ((data & 0x01) != 0) MMU.SetVRAM_Mirror(MMU.VRAM_HMIRROR);
-                        else MMU.SetVRAM_Mirror(MMU.VRAM_VMIRROR);
+                        if ((data & 0x01) != 0) nes.mmu.SetVRAM_Mirror(MMU.VRAM_HMIRROR);
+                        else nes.mmu.SetVRAM_Mirror(MMU.VRAM_VMIRROR);
                     }
                     break;
                 case 0xA001:
@@ -569,11 +569,11 @@ namespace VirtualNes.Core
         {
             if ((reg[0] & 0x40) != 0)
             {
-                MMU.SetPROM_32K_Bank(MMU.PROM_8K_SIZE - 2, prg1, prg0, MMU.PROM_8K_SIZE - 1);
+                nes.mmu.SetPROM_32K_Bank(nes.mmu.PROM_8K_SIZE - 2, prg1, prg0, nes.mmu.PROM_8K_SIZE - 1);
             }
             else
             {
-                MMU.SetPROM_32K_Bank(prg0, prg1, MMU.PROM_8K_SIZE - 2, MMU.PROM_8K_SIZE - 1);
+                nes.mmu.SetPROM_32K_Bank(prg0, prg1, nes.mmu.PROM_8K_SIZE - 2, nes.mmu.PROM_8K_SIZE - 1);
             }
         }
 

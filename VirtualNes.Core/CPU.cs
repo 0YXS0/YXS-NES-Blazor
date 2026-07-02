@@ -1169,7 +1169,7 @@ namespace VirtualNes.Core
             if (addr < 0x2000)
             {
                 // RAM (Mirror $0800, $1000, $1800)
-                return BitConverter.ToUInt16(MMU.RAM, addr & 0x07FF);
+                return BitConverter.ToUInt16(nes.mmu.RAM, addr & 0x07FF);
             }
             else if (addr < 0x8000)
             {
@@ -1177,7 +1177,7 @@ namespace VirtualNes.Core
                 return (ushort)(nes.Read(addr) + nes.Read((ushort)(addr + 1)) * 0x100);
             }
 
-            var temp = MMU.CPU_MEM_BANK[addr >> 13];
+            var temp = nes.mmu.CPU_MEM_BANK[addr >> 13];
             shortTemp[0] = temp[addr & 0x1FFF];
             shortTemp[1] = temp[(addr & 0x1FFF) + 1];
             return BitConverter.ToUInt16(shortTemp, 0);
@@ -1724,13 +1724,13 @@ namespace VirtualNes.Core
 
         internal byte OP6502(ushort addr)
         {
-            return MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF];
+            return nes.mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF];
         }
 
         private byte[] shortTemp = new byte[2];
         internal ushort OP6502W(ushort addr)
         {
-            var bytePage = MMU.CPU_MEM_BANK[addr >> 13];
+            var bytePage = nes.mmu.CPU_MEM_BANK[addr >> 13];
             var spanByte = bytePage;
             shortTemp[0] = spanByte[addr & 0x1FFF];
             shortTemp[1] = spanByte[(addr & 0x1FFF) + 1];
@@ -1742,7 +1742,7 @@ namespace VirtualNes.Core
             if (addr < 0x2000)
             {
                 // RAM (Mirror $0800, $1000, $1800)
-                return MMU.RAM[addr & 0x07FF];
+                return nes.mmu.RAM[addr & 0x07FF];
             }
             else if (addr < 0x8000)
             {
@@ -1752,11 +1752,11 @@ namespace VirtualNes.Core
             else
             {
                 // Dummy access
-                mapper.Read(addr, MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF]);
+                mapper.Read(addr, nes.mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF]);
             }
 
             // Quick bank read
-            return MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF];
+            return nes.mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF];
         }
 
         private void AND()
@@ -1785,13 +1785,13 @@ namespace VirtualNes.Core
 
         private byte ZPRD(ushort A)
         {
-            return MMU.RAM[A];
+            return nes.mmu.RAM[A];
         }
 
         private ushort ZPRDW(int A)
         {
-            ushort ram1 = MMU.RAM[A];
-            ushort ram2 = MMU.RAM[A + 1];
+            ushort ram1 = nes.mmu.RAM[A];
+            ushort ram2 = nes.mmu.RAM[A + 1];
             ram2 <<= 8;
             return (ushort)(ram1 + ram2);
         }
@@ -1942,7 +1942,7 @@ namespace VirtualNes.Core
 
         private void ZPWR(ushort a, byte v)
         {
-            MMU.RAM[a] = v;
+            nes.mmu.RAM[a] = v;
         }
 
         private void MW_EA()
@@ -1961,7 +1961,7 @@ namespace VirtualNes.Core
             if (addr < 0x2000)
             {
                 // RAM (Mirror $0800, $1000, $1800)
-                MMU.RAM[addr & 0x07FF] = data;
+                nes.mmu.RAM[addr & 0x07FF] = data;
             }
             else
             {
@@ -2009,7 +2009,7 @@ namespace VirtualNes.Core
             DMA_cycles = 0;
 
             // STACK quick access
-            STACK = new ArrayRef<byte>(MMU.RAM, 0x0100, MMU.RAM.Length - 0x100);
+            STACK = new ArrayRef<byte>(nes.mmu.RAM, 0x0100, nes.mmu.RAM.Length - 0x100);
 
             // Zero/Negative FLAG
             ZN_Table[0] = Z_FLAG;

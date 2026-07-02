@@ -2,7 +2,6 @@
 // Mapper047  NES-QJ                                                    //
 //////////////////////////////////////////////////////////////////////////
 using static VirtualNes.Core.CPU;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 using INT = System.Int32;
 

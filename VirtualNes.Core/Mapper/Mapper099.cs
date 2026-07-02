@@ -2,7 +2,6 @@
 // Mapper099  VS-Unisystem                                              //
 //////////////////////////////////////////////////////////////////////////
 using static VirtualNes.Core.CPU;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 
 

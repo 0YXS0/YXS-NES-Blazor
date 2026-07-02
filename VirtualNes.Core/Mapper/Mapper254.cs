@@ -52,7 +52,7 @@ namespace VirtualNes.Core
             {
                 case 0x6000:
                 case 0x7000:
-                    MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] = data;
+                    nes.mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] = data;
                     break;
             }
         }
@@ -64,11 +64,11 @@ namespace VirtualNes.Core
             {
                 if (protectflag != 0)
                 {
-                    return (MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF]);
+                    return (nes.mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF]);
                 }
                 else
                 {
-                    return (byte)((MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF]) ^ 0x1);
+                    return (byte)((nes.mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF]) ^ 0x1);
                 }
             }
             return base.ReadLow(addr);
@@ -128,8 +128,8 @@ namespace VirtualNes.Core
                     reg[2] = data;
                     if (!nes.rom.Is4SCREEN())
                     {
-                        if ((data & 0x01) != 0) MMU.SetVRAM_Mirror(MMU.VRAM_HMIRROR);
-                        else MMU.SetVRAM_Mirror(MMU.VRAM_VMIRROR);
+                        if ((data & 0x01) != 0) nes.mmu.SetVRAM_Mirror(MMU.VRAM_HMIRROR);
+                        else nes.mmu.SetVRAM_Mirror(MMU.VRAM_VMIRROR);
                     }
                     break;
                 case 0xA001:

@@ -27,15 +27,9 @@
         }
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        // @ref 由 Blazor 自动填充，无需 eval
-        if (FrameData is not null)
-        {
-            // 将 RGBA 像素数据写入 Canvas ImageData
-            await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", FrameData, 272, 240);
-        }
-    }
+    // 注：帧渲染由 Emulator.razor 通过 OnFrameReady 事件直接调用 JS，
+    // 不再通过 Blazor 渲染周期中转，避免重复渲染和参数传播延迟。
+    // FrameData 参数仅用于初始传递和缩放参数变化时的重绘触发（OnParametersSet）。
 
     private void OnCanvasClick() { /* 可扩展：点击画面暂停等 */ }
     private async void OnDoubleClick() => await OnFullscreen.InvokeAsync();

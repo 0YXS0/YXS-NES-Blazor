@@ -2,7 +2,6 @@
 // Mapper033  Taito TC0190                                              //
 //////////////////////////////////////////////////////////////////////////
 using static VirtualNes.Core.CPU;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 using INT = System.Int32;
 

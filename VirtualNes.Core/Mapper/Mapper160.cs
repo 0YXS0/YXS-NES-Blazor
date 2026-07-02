@@ -2,7 +2,6 @@
 // Mapper160  PC-Aladdin                                                //
 //////////////////////////////////////////////////////////////////////////
 using static VirtualNes.Core.CPU;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 
 

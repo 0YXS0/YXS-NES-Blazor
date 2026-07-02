@@ -2,7 +2,6 @@
 // Mapper163  NanJing Games                                             //
 //////////////////////////////////////////////////////////////////////////
 using System;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 using INT = System.Int32;
 

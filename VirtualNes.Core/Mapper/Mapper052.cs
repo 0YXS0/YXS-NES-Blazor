@@ -2,7 +2,6 @@
 // Mapper052  Konami VRC2 type B                                        //
 //////////////////////////////////////////////////////////////////////////
 using VirtualNes.Core.Debug;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 using INT = System.Int32;
 

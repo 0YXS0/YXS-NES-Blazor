@@ -3,7 +3,6 @@
 //////////////////////////////////////////////////////////////////////////
 using System;
 using VirtualNes.Core.Debug;
-using static VirtualNes.MMU;
 using BYTE = System.Byte;
 using INT = System.Int32;
 

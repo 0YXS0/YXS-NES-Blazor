@@ -6,7 +6,7 @@ using VirtualNes.Core.Debug;
 
 namespace VirtualNes.Core
 {
-    public class NES
+    public class NES : IDisposable
     {
         public const int FETCH_CYCLES = 8;
 
@@ -17,6 +17,7 @@ namespace VirtualNes.Core
         public PAD pad;
         public Mapper mapper;
         public NesConfig nescfg;
+        internal readonly MMU mmu = new MMU();
 
         private List<CHEATCODE> m_CheatCode = new List<CHEATCODE>();
         private List<GENIECODE> m_GenieCode = new List<GENIECODE>();
@@ -310,7 +311,13 @@ namespace VirtualNes.Core
             catch (Exception ex)
             {
                 Debuger.LogError(ex.ToString());
-                throw ex;
+                // 构造失败时清理已分配的资源（防止泄漏）
+                cpu?.Dispose();
+                ppu?.Dispose();
+                apu?.Dispose();
+                pad?.Dispose();
+                rom?.Dispose();
+                throw;
             }
         }
 
@@ -321,7 +328,7 @@ namespace VirtualNes.Core
 
         private void LoadTurboFile()
         {
-            MemoryUtility.ZEROMEMORY(MMU.ERAM, MMU.ERAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.ERAM, mmu.ERAM.Length);
 
             if (pad.GetExController() != (int)EXCONTROLLER.EXCONTROLLER_TURBOFILE)
                 return;
@@ -342,7 +349,7 @@ namespace VirtualNes.Core
                     size = 32 * 1024;
                 }
 
-                fp.Read(MMU.ERAM, 0, MMU.ERAM.Length);
+                fp.Read(mmu.ERAM, 0, mmu.ERAM.Length);
                 fp.Close();
             }
             catch (Exception ex)
@@ -362,7 +369,7 @@ namespace VirtualNes.Core
             if (rom.IsNSF())
                 return;
 
-            MemoryUtility.ZEROMEMORY(MMU.WRAM, MMU.WRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.WRAM, mmu.WRAM.Length);
 
             if (!rom.IsSAVERAM())
                 return;
@@ -384,7 +391,7 @@ namespace VirtualNes.Core
                 int size = (int)fp.Length;
                 if (size <= 128 * 1024)
                 {
-                    fp.Read(MMU.WRAM, 0, size);
+                    fp.Read(mmu.WRAM, 0, size);
                 }
                 Debuger.Log("OK.");
                 fp.Close();
@@ -401,48 +408,48 @@ namespace VirtualNes.Core
             int i;
 
             // 儊儌儕僋儕傾
-            MemoryUtility.ZEROMEMORY(MMU.RAM, MMU.RAM.Length);
-            MemoryUtility.ZEROMEMORY(MMU.WRAM, MMU.WRAM.Length);
-            MemoryUtility.ZEROMEMORY(MMU.DRAM, MMU.DRAM.Length);
-            MemoryUtility.ZEROMEMORY(MMU.ERAM, MMU.ERAM.Length);
-            MemoryUtility.ZEROMEMORY(MMU.XRAM, MMU.XRAM.Length);
-            MemoryUtility.ZEROMEMORY(MMU.CRAM, MMU.CRAM.Length);
-            MemoryUtility.ZEROMEMORY(MMU.VRAM, MMU.VRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.RAM, mmu.RAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.WRAM, mmu.WRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.DRAM, mmu.DRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.ERAM, mmu.ERAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.XRAM, mmu.XRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.CRAM, mmu.CRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.VRAM, mmu.VRAM.Length);
 
-            MemoryUtility.ZEROMEMORY(MMU.SPRAM, MMU.SPRAM.Length);
-            MemoryUtility.ZEROMEMORY(MMU.BGPAL, MMU.BGPAL.Length);
-            MemoryUtility.ZEROMEMORY(MMU.SPPAL, MMU.SPPAL.Length);
+            MemoryUtility.ZEROMEMORY(mmu.SPRAM, mmu.SPRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.BGPAL, mmu.BGPAL.Length);
+            MemoryUtility.ZEROMEMORY(mmu.SPPAL, mmu.SPPAL.Length);
 
-            MemoryUtility.ZEROMEMORY(MMU.CPUREG, MMU.CPUREG.Length);
-            MemoryUtility.ZEROMEMORY(MMU.PPUREG, MMU.PPUREG.Length);
+            MemoryUtility.ZEROMEMORY(mmu.CPUREG, mmu.CPUREG.Length);
+            MemoryUtility.ZEROMEMORY(mmu.PPUREG, mmu.PPUREG.Length);
 
-            MMU.FrameIRQ = 0xC0;
+            mmu.FrameIRQ = 0xC0;
 
-            MMU.PROM = MMU.VROM = null;
+            mmu.PROM = mmu.VROM = null;
 
             // 0 彍嶼杊巭懳嶔
-            MMU.PROM_8K_SIZE = MMU.PROM_16K_SIZE = MMU.PROM_32K_SIZE = 1;
-            MMU.VROM_1K_SIZE = MMU.VROM_2K_SIZE = MMU.VROM_4K_SIZE = MMU.VROM_8K_SIZE = 1;
+            mmu.PROM_8K_SIZE = mmu.PROM_16K_SIZE = mmu.PROM_32K_SIZE = 1;
+            mmu.VROM_1K_SIZE = mmu.VROM_2K_SIZE = mmu.VROM_4K_SIZE = mmu.VROM_8K_SIZE = 1;
 
             // 僨僼僅儖僩僶儞僋愝掕
             for (i = 0; i < 8; i++)
             {
-                MMU.CPU_MEM_BANK[i] = null;
-                MMU.CPU_MEM_TYPE[i] = MMU.BANKTYPE_ROM;
-                MMU.CPU_MEM_PAGE[i] = 0;
+                mmu.CPU_MEM_BANK[i] = null;
+                mmu.CPU_MEM_TYPE[i] = MMU.BANKTYPE_ROM;
+                mmu.CPU_MEM_PAGE[i] = 0;
             }
 
             // 撪憻RAM/WRAM
-            MMU.SetPROM_Bank(0, MMU.RAM, MMU.BANKTYPE_RAM);
-            MMU.SetPROM_Bank(3, MMU.WRAM, MMU.BANKTYPE_RAM);
+            mmu.SetPROM_Bank(0, mmu.RAM, MMU.BANKTYPE_RAM);
+            mmu.SetPROM_Bank(3, mmu.WRAM, MMU.BANKTYPE_RAM);
 
             // 僟儈乕
-            MMU.SetPROM_Bank(1, MMU.XRAM, MMU.BANKTYPE_ROM);
-            MMU.SetPROM_Bank(2, MMU.XRAM, MMU.BANKTYPE_ROM);
+            mmu.SetPROM_Bank(1, mmu.XRAM, MMU.BANKTYPE_ROM);
+            mmu.SetPROM_Bank(2, mmu.XRAM, MMU.BANKTYPE_ROM);
 
             for (i = 0; i < 8; i++)
             {
-                MMU.CRAM_USED[i] = 0;
+                mmu.CRAM_USED[i] = 0;
             }
         }
 
@@ -593,7 +600,7 @@ namespace VirtualNes.Core
                             if (scanline == 241)
                             {
                                 ppu.VBlankStart();
-                                if ((MMU.PPUREG[0] & PPU.PPU_VBLANK_BIT) != 0)
+                                if ((mmu.PPUREG[0] & PPU.PPU_VBLANK_BIT) != 0)
                                 {
                                     cpu.NMI();
                                 }
@@ -606,7 +613,7 @@ namespace VirtualNes.Core
                             if (scanline == 241)
                             {
                                 ppu.VBlankStart();
-                                if ((MMU.PPUREG[0] & PPU.PPU_VBLANK_BIT) != 0)
+                                if ((mmu.PPUREG[0] & PPU.PPU_VBLANK_BIT) != 0)
                                 {
                                     cpu.NMI();
                                 }
@@ -728,7 +735,7 @@ namespace VirtualNes.Core
                         if (scanline == 241)
                         {
                             ppu.VBlankStart();
-                            if ((MMU.PPUREG[0] & PPU.PPU_VBLANK_BIT) != 0)
+                            if ((mmu.PPUREG[0] & PPU.PPU_VBLANK_BIT) != 0)
                             {
                                 cpu.NMI();
                             }
@@ -821,27 +828,27 @@ namespace VirtualNes.Core
             SaveTurboFile();
 
             // RAM Clear
-            MemoryUtility.ZEROMEMORY(MMU.RAM, MMU.RAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.RAM, mmu.RAM.Length);
             if (rom.GetPROM_CRC() == 0x29401686)
             {   // Minna no Taabou no Nakayoshi Dai Sakusen(J)
-                MemoryUtility.memset(MMU.RAM, 0xFF, MMU.RAM.Length);
+                MemoryUtility.memset(mmu.RAM, 0xFF, mmu.RAM.Length);
             }
 
             // RAM set
             if (!rom.IsSAVERAM() && rom.GetMapperNo() != 20)
             {
-                MemoryUtility.memset(MMU.WRAM, 0xFF, MMU.WRAM.Length);
+                MemoryUtility.memset(mmu.WRAM, 0xFF, mmu.WRAM.Length);
             }
 
-            MemoryUtility.ZEROMEMORY(MMU.CRAM, MMU.CRAM.Length);
-            MemoryUtility.ZEROMEMORY(MMU.VRAM, MMU.VRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.CRAM, mmu.CRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.VRAM, mmu.VRAM.Length);
 
-            MemoryUtility.ZEROMEMORY(MMU.SPRAM, MMU.SPRAM.Length);
-            MemoryUtility.ZEROMEMORY(MMU.BGPAL, MMU.BGPAL.Length);
-            MemoryUtility.ZEROMEMORY(MMU.SPPAL, MMU.SPPAL.Length);
+            MemoryUtility.ZEROMEMORY(mmu.SPRAM, mmu.SPRAM.Length);
+            MemoryUtility.ZEROMEMORY(mmu.BGPAL, mmu.BGPAL.Length);
+            MemoryUtility.ZEROMEMORY(mmu.SPPAL, mmu.SPPAL.Length);
 
-            MemoryUtility.ZEROMEMORY(MMU.CPUREG, MMU.CPUREG.Length);
-            MemoryUtility.ZEROMEMORY(MMU.PPUREG, MMU.PPUREG.Length);
+            MemoryUtility.ZEROMEMORY(mmu.CPUREG, mmu.CPUREG.Length);
+            MemoryUtility.ZEROMEMORY(mmu.PPUREG, mmu.PPUREG.Length);
 
             m_bDiskThrottle = false;
 
@@ -852,40 +859,40 @@ namespace VirtualNes.Core
                 SetVideoMode(true);
             }
 
-            MMU.PROM = rom.GetPROM();
-            MMU.VROM = rom.GetVROM();
+            mmu.PROM = rom.GetPROM();
+            mmu.VROM = rom.GetVROM();
 
-            MMU.PROM_8K_SIZE = rom.GetPROM_SIZE() * 2;
-            MMU.PROM_16K_SIZE = rom.GetPROM_SIZE();
-            MMU.PROM_32K_SIZE = rom.GetPROM_SIZE() / 2;
+            mmu.PROM_8K_SIZE = rom.GetPROM_SIZE() * 2;
+            mmu.PROM_16K_SIZE = rom.GetPROM_SIZE();
+            mmu.PROM_32K_SIZE = rom.GetPROM_SIZE() / 2;
 
-            MMU.VROM_1K_SIZE = rom.GetVROM_SIZE() * 8;
-            MMU.VROM_2K_SIZE = rom.GetVROM_SIZE() * 4;
-            MMU.VROM_4K_SIZE = rom.GetVROM_SIZE() * 2;
-            MMU.VROM_8K_SIZE = rom.GetVROM_SIZE();
+            mmu.VROM_1K_SIZE = rom.GetVROM_SIZE() * 8;
+            mmu.VROM_2K_SIZE = rom.GetVROM_SIZE() * 4;
+            mmu.VROM_4K_SIZE = rom.GetVROM_SIZE() * 2;
+            mmu.VROM_8K_SIZE = rom.GetVROM_SIZE();
 
             // 僨僼僅儖僩僶儞僋
-            if (MMU.VROM_8K_SIZE != 0)
+            if (mmu.VROM_8K_SIZE != 0)
             {
-                MMU.SetVROM_8K_Bank(0);
+                mmu.SetVROM_8K_Bank(0);
             }
             else
             {
-                MMU.SetCRAM_8K_Bank(0);
+                mmu.SetCRAM_8K_Bank(0);
             }
 
             // 儈儔乕
             if (rom.Is4SCREEN())
             {
-                MMU.SetVRAM_Mirror(MMU.VRAM_MIRROR4);
+                mmu.SetVRAM_Mirror(MMU.VRAM_MIRROR4);
             }
             else if (rom.IsVMIRROR())
             {
-                MMU.SetVRAM_Mirror(MMU.VRAM_VMIRROR);
+                mmu.SetVRAM_Mirror(MMU.VRAM_VMIRROR);
             }
             else
             {
-                MMU.SetVRAM_Mirror(MMU.VRAM_HMIRROR);
+                mmu.SetVRAM_Mirror(MMU.VRAM_HMIRROR);
             }
 
             apu.SelectExSound(0);
@@ -896,7 +903,7 @@ namespace VirtualNes.Core
             // Trainer
             if (rom.IsTRAINER())
             {
-                Array.Copy(rom.GetTRAINER(), 0, MMU.WRAM, 0x1000, 512);
+                Array.Copy(rom.GetTRAINER(), 0, mmu.WRAM, 0x1000, 512);
             }
 
             pad.Reset();
@@ -956,10 +963,10 @@ namespace VirtualNes.Core
             {
                 if (m_bNsfInit)
                 {
-                    MemoryUtility.ZEROMEMORY(MMU.RAM, MMU.RAM.Length);
+                    MemoryUtility.ZEROMEMORY(mmu.RAM, mmu.RAM.Length);
                     if ((rom.GetNsfHeader().ExtraChipSelect & 0x04) == 0)
                     {
-                        MemoryUtility.ZEROMEMORY(MMU.RAM, 0x2000);
+                        MemoryUtility.ZEROMEMORY(mmu.RAM, 0x2000);
                     }
 
                     apu.Reset();
@@ -1070,22 +1077,38 @@ namespace VirtualNes.Core
 
         public void Dispose()
         {
-            cpu?.Dispose();
-            ppu?.Dispose();
-            apu?.Dispose();
-            pad?.Dispose();
-            rom?.Dispose();
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        protected virtual void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                // 关闭录像/磁带流（防止流泄漏）
+                m_fpMovie?.Dispose();
+                m_fpMovie = null;
+                m_fpTape?.Dispose();
+                m_fpTape = null;
+
+                cpu?.Dispose();
+                ppu?.Dispose();
+                apu?.Dispose();
+                pad?.Dispose();
+                rom?.Dispose();
+            }
         }
 
         private void SaveSRAM()
         {
             int i;
             if (rom.IsNSF()) return;
-            if (rom.IsSAVERAM()) return;
+            // 仅当 ROM 声明电池存档 RAM 时才保存（原逻辑反转，跳过非存档 ROM）
+            if (!rom.IsSAVERAM()) return;
 
             for (i = 0; i < SAVERAM_SIZE; i++)
             {
-                if (MMU.WRAM[i] != 0x00)
+                if (mmu.WRAM[i] != 0x00)
                     break;
             }
 
@@ -1095,7 +1118,7 @@ namespace VirtualNes.Core
 
                 Debuger.Log($"Saving SAVERAM...[{romName}]");
 
-                Supporter.S.SaveSRAMToFile(MMU.WRAM, romName);
+                Supporter.S.SaveSRAMToFile(mmu.WRAM, romName);
             }
         }
 
@@ -1158,17 +1181,17 @@ namespace VirtualNes.Core
             if (pad.GetExController() != (int)EXCONTROLLER.EXCONTROLLER_TURBOFILE)
                 return;
 
-            for (i = 0; i < MMU.ERAM.Length; i++)
+            for (i = 0; i < mmu.ERAM.Length; i++)
             {
-                if (MMU.ERAM[i] != 0x00)
+                if (mmu.ERAM[i] != 0x00)
                     break;
             }
 
-            if (i < MMU.ERAM.Length)
+            if (i < mmu.ERAM.Length)
             {
                 Debuger.Log("Saving TURBOFILE...");
 
-                Supporter.S.SaveFile(MMU.ERAM, Supporter.S.Config.path.szSavePath, "TurboFile.vtf");
+                Supporter.S.SaveFile(mmu.ERAM, Supporter.S.Config.path.szSavePath, "TurboFile.vtf");
             }
         }
 
@@ -1272,7 +1295,7 @@ namespace VirtualNes.Core
             switch (addr >> 13)
             {
                 case 0x00:  // $0000-$1FFF
-                    return MMU.RAM[addr & 0x07FF];
+                    return mmu.RAM[addr & 0x07FF];
                 case 0x01:  // $2000-$3FFF
                     return ppu.Read((ushort)(addr & 0xE007));
                 case 0x02:  // $4000-$5FFF
@@ -1290,7 +1313,7 @@ namespace VirtualNes.Core
                 case 0x05:  // $A000-$BFFF
                 case 0x06:  // $C000-$DFFF
                 case 0x07:  // $E000-$FFFF
-                    return MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF];
+                    return mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF];
             }
 
             return 0x00;    // Warning梊杊
@@ -1404,7 +1427,7 @@ namespace VirtualNes.Core
             switch (addr >> 13)
             {
                 case 0x00:  // $0000-$1FFF
-                    MMU.RAM[addr & 0x07FF] = data;
+                    mmu.RAM[addr & 0x07FF] = data;
                     break;
                 case 0x01:  // $2000-$3FFF
                     if (!rom.IsNSF())
@@ -1446,16 +1469,16 @@ namespace VirtualNes.Core
                 if ((addr & 0x8000) != 0)
                 {
                     // 8character codes
-                    if (MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] == m_GenieCode[i].cmp)
+                    if (mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] == m_GenieCode[i].cmp)
                     {
-                        MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] = m_GenieCode[i].data;
+                        mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] = m_GenieCode[i].data;
                     }
                 }
                 else
                 {
                     // 6character codes
                     addr |= 0x8000;
-                    MMU.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] = m_GenieCode[i].data;
+                    mmu.CPU_MEM_BANK[addr >> 13][addr & 0x1FFF] = m_GenieCode[i].data;
                 }
             }
         }
@@ -1486,21 +1509,21 @@ namespace VirtualNes.Core
                 case 0x13:
                 case 0x15:
                     apu.Write(addr, data);
-                    MMU.CPUREG[addr & 0xFF] = data;
+                    mmu.CPUREG[addr & 0xFF] = data;
                     break;
                 case 0x14:
                     ppu.DMA(data);
                     cpu.DMA(514); // DMA Pending cycle
-                    MMU.CPUREG[addr & 0xFF] = data;
+                    mmu.CPUREG[addr & 0xFF] = data;
                     break;
                 case 0x16:
                     mapper.ExWrite(addr, data);    // For VS-Unisystem
                     pad.Write(addr, data);
-                    MMU.CPUREG[addr & 0xFF] = data;
+                    mmu.CPUREG[addr & 0xFF] = data;
                     m_TapeIn = data;
                     break;
                 case 0x17:
-                    MMU.CPUREG[addr & 0xFF] = data;
+                    mmu.CPUREG[addr & 0xFF] = data;
                     pad.Write(addr, data);
                     apu.Write(addr, data);
                     break;
@@ -1603,15 +1626,15 @@ namespace VirtualNes.Core
                 state.reg.cpureg.base_cycles = base_cycles;
 
                 // SAVE PPU STATE
-                state.reg.ppureg.reg0 = MMU.PPUREG[0];
-                state.reg.ppureg.reg1 = MMU.PPUREG[1];
-                state.reg.ppureg.reg2 = MMU.PPUREG[2];
-                state.reg.ppureg.reg3 = MMU.PPUREG[3];
-                state.reg.ppureg.reg7 = MMU.PPU7_Temp;
-                state.reg.ppureg.loopy_t = MMU.loopy_t;
-                state.reg.ppureg.loopy_v = MMU.loopy_v;
-                state.reg.ppureg.loopy_x = MMU.loopy_x;
-                state.reg.ppureg.toggle56 = MMU.PPU56Toggle;
+                state.reg.ppureg.reg0 = mmu.PPUREG[0];
+                state.reg.ppureg.reg1 = mmu.PPUREG[1];
+                state.reg.ppureg.reg2 = mmu.PPUREG[2];
+                state.reg.ppureg.reg3 = mmu.PPUREG[3];
+                state.reg.ppureg.reg7 = mmu.PPU7_Temp;
+                state.reg.ppureg.loopy_t = mmu.loopy_t;
+                state.reg.ppureg.loopy_v = mmu.loopy_v;
+                state.reg.ppureg.loopy_x = mmu.loopy_x;
+                state.reg.ppureg.toggle56 = mmu.PPU56Toggle;
             }
 
             //RAM STATE
@@ -1620,10 +1643,10 @@ namespace VirtualNes.Core
                 uint size = 0;
 
                 // SAVE RAM STATE
-                MemoryUtility.memcpy(state.ram.RAM, MMU.RAM, state.ram.RAM.Length);
-                MemoryUtility.memcpy(state.ram.BGPAL, MMU.BGPAL, state.ram.BGPAL.Length);
-                MemoryUtility.memcpy(state.ram.SPPAL, MMU.SPPAL, state.ram.SPPAL.Length);
-                MemoryUtility.memcpy(state.ram.SPRAM, MMU.SPRAM, state.ram.SPRAM.Length);
+                MemoryUtility.memcpy(state.ram.RAM, mmu.RAM, state.ram.RAM.Length);
+                MemoryUtility.memcpy(state.ram.BGPAL, mmu.BGPAL, state.ram.BGPAL.Length);
+                MemoryUtility.memcpy(state.ram.SPPAL, mmu.SPPAL, state.ram.SPPAL.Length);
+                MemoryUtility.memcpy(state.ram.SPRAM, mmu.SPRAM, state.ram.SPRAM.Length);
 
                 // S-RAM STATE(使用/未使用に関わらず存在すればセーブする)
                 if (rom.IsSAVERAM())
@@ -1639,7 +1662,7 @@ namespace VirtualNes.Core
                 if (rom.IsSAVERAM())
                 {
                     state.WRAM = new byte[SAVERAM_SIZE];
-                    Array.Copy(MMU.WRAM, state.WRAM, SAVERAM_SIZE);
+                    Array.Copy(mmu.WRAM, state.WRAM, SAVERAM_SIZE);
                 }
             }
 
@@ -1654,11 +1677,11 @@ namespace VirtualNes.Core
                 // バンク３はSRAM使用に関わらずセーブ
                 for (int i = 3; i < 8; i++)
                 {
-                    state.mmu.CPU_MEM_TYPE[i] = MMU.CPU_MEM_TYPE[i];
-                    state.mmu.CPU_MEM_PAGE[i] = (ushort)MMU.CPU_MEM_PAGE[i];
+                    state.mmu.CPU_MEM_TYPE[i] = mmu.CPU_MEM_TYPE[i];
+                    state.mmu.CPU_MEM_PAGE[i] = (ushort)mmu.CPU_MEM_PAGE[i];
 
-                    if (MMU.CPU_MEM_TYPE[i] == MMU.BANKTYPE_RAM
-                        || MMU.CPU_MEM_TYPE[i] == MMU.BANKTYPE_DRAM)
+                    if (mmu.CPU_MEM_TYPE[i] == MMU.BANKTYPE_RAM
+                        || mmu.CPU_MEM_TYPE[i] == MMU.BANKTYPE_DRAM)
                     {
                         size += 8 * 1024;   // 8K BANK
                     }
@@ -1667,15 +1690,15 @@ namespace VirtualNes.Core
                 // SAVE VRAM MEMORY DATA
                 for (int i = 0; i < 12; i++)
                 {
-                    state.mmu.PPU_MEM_TYPE[i] = MMU.PPU_MEM_TYPE[i];
-                    state.mmu.PPU_MEM_PAGE[i] = (ushort)MMU.PPU_MEM_PAGE[i];
+                    state.mmu.PPU_MEM_TYPE[i] = mmu.PPU_MEM_TYPE[i];
+                    state.mmu.PPU_MEM_PAGE[i] = (ushort)mmu.PPU_MEM_PAGE[i];
                 }
                 size += 4 * 1024;   // 1K BANK x 4 (VRAM)
 
                 for (int i = 0; i < 8; i++)
                 {
-                    state.mmu.CRAM_USED[i] = MMU.CRAM_USED[i];
-                    if (MMU.CRAM_USED[i] != 0)
+                    state.mmu.CRAM_USED[i] = mmu.CRAM_USED[i];
+                    if (mmu.CRAM_USED[i] != 0)
                     {
                         size += 4 * 1024;   // 4K BANK
                     }
@@ -1692,22 +1715,22 @@ namespace VirtualNes.Core
                 {
                     if (state.mmu.CPU_MEM_TYPE[i] != MMU.BANKTYPE_ROM)
                     {
-                        state.CPU_MEM_BANK.AddRange(MMU.CPU_MEM_BANK[i].Span(0, 8 * 1024).ToArray());
+                        state.CPU_MEM_BANK.AddRange(mmu.CPU_MEM_BANK[i].Span(0, 8 * 1024).ToArray());
                     }
                 }
 
                 // WRITE VRAM MEMORY(常に4K分すべて書き込む)
                 state.VRAM = new byte[4 * 1024];
-                Array.Copy(MMU.VRAM, state.VRAM, state.VRAM.Length);
+                Array.Copy(mmu.VRAM, state.VRAM, state.VRAM.Length);
 
                 state.CRAM = new List<byte>();
                 // WRITE CRAM MEMORY
                 for (int i = 0; i < 8; i++)
                 {
-                    if (MMU.CRAM_USED[i] != 0)
+                    if (mmu.CRAM_USED[i] != 0)
                     {
                         var bytes = new byte[4 * 1024];
-                        Array.Copy(MMU.CRAM, 0x1000 * i, bytes, 0, bytes.Length);
+                        Array.Copy(mmu.CRAM, 0x1000 * i, bytes, 0, bytes.Length);
                         state.CRAM.AddRange(bytes);
                     }
                 }
@@ -1804,7 +1827,8 @@ namespace VirtualNes.Core
 
         public void LoadState(State state)
         {
-            FrameCount = 0;
+            // 注：FrameCount 不被状态文件序列化，因此加载时不清零，
+            // 保持加载前的计数值以确保帧计数单调递增。
             //HEADER
             {
                 state.HEADER.ID = "VirtuaNES ST";
@@ -1846,28 +1870,28 @@ namespace VirtualNes.Core
                 base_cycles = state.reg.cpureg.base_cycles;
 
                 // LOAD PPU STATE
-                MMU.PPUREG[0] = state.reg.ppureg.reg0;
-                MMU.PPUREG[1] = state.reg.ppureg.reg1;
-                MMU.PPUREG[2] = state.reg.ppureg.reg2;
-                MMU.PPUREG[3] = state.reg.ppureg.reg3;
-                MMU.PPU7_Temp = state.reg.ppureg.reg7;
-                MMU.loopy_t = state.reg.ppureg.loopy_t;
-                MMU.loopy_v = state.reg.ppureg.loopy_v;
-                MMU.loopy_x = state.reg.ppureg.loopy_x;
-                MMU.PPU56Toggle = state.reg.ppureg.toggle56;
+                mmu.PPUREG[0] = state.reg.ppureg.reg0;
+                mmu.PPUREG[1] = state.reg.ppureg.reg1;
+                mmu.PPUREG[2] = state.reg.ppureg.reg2;
+                mmu.PPUREG[3] = state.reg.ppureg.reg3;
+                mmu.PPU7_Temp = state.reg.ppureg.reg7;
+                mmu.loopy_t = state.reg.ppureg.loopy_t;
+                mmu.loopy_v = state.reg.ppureg.loopy_v;
+                mmu.loopy_x = state.reg.ppureg.loopy_x;
+                mmu.PPU56Toggle = state.reg.ppureg.toggle56;
             }
 
             //RAM STATE
             {
                 // SAVE RAM STATE
-                MemoryUtility.memcpy(MMU.RAM, state.ram.RAM, state.ram.RAM.Length);
-                MemoryUtility.memcpy(MMU.BGPAL, state.ram.BGPAL, state.ram.BGPAL.Length);
-                MemoryUtility.memcpy(MMU.SPPAL, state.ram.SPPAL, state.ram.SPPAL.Length);
-                MemoryUtility.memcpy(MMU.SPRAM, state.ram.SPRAM, state.ram.SPRAM.Length);
+                MemoryUtility.memcpy(mmu.RAM, state.ram.RAM, state.ram.RAM.Length);
+                MemoryUtility.memcpy(mmu.BGPAL, state.ram.BGPAL, state.ram.BGPAL.Length);
+                MemoryUtility.memcpy(mmu.SPPAL, state.ram.SPPAL, state.ram.SPPAL.Length);
+                MemoryUtility.memcpy(mmu.SPRAM, state.ram.SPRAM, state.ram.SPRAM.Length);
 
                 if (rom.IsSAVERAM())
                 {
-                    Array.Copy(state.WRAM, MMU.WRAM, SAVERAM_SIZE);
+                    Array.Copy(state.WRAM, mmu.WRAM, SAVERAM_SIZE);
                 }
             }
 
@@ -1879,37 +1903,37 @@ namespace VirtualNes.Core
                 // バンク３はSRAM使用に関わらずセーブ
                 for (byte i = 3; i < 8; i++)
                 {
-                    MMU.CPU_MEM_TYPE[i] = state.mmu.CPU_MEM_TYPE[i];
-                    MMU.CPU_MEM_PAGE[i] = state.mmu.CPU_MEM_PAGE[i];
-                    if (MMU.CPU_MEM_TYPE[i] == MMU.BANKTYPE_ROM)
-                        MMU.SetPROM_8K_Bank(i, MMU.CPU_MEM_PAGE[i]);
+                    mmu.CPU_MEM_TYPE[i] = state.mmu.CPU_MEM_TYPE[i];
+                    mmu.CPU_MEM_PAGE[i] = state.mmu.CPU_MEM_PAGE[i];
+                    if (mmu.CPU_MEM_TYPE[i] == MMU.BANKTYPE_ROM)
+                        mmu.SetPROM_8K_Bank(i, mmu.CPU_MEM_PAGE[i]);
                     else
                     {
-                        MMU.CPU_MEM_BANK[i].SetArray(state.CPU_MEM_BANK.ToArray(), 0);
+                        mmu.CPU_MEM_BANK[i].SetArray(state.CPU_MEM_BANK.ToArray(), 0);
                     }
                 }
 
                 // VRAM
-                MemoryUtility.memcpy(MMU.VRAM, state.VRAM, 4 * 1024);
+                MemoryUtility.memcpy(mmu.VRAM, state.VRAM, 4 * 1024);
                 // CRAM
                 for (int i = 0; i < 8; i++)
                 {
-                    MMU.CRAM_USED[i] = state.mmu.CRAM_USED[i];
+                    mmu.CRAM_USED[i] = state.mmu.CRAM_USED[i];
                 }
                 // SAVE VRAM MEMORY DATA
                 for (byte i = 0; i < 12; i++)
                 {
                     if (state.mmu.PPU_MEM_TYPE[i] == MMU.BANKTYPE_VROM)
                     {
-                        MMU.SetVROM_1K_Bank(i, state.mmu.PPU_MEM_PAGE[i]);
+                        mmu.SetVROM_1K_Bank(i, state.mmu.PPU_MEM_PAGE[i]);
                     }
                     else if (state.mmu.PPU_MEM_TYPE[i] == MMU.BANKTYPE_CRAM)
                     {
-                        MMU.SetCRAM_1K_Bank(i, state.mmu.PPU_MEM_PAGE[i]);
+                        mmu.SetCRAM_1K_Bank(i, state.mmu.PPU_MEM_PAGE[i]);
                     }
                     else if (state.mmu.PPU_MEM_TYPE[i] == MMU.BANKTYPE_VRAM)
                     {
-                        MMU.SetVRAM_1K_Bank(i, state.mmu.PPU_MEM_PAGE[i]);
+                        mmu.SetVRAM_1K_Bank(i, state.mmu.PPU_MEM_PAGE[i]);
                     }
                     else
                     {
@@ -1927,22 +1951,22 @@ namespace VirtualNes.Core
                     if (state.mmu.CPU_MEM_TYPE[i] != MMU.BANKTYPE_ROM)
                     {
                         var sourceData = new Span<byte>(stateCPU_MEM_BANK, stateStep * 8 * 1024, 8 * 1024);
-                        MMU.CPU_MEM_BANK[i].WriteTo(sourceData.ToArray(), 0, 8 * 1024);
+                        mmu.CPU_MEM_BANK[i].WriteTo(sourceData.ToArray(), 0, 8 * 1024);
                         stateStep++;
                     }
                 }
 
-                Array.Copy(state.VRAM, MMU.VRAM, state.VRAM.Length);
+                Array.Copy(state.VRAM, mmu.VRAM, state.VRAM.Length);
 
                 stateStep = 0;
                 var stateCRAM = state.CRAM.ToArray();
                 // LOAD CRAM MEMORY
                 for (int i = 0; i < 8; i++)
                 {
-                    if (MMU.CRAM_USED[i] != 0)
+                    if (mmu.CRAM_USED[i] != 0)
                     {
                         var sourceData = stateCRAM.AsSpan(stateStep * 4 * 1024, 4 * 1024).ToArray();
-                        Array.Copy(sourceData, 0, MMU.CRAM, 0x1000 * i, 4 * 1024);
+                        Array.Copy(sourceData, 0, mmu.CRAM, 0x1000 * i, 4 * 1024);
                     }
                 }
             }
