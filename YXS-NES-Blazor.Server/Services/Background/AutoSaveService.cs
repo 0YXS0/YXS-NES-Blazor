@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Hosting;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Services.NES;
 using YXS_NES_Blazor.Server.Services.SaveState;
@@ -6,23 +5,9 @@ using YXS_NES_Blazor.Server.Services.SaveState;
 namespace YXS_NES_Blazor.Server.Services.Background;
 
 /// <summary>
-/// 自动存档后台服务。
-/// 以可配置的固定间隔（默认 3 分钟）自动将当前 NES 状态保存到指定的即时存档槽位。
+/// 自动存档服务（每电路独立实例）。
 /// </summary>
-/// <remarks>
-/// <para><b>存档间隔：</b>默认 180 秒（3 分钟），可通过 <see cref="AutoSaveInterval"/> 属性运行时调整。
-/// 间隔变更后下一周期生效（触发 <see cref="PeriodicTimer"/> 重建）。</para>
-///
-/// <para><b>存档槽位：</b>默认使用槽位 9（最后一个槽位），避免与手动存档的常用槽位（0-8）冲突。
-/// 可通过 <see cref="AutoSaveSlot"/> 属性变更。</para>
-///
-/// <para><b>触发条件：</b>ROM 已加载、模拟器未暂停且帧计数相比上次存档有增长时执行自动存档。
-/// 跟踪帧计数可避免在模拟器空闲时重复写入相同状态。</para>
-///
-/// <para><b>生命周期：</b>实现 <see cref="IHostedService"/>（Singleton），
-/// 与宿主应用同生命周期。</para>
-/// </remarks>
-public class AutoSaveService : IHostedService, IDisposable
+public class AutoSaveService : IDisposable
 {
     private readonly ILogger<AutoSaveService> _logger;
     private readonly INESHostService _nesHost;
@@ -76,26 +61,23 @@ public class AutoSaveService : IHostedService, IDisposable
         _supporter = supporter;
     }
 
-    // === IHostedService ===
-
     /// <summary>
     /// 启动自动存档后台任务。
     /// </summary>
-    public Task StartAsync(CancellationToken cancellationToken)
+    public void Start()
     {
         _logger.LogInformation(
             "AutoSaveService 启动，间隔 {Interval}s，目标槽位 Slot#{Slot}",
             _intervalSeconds, _autoSaveSlot);
 
         _cts = new CancellationTokenSource();
-        _loopTask = Task.Run(() => RunAutoSaveLoop(_cts.Token), cancellationToken);
-        return Task.CompletedTask;
+        _loopTask = Task.Run(() => RunAutoSaveLoop(_cts.Token));
     }
 
     /// <summary>
     /// 停止自动存档循环。
     /// </summary>
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync()
     {
         _logger.LogInformation("AutoSaveService 正在停止...");
 
@@ -105,7 +87,7 @@ public class AutoSaveService : IHostedService, IDisposable
         {
             try
             {
-                await _loopTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await _loopTask.ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

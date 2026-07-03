@@ -8,33 +8,33 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddFileLogger(builder.Environment);
 
 // Server 层服务注册
-builder.Services.AddNesEmulatorServices();
-builder.Services.AddNesSignalR();
+builder.Services.AddNesEmulatorServices( );
+builder.Services.AddNesSignalR( );
 
 // Razor 组件
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+builder.Services.AddRazorComponents( )
+    .AddInteractiveServerComponents( );
 
-var app = builder.Build();
+var app = builder.Build( );
 
 // NES 核心初始化（必须在任何 NES 操作前执行）
-app.InitializeNesCore();
+app.InitializeNesCore( );
 
 // HTTP 管道
-if (!app.Environment.IsDevelopment())
+if(!app.Environment.IsDevelopment( ))
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.UseAntiforgery();
+app.UseAntiforgery( );
 
-app.MapStaticAssets();
+app.MapStaticAssets( );
 
 // SignalR Hub 路由
 app.MapHub<EmulatorHub>("/hubs/emulator");
 
 // Razor 组件
-app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+app.MapRazorComponents<App>( )
+    .AddInteractiveServerRenderMode( );
 
-app.Run();
+app.Run( );

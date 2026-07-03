@@ -408,7 +408,8 @@ namespace VirtualNes.Core
 
             if (lpScreen != null)
             {
-                MemoryUtility.memset(lpScreen, 0, 0x3f, SCREEN_WIDTH);
+                // 清除整个帧缓冲区（272×240），防止水平滚动时上一帧的边缘像素残留造成撕裂
+                MemoryUtility.memset(lpScreen, 0, 0x3f, SCREEN_WIDTH * SCREEN_HEIGHT);
             }
             if (lpColormode != null)
             {

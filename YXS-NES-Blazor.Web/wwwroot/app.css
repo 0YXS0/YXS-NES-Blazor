@@ -673,6 +673,11 @@ h1:focus { outline: none; }
     z-index: 0;
 }
 
+/* 适应模式：canvas 由 JS 精确计算尺寸（fitCanvasToContainer），此处仅确保平滑缩放 */
+.emulator-canvas-area canvas.nes-canvas-fit {
+    transition: width 0.1s ease, height 0.1s ease;
+}
+
 /* === 右侧面板 === */
 .emulator-side-panel {
     width: 260px;

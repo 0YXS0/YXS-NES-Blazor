@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Hosting;
 using VirtualNes.Core;
-using YXS_NES_Blazor.Server.Services.Background;
 using YXS_NES_Blazor.Server.Services.Configuration;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.SaveState;
@@ -19,10 +18,9 @@ public class SupporterImpl : ISupporterImpl
     private readonly IConfigurationService _configService;
     private readonly ISaveStateService _saveStateService;
     private readonly IWebHostEnvironment _env;
-    private readonly IInputPollingService _inputPolling;
 
     /// <summary>
-    /// 当前加载的 ROM ID。由 <see cref="NESHostService"/> 在构造 NES 实例前设置，
+    /// 当前加载的 ROM ID。由 <see cref="NESHostService"/> 在锁内设置，
     /// 使 <see cref="OpenRom"/> 能从 RomStorageService 内存缓存返回 ROM 数据流。
     /// </summary>
     public string? CurrentRomId { get; set; }
@@ -32,15 +30,13 @@ public class SupporterImpl : ISupporterImpl
         IRomStorageService romStorage,
         IConfigurationService configService,
         ISaveStateService saveStateService,
-        IWebHostEnvironment env,
-        IInputPollingService inputPolling)
+        IWebHostEnvironment env)
     {
         _logger = logger;
         _romStorage = romStorage;
         _configService = configService;
         _saveStateService = saveStateService;
         _env = env;
-        _inputPolling = inputPolling;
     }
 
     // === 文件 I/O 方法 ===
@@ -182,11 +178,12 @@ public class SupporterImpl : ISupporterImpl
     }
 
     /// <summary>
-    /// 获取聚合后的控制器状态，委托给 <see cref="IInputPollingService"/>。
+    /// 获取控制器状态。输入由 NESHostService.Tick() 直接注入 PAD.Sync()，
+    /// 此路径为保留接口兼容性的空实现。
     /// </summary>
     public ControllerState GetControllerState()
     {
-        return _inputPolling.GetAggregatedState();
+        return default;
     }
 
     /// <summary>

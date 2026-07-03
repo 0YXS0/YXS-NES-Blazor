@@ -133,26 +133,15 @@ window.startInputPush = function () {
     if (inputPushRunning) return;
     inputPushRunning = true;
     let lastFlags = 0;
-    async function push() {
+    function push() {
         if (!inputPushRunning) return;
         if (currentFlags !== lastFlags && dotNetRef) {
-            try {
-                await dotNetRef.invokeMethodAsync('OnInputChange', currentFlags);
-                lastFlags = currentFlags;
-            } catch (e) {
-                // dotNetRef 可能在 Blazor 电路重连后过期，尝试通过静态方法获取新引用
-                try {
-                    var freshRef = await DotNet.invokeMethodAsync(
-                        'YXS-NES-Blazor.Web', 'GetFreshInputRef');
-                    if (freshRef) {
-                        window.updateNesInputRef(freshRef);
-                        await freshRef.invokeMethodAsync('OnInputChange', currentFlags);
-                        lastFlags = currentFlags;
-                    }
-                } catch (e2) {
-                    console.warn('NES input recovery failed:', e2);
-                }
-            }
+            // fire-and-forget：不 await，避免在 rAF 循环中产生并发调用风暴
+            dotNetRef.invokeMethodAsync('OnInputChange', currentFlags)
+                .catch(function () {
+                    // dotNetRef 可能在 Blazor 电路重连后过期，静默处理
+                });
+            lastFlags = currentFlags;
         }
         requestAnimationFrame(push);
     }

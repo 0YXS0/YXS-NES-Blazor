@@ -96,6 +96,8 @@
     [Inject] private ISaveStateService SaveStateService { get; set; } = default!;
     [Inject] private IRomStorageService RomStorage { get; set; } = default!;
     [Inject] private AudioLoopService AudioLoop { get; set; } = default!;
+    [Inject] private FrameTimerService FrameTimer { get; set; } = default!;
+    [Inject] private AutoSaveService AutoSave { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
     [SupplyParameterFromQuery] private string? rom { get; set; }
@@ -109,7 +111,7 @@
     private bool _showShortcuts;
     private string _activePanel = "";
     private string _romId = "";
-    private int _canvasScale = 2;
+    private int _canvasScale = 0;
     private string _aspectRatio = "8:7";
     private string _speedMultiplier = "1";
     private int _currentSlot;
@@ -131,8 +133,8 @@
     private bool _eventsSubscribed;
     // AudioContext 是否已恢复（首次用户交互时触发）
     private bool _audioResumed;
-    // 帧传输进行中标志（防止 InvokeAsync 积压导致延迟雪崩）
-    private bool _framePending;
+    // 帧传输进行中计数（>2 时丢弃新帧，防止 InvokeAsync 积压导致延迟雪崩）
+    private int _framePending;
     // 音频数据暂存队列（在帧发送时合并推送，减少 Blazor 同步上下文竞争）
     private readonly ConcurrentQueue<byte[]> _pendingAudioChunks = new();
 
@@ -185,6 +187,11 @@
                 AudioLoop.OnAudioData += OnAudioFromService;
                 _eventsSubscribed = true;
             }
+
+            // 启动本电路的帧循环、音频采集和自动存档（每标签页独立）
+            FrameTimer.Start();
+            AudioLoop.Start();
+            AutoSave.Start();
 
             try
             {
@@ -275,7 +282,7 @@
     private void OnSpeedMultiplierChanged(double speed)
     {
         EnsureAudioResumed();
-        _speedMultiplier = speed.ToString("F1");
+        _speedMultiplier = speed.ToString("G");
         NesHost.SetSpeedMultiplier(speed);
     }
 
@@ -288,8 +295,8 @@
     {
         // Canvas 未就绪时跳过（避免无效 JS 调用）
         if (!_canvasReady) return;
-        // 上一帧仍在传输中 → 丢弃当前帧（防止 InvokeAsync 积压导致延迟雪崩）
-        if (_framePending) return;
+        // 超过 2 帧在途 → 丢弃（防止 InvokeAsync 积压，但允许少量缓冲避免滚动撕裂）
+        if (_framePending > 2) return;
 
         _currentFrame = pixelData;
         _frameCount++;
@@ -309,13 +316,13 @@
         while (_pendingAudioChunks.TryDequeue(out var chunk))
             audioChunks.Add(chunk);
 
-        _framePending = true;
+        Interlocked.Increment(ref _framePending);
         // 推送到浏览器 Canvas + 音频（单次 InvokeAsync，减少同步上下文竞争）
         _ = InvokeAsync(async () =>
         {
             try
             {
-                await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 272, 240);
+                await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 256, 224);
                 // 合并推送积压的音频数据
                 foreach (var audio in audioChunks)
                 {
@@ -335,7 +342,7 @@
             }
             finally
             {
-                _framePending = false;
+                Interlocked.Decrement(ref _framePending);
             }
         });
     }
@@ -363,7 +370,7 @@
     {
         if (_currentFrame is null) return;
         // 将 RGBA 帧数据编码为 PNG Data URL 并通过浏览器下载
-        await JS.InvokeVoidAsync("downloadScreenshot", _currentFrame, 272, 240);
+        await JS.InvokeVoidAsync("downloadScreenshot", _currentFrame, 256, 224);
     }
 
     // ===== 侧边面板 =====
@@ -495,8 +502,13 @@
 
     // ===== 生命周期 =====
 
-    public void Dispose()
+    public async void Dispose()
     {
+        // 停止本电路的帧/音频/存档循环
+        await FrameTimer.StopAsync();
+        await AudioLoop.StopAsync();
+        await AutoSave.StopAsync();
+
         // 取消订阅服务事件
         NesHost.OnFrameReady -= OnFrameFromService;
         AudioLoop.OnAudioData -= OnAudioFromService;

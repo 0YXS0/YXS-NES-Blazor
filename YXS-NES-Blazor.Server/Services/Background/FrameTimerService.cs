@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Microsoft.Extensions.Hosting;
 using YXS_NES_Blazor.Server.Services.NES;
 
 namespace YXS_NES_Blazor.Server.Services.Background;
@@ -22,7 +21,7 @@ namespace YXS_NES_Blazor.Server.Services.Background;
 /// <para><b>生命周期：</b>实现 <see cref="IHostedService"/>（Singleton），
 /// 随 ASP.NET Core 宿主启动/停止。</para>
 /// </remarks>
-public class FrameTimerService : IHostedService, IDisposable
+public class FrameTimerService : IDisposable
 {
     private readonly ILogger<FrameTimerService> _logger;
     private readonly INESHostService _nesHost;
@@ -52,12 +51,10 @@ public class FrameTimerService : IHostedService, IDisposable
         _nesHost = nesHost;
     }
 
-    // === IHostedService ===
-
     /// <summary>
     /// 启动帧循环后台任务。
     /// </summary>
-    public Task StartAsync(CancellationToken cancellationToken)
+    public void Start()
     {
         _logger.LogInformation(
             "FrameTimerService 启动，帧间隔 {Interval:F2}ms（~{Fps:F0}fps）",
@@ -65,14 +62,13 @@ public class FrameTimerService : IHostedService, IDisposable
             1000.0 / FrameInterval.TotalMilliseconds);
 
         _cts = new CancellationTokenSource();
-        _loopTask = Task.Run(() => RunFrameLoop(_cts.Token), cancellationToken);
-        return Task.CompletedTask;
+        _loopTask = Task.Run(() => RunFrameLoop(_cts.Token));
     }
 
     /// <summary>
-    /// 停止帧循环。取消令牌 → 等待循环任务退出。
+    /// 停止帧循环。
     /// </summary>
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync()
     {
         _logger.LogInformation("FrameTimerService 正在停止...");
 
@@ -82,7 +78,7 @@ public class FrameTimerService : IHostedService, IDisposable
         {
             try
             {
-                await _loopTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await _loopTask.ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

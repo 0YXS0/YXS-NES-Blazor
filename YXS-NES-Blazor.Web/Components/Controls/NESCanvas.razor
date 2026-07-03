@@ -1,36 +1,67 @@
 @* 游戏画面 Canvas 渲染组件 *@
+@implements IDisposable
 
-<canvas id="nes-canvas" @ref="_canvasRef" width="272" height="240"
-        style="width: @(_displayWidth)px; height: @(_displayHeight)px;"
+<canvas id="nes-canvas" @ref="_canvasRef" width="256" height="224"
+        class="@(_fitMode ? "nes-canvas-fit" : "")"
+        style="@GetCanvasStyle()"
         @onclick="OnCanvasClick" @ondblclick="OnDoubleClick">
 </canvas>
 
 @code {
     [Parameter] public byte[]? FrameData { get; set; }
     [Parameter] public EventCallback OnFullscreen { get; set; }
-    [Parameter] public int Scale { get; set; } = 2;
+    [Parameter] public int Scale { get; set; } = 0;
     [Parameter] public string AspectRatio { get; set; } = "8:7";
     [Parameter] public bool FitToContainer { get; set; }
 
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
-    private int _displayWidth = 512;
-    private int _displayHeight = 480;
+    private int _displayWidth;
+    private int _displayHeight;
+    private bool _fitMode;
+    private bool _prevFitMode;
     private ElementReference _canvasRef;
 
     protected override void OnParametersSet()
     {
-        if (Scale > 0)
+        _prevFitMode = _fitMode;
+        _fitMode = (Scale == 0);
+        if (_fitMode)
+        {
+            _displayWidth = 0;
+            _displayHeight = 0;
+        }
+        else
         {
             _displayWidth = 256 * Scale;
-            _displayHeight = 240 * Scale;
+            _displayHeight = 224 * Scale;
         }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // 进入适应模式时（首次渲染或从固定倍率切回），调用 JS 重新适配
+        if (_fitMode && (firstRender || !_prevFitMode))
+        {
+            await JS.InvokeVoidAsync("fitCanvasToContainer", "nes-canvas", ".emulator-canvas-area");
+        }
+    }
+
+    private string GetCanvasStyle()
+    {
+        if (_fitMode)
+            return ""; // 适应模式由 JS 设置尺寸
+        return $"width: {_displayWidth}px; height: {_displayHeight}px;";
     }
 
     // 注：帧渲染由 Emulator.razor 通过 OnFrameReady 事件直接调用 JS，
     // 不再通过 Blazor 渲染周期中转，避免重复渲染和参数传播延迟。
-    // FrameData 参数仅用于初始传递和缩放参数变化时的重绘触发（OnParametersSet）。
 
     private void OnCanvasClick() { /* 可扩展：点击画面暂停等 */ }
     private async void OnDoubleClick() => await OnFullscreen.InvokeAsync();
+
+    public void Dispose()
+    {
+        _ = JS.InvokeVoidAsync("stopFitObserver");
+    }
 }

@@ -138,17 +138,16 @@ public class NESHostService : INESHostService, IDisposable
         _tempRomPath = Path.Combine(tempDir, $"nes_{romId}.nes");
         await File.WriteAllBytesAsync(_tempRomPath, romBytes).ConfigureAwait(false);
 
-        // 4. 设置 SupporterImpl 的当前 ROM ID（Supporter.S.OpenRom() 从内存缓存返回 ROM 流）
-        _supporter.CurrentRomId = romId;
-
         try
         {
-            // 5. 构造 NES 实例（同步调用）
+            // 4. 构造 NES 实例（同步调用）
+            //    注：CurrentRomId 在锁内设置，避免多电路并发时的竞争条件
             NesCore? newNes = null;
             await Task.Run(() =>
             {
                 lock (_nesLock)
                 {
+                    _supporter.CurrentRomId = romId;
                     newNes = new NesCore(_tempRomPath);
                     _frameCount = 0;
                 }
@@ -170,8 +169,8 @@ public class NESHostService : INESHostService, IDisposable
             return false;
         }
 
-        // 6. 分配 RGBA 帧缓冲
-        _frameBuffer = new byte[PPU.SCREEN_WIDTH * PPU.SCREEN_HEIGHT * 4];
+        // 6. 分配 RGBA 帧缓冲（256×224 可见区域）
+        _frameBuffer = new byte[VisibleWidth * VisibleHeight * 4];
 
         // 7. 解析 ROM 头信息
         _currentRomInfo = _romStorage.ParseRomHeader(romId);
@@ -348,13 +347,19 @@ public class NESHostService : INESHostService, IDisposable
     // === 帧缓冲转换 ===
 
     /// <summary>
-    /// 将 PPU 输出的 6 位调色板索引（0-63）转换为 RGBA 像素数据。
-    /// 转换后的数据布局为 [R][G][B][A] 每像素 4 字节，共 272×240 像素。
+    /// NES 可见区域尺寸（裁剪掉过扫描区域，256×224 为 NES 标准可见分辨率）。
     /// </summary>
-    /// <remarks>
-    /// 使用 <see cref="NESPalette.GetColor"/> 查表转换，通过 unsafe 指针直接操作 PPU 帧缓冲，
-    /// 相比逐像素调用 <see cref="NESPalette.WriteRgba"/> 减少函数调用开销。
-    /// </remarks>
+    public const int VisibleWidth = 256;
+    public const int VisibleHeight = 224;
+    /// <summary>PPU 缓冲区中可见区域左上角偏移（跳过 8px 过扫描边框）。</summary>
+    private const int CropLeft = 8;
+    private const int CropTop = 8;
+
+    /// <summary>
+    /// 将 PPU 输出的 6 位调色板索引（0-63）转换为 RGBA 像素数据。
+    /// 从 272×240 PPU 帧缓冲裁剪到 256×224 NES 可见区域（去除过扫描边框），
+    /// 消除水平滚动时过扫描区域因 loopy_shift 变化造成的边缘抖动。
+    /// </summary>
     private unsafe void ConvertFrameBuffer()
     {
         if (_nes == null) return;
@@ -362,15 +367,21 @@ public class NESHostService : INESHostService, IDisposable
         var screenPtr = _nes.ppu.GetScreenPtr();
         if ((nint)screenPtr == 0) return;
 
-        int pixelCount = PPU.SCREEN_WIDTH * PPU.SCREEN_HEIGHT;
+        int srcStride = PPU.SCREEN_WIDTH;  // 272
+        int dstStride = VisibleWidth;       // 256
 
         fixed (byte* pBuffer = _frameBuffer)
         {
             var pDest = (uint*)pBuffer;
-            for (int i = 0; i < pixelCount; i++)
+            for (int y = 0; y < VisibleHeight; y++)
             {
-                uint paletteIndex = screenPtr[i] & 0x3F;
-                pDest[i] = NESPalette.GetColor(paletteIndex);
+                int srcRow = (y + CropTop) * srcStride + CropLeft;
+                int dstRow = y * dstStride;
+                for (int x = 0; x < VisibleWidth; x++)
+                {
+                    uint paletteIndex = screenPtr[srcRow + x] & 0x3F;
+                    pDest[dstRow + x] = NESPalette.GetColor(paletteIndex);
+                }
             }
         }
     }
@@ -380,7 +391,7 @@ public class NESHostService : INESHostService, IDisposable
     /// <summary>
     /// 获取当前帧的 RGBA 像素数据快照副本。
     /// </summary>
-    /// <returns>272×240 RGBA 字节数组的副本，未加载 ROM 时返回 null</returns>
+    /// <returns>256×224 RGBA 字节数组的副本，未加载 ROM 时返回 null</returns>
     public byte[]? GetCurrentFramePixels()
     {
         if (_frameBuffer.Length == 0)

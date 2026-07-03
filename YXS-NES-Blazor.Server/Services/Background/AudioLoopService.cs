@@ -1,39 +1,26 @@
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
-using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Services.Audio;
 using YXS_NES_Blazor.Server.Services.NES;
 
 namespace YXS_NES_Blazor.Server.Services.Background;
 
 /// <summary>
-/// 音频循环后台服务。
+/// 音频循环服务（每电路独立实例）。
 /// 以固定间隔从 <see cref="WebSoundDataBuffer"/> 消费 PCM 音频采样，
-/// 通过 <see cref="EmulatorHub"/> 推送给所有连接的 SignalR 客户端。
+/// 通过 <see cref="OnAudioData"/> 事件推送给 Blazor 页面。
 /// </summary>
 /// <remarks>
-/// <para><b>采集间隔：</b>默认 ~42.67ms（2048 samples @ 48000Hz）。
-/// <see cref="SamplesPerTick"/> 和 <see cref="SampleRate"/> 属性可在运行时调整，
-/// 采集间隔 = SamplesPerTick / SampleRate。</para>
-///
-/// <para><b>数据流：</b>
-/// APU（48000 次/秒 WriteByte）→ WebSoundDataBuffer（Channel&lt;byte&gt;）→
-/// AudioLoopService（~42ms 批量消费）→ EmulatorHub → SignalR → 浏览器 AudioWorklet。</para>
-///
-/// <para><b>生命周期：</b>实现 <see cref="IHostedService"/>（Singleton），
-/// 与宿主应用同生命周期。ROM 未加载或模拟暂停时跳过采集。</para>
+/// <para><b>生命周期：</b>由 Emulator.razor 组件管理（Start/Stop），每个浏览器标签页独立。
+/// ROM 未加载或模拟暂停时跳过采集。</para>
 /// </remarks>
-public class AudioLoopService : IHostedService, IDisposable
+public class AudioLoopService : IDisposable
 {
     private readonly ILogger<AudioLoopService> _logger;
     private readonly INESHostService _nesHost;
     private readonly IAudioService _audioService;
-    private readonly IHubContext<EmulatorHub, IEmulatorClient> _hubContext;
 
     /// <summary>
-    /// 音频数据就绪事件。Blazor Server 页面可订阅此事件以获取 PCM 音频数据，
-    /// 推送到浏览器 JS。与 <see cref="IHubContext{T}"/> 广播并行触发，
-    /// 分别服务于单机 Blazor Server 和联机 SignalR 客户端。
+    /// 音频数据就绪事件（仅通知当前电路的 Blazor 页面）。
     /// </summary>
     public event Action<byte[]>? OnAudioData;
 
@@ -64,21 +51,17 @@ public class AudioLoopService : IHostedService, IDisposable
     public AudioLoopService(
         ILogger<AudioLoopService> logger,
         INESHostService nesHost,
-        IAudioService audioService,
-        IHubContext<EmulatorHub, IEmulatorClient> hubContext)
+        IAudioService audioService)
     {
         _logger = logger;
         _nesHost = nesHost;
         _audioService = audioService;
-        _hubContext = hubContext;
     }
-
-    // === IHostedService ===
 
     /// <summary>
     /// 启动音频循环后台任务。
     /// </summary>
-    public Task StartAsync(CancellationToken cancellationToken)
+    public void Start()
     {
         var interval = CollectionInterval;
         _logger.LogInformation(
@@ -86,14 +69,13 @@ public class AudioLoopService : IHostedService, IDisposable
             SampleRate, SamplesPerTick, interval.TotalMilliseconds);
 
         _cts = new CancellationTokenSource();
-        _loopTask = Task.Run(() => RunAudioLoop(_cts.Token), cancellationToken);
-        return Task.CompletedTask;
+        _loopTask = Task.Run(() => RunAudioLoop(_cts.Token));
     }
 
     /// <summary>
     /// 停止音频循环。
     /// </summary>
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public async Task StopAsync()
     {
         _logger.LogInformation("AudioLoopService 正在停止...");
 
@@ -103,7 +85,7 @@ public class AudioLoopService : IHostedService, IDisposable
         {
             try
             {
-                await _loopTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await _loopTask.ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -175,11 +157,8 @@ public class AudioLoopService : IHostedService, IDisposable
 
             if (audioData != null && audioData.Length > 0)
             {
-                // ① 通知 Blazor Server 页面（单机模式）
+                // 通知当前电路的 Blazor 页面（每电路独立实例）
                 OnAudioData?.Invoke(audioData);
-
-                // ② 推送给所有连接的 SignalR 客户端（联机模式）
-                await _hubContext.Clients.All.AudioReady(audioData).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
