@@ -64,8 +64,6 @@
                 title="截图 (F12)">📷</button>
         <button class="nes-ctrl-btn" @onclick="OnToggleSavePanel"
                 title="存档管理 (F5)">💾</button>
-        <button class="nes-ctrl-btn" @onclick="OnToggleCheatPanel"
-                title="金手指">🧀</button>
     </div>
 
     @* ROM 状态信息条 *@
@@ -93,7 +91,6 @@
     [Parameter] public EventCallback OnFullscreen { get; set; }
     [Parameter] public EventCallback OnScreenshot { get; set; }
     [Parameter] public EventCallback OnToggleSavePanel { get; set; }
-    [Parameter] public EventCallback OnToggleCheatPanel { get; set; }
 
     [Parameter] public EventCallback<double> SpeedMultiplierChanged { get; set; }
     [Parameter] public EventCallback<int> ScaleChanged { get; set; }

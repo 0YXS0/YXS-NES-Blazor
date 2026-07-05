@@ -23,6 +23,12 @@ public class RomStorageService : IRomStorageService
     /// <summary>ROM 元数据索引（romId → RomFileInfo），内存镜像 of roms_metadata.json</summary>
     private readonly ConcurrentDictionary<string, RomFileInfo> _romIndex = new();
 
+    /// <summary>缓存总字节数（用于 LRU 淘汰决策）</summary>
+    private long _cachedBytes;
+
+    /// <summary>ROM 缓存上限（100MB），超出时淘汰最旧条目</summary>
+    private const long MaxCachedBytes = 100 * 1024 * 1024;
+
     private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
         WriteIndented = true,
@@ -92,8 +98,12 @@ public class RomStorageService : IRomStorageService
             HeaderInfo = headerInfo
         };
 
+        // 5.5 检查缓存上限，必要时淘汰最旧条目
+        EnsureCacheCapacity(romBytes.Length);
+
         _romCache[romId] = romBytes;
         _romIndex[romId] = romInfo;
+        Interlocked.Add(ref _cachedBytes, romBytes.Length);
 
         // 7. 持久化元数据索引
         SaveMetadata();
@@ -165,7 +175,8 @@ public class RomStorageService : IRomStorageService
         _logger.LogInformation("删除 ROM：{RomId}", romId);
 
         // 清除内存缓存
-        _romCache.TryRemove(romId, out _);
+        if (_romCache.TryRemove(romId, out var cachedBytes))
+            Interlocked.Add(ref _cachedBytes, -cachedBytes.Length);
         _romIndex.TryRemove(romId, out _);
 
         // 删除磁盘文件
@@ -275,7 +286,9 @@ public class RomStorageService : IRomStorageService
         try
         {
             bytes = File.ReadAllBytes(filePath);
+            EnsureCacheCapacity(bytes.Length);
             _romCache[romId] = bytes;
+            Interlocked.Add(ref _cachedBytes, bytes.Length);
             _logger.LogDebug("ROM 从磁盘加载到缓存：{RomId}（{Size}KB）", romId, bytes.Length / 1024);
             return bytes;
         }
@@ -283,6 +296,29 @@ public class RomStorageService : IRomStorageService
         {
             _logger.LogWarning(ex, "从磁盘加载 ROM 失败：{Path}", filePath);
             return null;
+        }
+    }
+
+    /// <summary>
+    /// 确保缓存有足够空间容纳新 ROM。若超出上限则淘汰最旧条目（FIFO）。
+    /// </summary>
+    private void EnsureCacheCapacity(long incomingSize)
+    {
+        while (_cachedBytes + incomingSize > MaxCachedBytes && !_romCache.IsEmpty)
+        {
+            // 淘汰最早加入缓存的条目（ConcurrentDictionary 迭代顺序近似插入顺序）
+            string? oldestKey = null;
+            foreach (var kv in _romCache)
+            {
+                oldestKey = kv.Key;
+                break;
+            }
+            if (oldestKey != null && _romCache.TryRemove(oldestKey, out var evicted))
+            {
+                Interlocked.Add(ref _cachedBytes, -evicted.Length);
+                _logger.LogDebug("ROM 缓存淘汰：{RomId}（{Size}KB）→ 释放空间", oldestKey, evicted.Length / 1024);
+            }
+            else break; // 安全防护：无法移除任何条目时退出
         }
     }
 }

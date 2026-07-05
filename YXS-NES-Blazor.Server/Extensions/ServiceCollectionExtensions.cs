@@ -42,8 +42,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<AudioLoopService>();
         services.AddScoped<AutoSaveService>();
 
-        // TODO(阶段四/五)：以下服务尚未实现
-        // services.AddScoped<ICheatService, CheatService>();
+        // TODO(阶段四)：IRoomService 尚未实现
         // services.AddScoped<IRoomService, RoomService>();
 
         return services;

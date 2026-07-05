@@ -70,7 +70,7 @@
             <div class="emulator-side-panel @(_sidePanelCollapsed ? "collapsed" : "")">
                 <div class="emulator-panel-header">
                     <span class="emulator-panel-title">
-                        @(_activePanel switch { "savestate" => "存档管理", "cheat" => "金手指", _ => "面板" })
+                        @(_activePanel switch { "savestate" => "存档管理", _ => "面板" })
                     </span>
                     <button class="emulator-panel-close" @onclick="CloseSidePanel" aria-label="关闭面板">✕</button>
                 </div>
@@ -84,9 +84,7 @@
                                         OnLoad="HandleLoadState"
                                         OnSlotChange="s => { _currentSlot = s; StateHasChanged(); }" />
                         break;
-                    case "cheat":
-                        <CheatCodePanel Cheats="_cheatCodes" OnCheatChanged="HandleCheatChanged" />
-                        break;
+
                 }
             </div>
         }
@@ -108,7 +106,6 @@
                     OnFullscreen="ToggleFullscreen"
                     OnScreenshot="TakeScreenshot"
                     OnToggleSavePanel="ToggleSavePanel"
-                    OnToggleCheatPanel="ToggleCheatPanel"
                     SpeedMultiplierChanged="OnSpeedMultiplierChanged"
                     ScaleChanged="OnScaleChanged"
                     AspectRatioChanged="OnAspectRatioChanged" />
@@ -168,13 +165,13 @@
     private RomHeaderInfo? _romInfo;
     private List<SaveSlotInfo> _saveSlots = new();
     private Dictionary<string, List<SaveSlotInfo>> _allSaveRomSlots = new();
-    private List<CheatCodeEntry> _cheatCodes = new();
+
     private DotNetObjectReference<Emulator>? _dotNetRef;
     private ErrorToast _errorToast = default!;
 
     // FPS 计数器
     private int _frameCount;
-    private DateTime _lastFpsTime = DateTime.Now;
+    private long _lastFpsTimestamp = Stopwatch.GetTimestamp();
 
     // Canvas 就绪标志（DOM 中存在 <canvas> 元素后才推送帧）
     private bool _canvasReady;
@@ -289,7 +286,7 @@
             _isRomLoaded = true;
             _isPaused = false;
             _frameCount = 0;
-            _lastFpsTime = DateTime.Now;
+            _lastFpsTimestamp = Stopwatch.GetTimestamp();
 
             // 关键：触发重渲染使 Canvas 组件挂载到 DOM
             await InvokeAsync(StateHasChanged);
@@ -375,14 +372,14 @@
         _currentFrame = pixelData;
         _frameCount++;
 
-        // FPS 计算（每秒更新一次）
-        var now = DateTime.Now;
-        var elapsed = (now - _lastFpsTime).TotalSeconds;
+        // FPS 计算（使用 Stopwatch 避免系统时间调整干扰）
+        var now = Stopwatch.GetTimestamp();
+        var elapsed = (now - _lastFpsTimestamp) / (double)Stopwatch.Frequency;
         if (elapsed >= 1.0)
         {
             _currentFps = (int)(_frameCount / elapsed);
             _frameCount = 0;
-            _lastFpsTime = now;
+            _lastFpsTimestamp = now;
         }
 
         // 排出暂存的音频数据，与帧合并为单次 JS 调用
@@ -399,11 +396,19 @@
                 // 双重检查：若在执行前已暂停则丢弃帧
                 if (_isPaused) return;
                 await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 256, 224);
-                // 合并推送积压的音频数据
-                foreach (var audio in audioChunks)
+                // 合并积压的音频块为单次 JS 调用（减少 SignalR 往返次数）
+                int totalAudio = audioChunks.Sum(c => c.Length);
+                if (totalAudio > 0)
                 {
-                    try { await JS.InvokeVoidAsync("pushAudioData", audio); }
-                    catch (JSDisconnectedException) { break; }
+                    var merged = new byte[totalAudio];
+                    int offset = 0;
+                    foreach (var chunk in audioChunks)
+                    {
+                        Array.Copy(chunk, 0, merged, offset, chunk.Length);
+                        offset += chunk.Length;
+                    }
+                    try { await JS.InvokeVoidAsync("pushAudioData", merged); }
+                    catch (JSDisconnectedException) { }
                 }
             }
             catch (JSDisconnectedException)
@@ -486,16 +491,6 @@
                 _modalAutoPaused = false;
             }
         }
-    }
-
-    private void ToggleCheatPanel()
-    {
-        if (_sidePanelCollapsed || _activePanel != "cheat")
-        {
-            _sidePanelCollapsed = false;
-            _activePanel = "cheat";
-        }
-        else { CloseSidePanel(); }
     }
 
     private void CloseSidePanel()
@@ -583,10 +578,6 @@
         StateHasChanged();
         await InvokeAsync(StateHasChanged);
     }
-
-    // ===== 金手指 =====
-
-    private void HandleCheatChanged() { /* TODO: 阶段五 */ }
 
     // ===== 输入（键盘/手柄/触屏 → NESHostService） =====
 

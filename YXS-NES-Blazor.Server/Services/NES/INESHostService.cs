@@ -39,4 +39,8 @@ public interface INESHostService
     // 存档
     byte[]? GetSaveState();
     void LoadSaveState(byte[] stateData);
+
+    // 声道控制
+    void SetChannelMute(int channel, bool muted);
+    bool GetChannelMute(int channel);
 }

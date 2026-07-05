@@ -1,7 +1,7 @@
 # Server 层实现流程任务列表
 
 > 基于 `架构设计.md` 第八章、`Server层设计指南.md`、`NES功能列表.md` 拆分。
-> 共 46 项任务，分 6 个阶段，按依赖顺序排列。勾选 `[x]` 表示已完成。
+> 共 44 项任务，分 5 个阶段，按依赖顺序排列。勾选 `[x]` 表示已完成。
 
 ---
 
@@ -10,7 +10,7 @@
 > 工具类无依赖，可立即开始。为后续实现提供基础支持。
 
 - [x] **0.1 创建 `Utilities/NESPalette.cs`**
-  - **说明**：内嵌 64 色 NES 标准调色板 RGBA 值（静态 `byte[64, 4]` 数组）。供 NESHostService 帧缓冲转换和 FrameBufferEncoder 使用。
+  - **说明**：内嵌 64 色 NES 标准调色板 RGBA 值（静态 `byte[64, 4]` 数组）。供 NESHostService 帧缓冲转换使用。
   - **依赖**：无
 
 - [x] **0.2 创建 `Utilities/RomParser.cs`**
@@ -26,7 +26,7 @@
   - **依赖**：Core 的 `EnumButtonType`
 
 - [x] **0.5 创建 `Utilities/FrameBufferEncoder.cs`**
-  - **说明**：RGBA 像素数据编码为 JPEG/PNG/原始数据。提供 `EncodeToJpeg(byte[], width, height, quality)`、`EncodeToPng()`、`WrapRaw()`。JPEG 编码可用 SkiaSharp 或纯 C# 实现。
+  - **说明**：RGBA 像素数据编码为 JPEG/PNG/原始数据。提供 `EncodeToJpeg()`、`EncodeToPng()`、`WrapRaw()`。JPEG 编码可用 SkiaSharp 或纯 C# 实现。
   - **依赖**：可选 SkiaSharp NuGet
 
 - [x] **0.6 创建 `Utilities/AudioResampler.cs`**
@@ -85,13 +85,13 @@
 - [x] **1.5 实现 `Impl/WebSoundDataBuffer.cs`**
   - **文件**：`Impl/WebSoundDataBuffer.cs`
   - **实现接口**：`VirtualNes.Core.ISoundDataBuffer`
-  - **说明**：使用 `System.Threading.Channels.Channel<byte>` 作为无界通道（`SingleWriter=true, SingleReader=true`）。`WriteByte(byte)` → `_channel.Writer.TryWrite(value)`。提供 `ReadSamplesAsync(int sampleCount, CancellationToken)` → 从 Channel 读取 N 个字节打包返回。`ResetBuffer()` → `Writer.Complete()` + 重新创建 Channel。
+  - **说明**：使用 `System.Threading.Channels.Channel<byte>` 作为有界通道（容量 4096，`DropOldest`）。`WriteByte(byte)` → `_channel.Writer.TryWrite(value)`。提供 `ReadSamplesAsync(int sampleCount, CancellationToken)` → 从 Channel 读取 N 个字节打包返回。`ResetBuffer()` → `Writer.Complete()` + 重新创建 Channel。
   - **依赖**：无（Core 接口已存在）
 
 - [x] **1.6 实现 `Services/Audio/AudioService.cs`**
   - **文件**：`Services/Audio/AudioService.cs`
   - **实现接口**：`IAudioService`（已定义）
-  - **DI**：`WebSoundDataBuffer`, `INESHostService`
+  - **DI**：`WebSoundDataBuffer`
   - **说明**：持有 WebSoundDataBuffer 引用。`SetMute(channel, bool)` 操作内部静音标志。`SetVolume(channel, int)` 0-200。`CollectSamples(count)` → 从 SoundBuffer 取 count 字节。`ResetBuffer()` → 清空音频缓冲。
   - **依赖**：WebSoundDataBuffer（1.5）
 
@@ -117,9 +117,9 @@
   - **实现接口**：`INESHostService`（已定义）
   - **DI**：`ILogger<NESHostService>`, `IRomStorageService`, `SupporterImpl`, `WebSoundDataBuffer`, `IInputPollingService`
   - **说明**：NES 实例封装，核心职责：
-    - 持有 `NesCore _nes` + `byte[] _frameBuffer`（272×240×4 RGBA）+ `object _nesLock`
+    - 持有 `NesCore _nes` + `byte[] _frameBuffer`（256×224×4 RGBA）+ `object _nesLock`
     - `LoadRomAsync(romId)` → 从 RomStorageService 获取 ROM 流 → 写临时文件 → `new NesCore(tempFilePath)` → 初始化帧缓冲
-    - `Tick()` → lock(_nesLock) → `pad.Sync(state)`（聚合 InputPollingService + 直接状态 OR）→ `EmulateFrame(true)` → `ConvertFrameBuffer()`（unsafe 指针遍历，调色板索引→RGBA，查 NESPalette 表）→ 触发 `OnFrameReady`
+    - `Tick()` → lock(_nesLock) → `pad.Sync(state)`（聚合 InputPollingService + 直接状态 OR）→ `EmulateFrame(true)` → `ConvertFrameBuffer()`（unsafe 指针遍历，裁剪 272×240→256×224，调色板索引→RGBA，查 NESPalette 表）→ 触发 `OnFrameReady`
     - `GetCurrentFramePixels()` → 返回 `_frameBuffer` 快照副本
     - `GetSaveState()` / `LoadSaveState()` → lock(_nesLock) 保护
     - `SetControllerState()` → 设置直接状态（与 InputPollingService 聚合 OR 合并）
@@ -135,54 +135,52 @@
 
 - [x] **2.2 实现 `Services/Background/FrameTimerService.cs`**
   - **文件**：`Services/Background/FrameTimerService.cs`
-  - **生命周期**：`IHostedService`（Singleton）
+  - **生命周期**：Scoped（非 IHostedService，由 Emulator.razor 管理）
   - **DI**：`INESHostService`（通过接口注入，`Tick()` 已添加至接口定义）
   - **说明**：
     - 使用 `PeriodicTimer` 驱动帧循环（外层检测间隔变更并重建 Timer，内层固定间隔执行帧模拟）
     - 默认 NTSC ~16.67ms（60fps），支持 PAL 20ms（50fps）。`FrameInterval` 属性动态切换 → 自动重建 PeriodicTimer
-    - 倍速：`(int)Ceiling(SpeedMultiplier)` 次 Tick/周期（1x→1次, 2x→2次, 0.5x→隔周期）
+    - 倍速：分数累加器 `_fractionalFrames`，当 >= 1.0 时调用 Tick()
     - 帧预算补偿：`Stopwatch.GetTimestamp()` 测量执行耗时 → 超出预算累积"帧债务"（上限 10 帧）→ 后续周期减少 Tick 次数；预算内逐步消减债务
     - ROM 未加载或暂停时跳过 Tick
+    - `Start()` 由 Emulator.razor.OnAfterRenderAsync(firstRender) 调用，`StopAsync()` 由 Dispose() 调用（含 `_disposed` 守卫）
     - `StopAsync` 取消令牌 → `WaitAsync` 等待循环任务退出
   - **依赖**：NESHostService（2.1）
-  - **同时修改**：
-    - `INESHostService.cs` — 接口新增 `void Tick()` 方法
-    - `StubServices.cs` (Web) — `StubNESHostService` 补上 `Tick() { }` 空实现
   - **完成时间**：2026-06-28
 
 - [x] **2.3 实现 `Services/Background/AudioLoopService.cs`**
   - **文件**：`Services/Background/AudioLoopService.cs`
-  - **生命周期**：`IHostedService`（Singleton）
-  - **DI**：`INESHostService`, `IAudioService`, `IHubContext<EmulatorHub, IEmulatorClient>`
+  - **生命周期**：Scoped（非 IHostedService，由 Emulator.razor 管理）
+  - **DI**：`INESHostService`, `IAudioService`
   - **说明**：
     - 使用 `PeriodicTimer` 双层循环（外层检测采样参数变更重建 Timer，内层固定间隔采集推送）
-    - 默认 2048 samples @ 48000Hz → ~42.67ms 间隔
+    - 默认 1024 samples @ 48000Hz → ~21.33ms 间隔
     - `SampleRate` / `SamplesPerTick` 属性动态切换 → 自动重建 PeriodicTimer
-    - `CollectAndPushAsync()` → `IAudioService.CollectSamples(count)` → `_hubContext.Clients.All.AudioReady(data)`
+    - 音频通过 C# `event Action<byte[]> OnAudioData` 事件推送（非 SignalR）
     - ROM 未加载或暂停时跳过采集
     - 异常容错：单次采集失败仅记录警告，不中断循环
     - `UpdateParameters(sampleRate, samplesPerTick)` 公开方法供配置变更调用
-    - `StopAsync` 取消令牌 → `WaitAsync` 等待循环任务退出
-  - **依赖**：NESHostService（2.1）、AudioService（1.6）、EmulatorHub（3.2）、IEmulatorClient（3.1）
+    - `Start()` 由 Emulator.razor 调用，`StopAsync()` 由 Dispose() 调用（含 `_disposed` 守卫）
+  - **依赖**：NESHostService（2.1）、AudioService（1.6）
   - **完成时间**：2026-06-28
 
 - [x] **2.4 实现 `Services/SaveState/SaveStateService.cs`**
   - **文件**：`Services/SaveState/SaveStateService.cs`
   - **实现接口**：`ISaveStateService`（已定义）
   - **说明**：
-    - 即时存档：10 个槽位（0-9），`SaveToSlot(romId, slotIndex, stateData)` → 写入 `{ContentRoot}/data/state/{romId}_slot{n}.vns`，格式与 `State.ToBytes()` 一致（BLOCKHDR "VirtuaNES ST"）
+    - 即时存档：10 个槽位（0-9），`SaveToSlot(romId, slotIndex, stateData, gameName?, thumbnailBase64?, frameCount)` → 写入 `{ContentRoot}/data/state/{romId}_slot{n}.vns`，格式与 `State.ToBytes()` 一致
     - SRAM 电池存档：`SaveSRAM(romName, sramData)` → `{ContentRoot}/data/save/{romName}.sav`
     - FDS 磁盘：`SaveDISK(romName, diskData)` → `{ContentRoot}/data/save/{romName}.dsk`
     - 导出/导入：`ExportSlot()` → 返回完整 .vns 文件字节，`ImportSlot()` → 从字节恢复
-    - 维护槽位元数据（`{romId}_meta.json`）：缩略图引用、时间戳
+    - 维护槽位元数据（`{romId}_meta.json`）：缩略图 Base64、帧计数、时间戳
   - **依赖**：ISaveStateService（已定义）
   - **完成时间**：2026-06-28
 
 - [x] **2.5 实现 `Services/Background/AutoSaveService.cs`**
   - **文件**：`Services/Background/AutoSaveService.cs`
-  - **生命周期**：`IHostedService`（Singleton）
+  - **生命周期**：Scoped（非 IHostedService，由 Emulator.razor 管理）
   - **DI**：`INESHostService`, `ISaveStateService`
-  - **说明**：定时自动存档（每 N 分钟），保存到自动存档槽。
+  - **说明**：定时自动存档（180s 间隔），保存到槽位 9。含帧计数跳过（无变化不写入），无缩略图。
   - **依赖**：NESHostService（2.1）、SaveStateService（2.4）
   - **完成时间**：2026-06-28
 
@@ -217,7 +215,7 @@
 
 - [x] **3.3 完成 `Extensions/ServiceCollectionExtensions.cs`**
   - **文件**：`Extensions/ServiceCollectionExtensions.cs`
-  - **说明**：取消 `AddNesEmulatorServices()` 中所有 TODO 注释，注册全部已实现服务（参考 `架构设计.md` 第 6.1 节）。注册顺序：WebSoundDataBuffer → SupporterImpl → DebugerImpl → 6 个服务接口 → 3 个 HostedService。未实现的服务（ICheatService/IRoomService/NESInstanceManager）以 TODO 注释预留。
+  - **说明**：`AddNesEmulatorServices()` 注册全部已实现服务。Singleton 5 项（DebugerImpl、SupporterImpl、Configuration、RomStorage、SaveState），Scoped 7 项（WebSoundDataBuffer、Audio、InputPolling、NESHost、FrameTimer、AudioLoop、AutoSave）。待实现的服务（IRoomService）以 TODO 注释预留。
   - **依赖**：阶段零~二全部完成
   - **完成时间**：2026-06-28
 
@@ -236,17 +234,10 @@
   - **说明**：启动应用 → 上传 ROM → 加载成功 → Canvas 显示画面 → 听到音频 → 键盘操控 → 存档读档正常 → 暂停/复位功能正常。
   - **自动验证结果（2026-06-28）**：
     - ✅ `dotnet build` — 0 错误 / 0 警告
-    - ✅ `dotnet run` — 应用启动成功，3 个 IHostedService 正常初始化（FrameTimerService ~60fps / AudioLoopService 48000Hz / AutoSaveService 180s）
+    - ✅ `dotnet run` — 应用启动成功，3 个后台服务正常初始化（FrameTimerService ~60fps / AudioLoopService 48000Hz / AutoSaveService 180s）
     - ✅ DI 容器 — 全部 12 个服务解析成功，无运行时异常
     - ✅ HTTP — `/`, `/emulator`, `/library`, `/settings` 均返回 200
-    - ✅ 静态资源 — Blazor Server 框架、Bootstrap、4 个 JS 互操作模块正确加载
-  - **待手动验证**（需 ROM 文件 + 浏览器）：
-    - 🔲 ROM 上传 → 加载 → NES 实例创建
-    - 🔲 Canvas 画面渲染（PPU 帧缓冲 → RGBA → SignalR → 浏览器）
-    - 🔲 音频播放（APU → Channel → AudioLoop → SignalR → AudioWorklet）
-    - 🔲 键盘/手柄输入（Hub → InputPolling → ControllerState → NES）
-    - 🔲 即时存档/读档（SaveStateService 10 槽位）
-    - 🔲 暂停/复位/倍速功能
+    - ✅ 静态资源 — Blazor Server 框架、Bootstrap、JS 互操作模块正确加载
   - **依赖**：3.1-3.5 全部完成
   - **完成时间**：2026-06-28（自动验证通过，手动验证待 ROM 文件）
 
@@ -313,67 +304,56 @@
   - **依赖**：EmulatorHub（3.2）、MultiplayerHub（4.4）
 
 - [ ] **4.8 联机功能联调**
-  - **说明**：二浏览器窗口 → 创建房间 → 加入房间 → ROM 加载 → 开始游戏 → 双人同屏操作 → 画面一致 → 聊天消息 → 离开/重连 → 房主转移。
+  - **说明**：两浏览器窗口 → 创建房间 → 加入房间 → ROM 加载 → 开始游戏 → 双人同屏操作 → 画面一致 → 聊天消息 → 离开/重连 → 房主转移。
   - **依赖**：4.1-4.7 全部完成
 
 ---
 
 ## 阶段五：高级功能 + 打磨
 
-> 金手指、倒带、倍速/跳帧、NTSC/PAL 切换、FDS/NSF、4 人模式、观战、录像回放。
+> 倒带、倍速/跳帧、NTSC/PAL 切换、FDS/NSF、4 人模式、观战、录像回放。
 
-- [ ] **5.1 实现 `Services/Cheat/CheatService.cs`**
-  - **文件**：`Services/Cheat/CheatService.cs`
-  - **实现接口**：`ICheatService`（已定义）
-  - **DI**：`INESHostService`
-  - **说明**：操作 NES 内部 `m_CheatCode` 和 `m_GenieCode` 列表。`AddCheatCode(entry)` / `RemoveCheatCode(index)` / `ToggleCheatCode(index, enabled)` / `ClearAll()` / `GetAll()`。Game Genie：`AddGenieCode(string code)` / `RemoveGenieCode(index)`。支持 4 种作弊类型（ALWAYS/ONCE/GREATER/LESS）+ 1-4 字节数据长度。
-  - **依赖**：NESHostService（2.1）、ICheatService（已定义）
-
-- [ ] **5.2 CheatCodeProcess 每帧自动执行对接**
-  - **说明**：验证 `NES.EmulateFrame()` 内部自动调用 `CheatCodeProcess()` 和 `GenieCodeProcess()`，确认金手指生效无需额外处理。
-  - **依赖**：CheatService（5.1）
-
-- [ ] **5.3 快进/加速**
-  - **说明**：FrameTimerService 根据 `SpeedMultiplier` 每周期调用多次 `Tick()`（2x=2次, 3x=3次, 4x=4次）。支持 50%-400% 自定义速度。
+- [ ] **5.1 快进/加速**
+  - **说明**：FrameTimerService 分数累加器根据 `SpeedMultiplier` 实现倍速。支持 50%-400% 自定义速度。
   - **依赖**：FrameTimerService（2.2）、NESHostService（2.1）
 
-- [ ] **5.4 NTSC/PAL 切换**
+- [ ] **5.2 NTSC/PAL 切换**
   - **说明**：`SetVideoMode(bool pal)` 切换制式，动态调整 FrameTimerService 定时器间隔（NTSC ~16.67ms / PAL 20ms）。影响帧率和时序参数。
   - **依赖**：NESHostService（2.1）、FrameTimerService（2.2）
 
-- [ ] **5.5 跳帧逻辑**
+- [ ] **5.3 跳帧逻辑**
   - **说明**：FrameTimerService 帧预算补偿。当 `CfgEmulator.bAutoFrameSkip` 为 true 时，若上次 Tick 超时→累积延迟帧数→后续 Tick 跳过视频输出（`bDraw=false`）但继续 CPU 模拟。支持手动 0-9 档跳帧。
   - **依赖**：FrameTimerService（2.2）
 
-- [ ] **5.6 FDS 磁盘换面支持**
+- [ ] **5.4 FDS 磁盘换面支持**
   - **说明**：Mapper 20 游戏支持磁盘 A/B 面切换。检查 `data/bios/DISKSYS.ROM`（用户需自行提供 BIOS）。显示磁盘读写状态。
   - **依赖**：SupporterImpl（1.4）、NESHostService（2.1）
 
-- [ ] **5.7 NSF 音乐播放支持**
+- [ ] **5.5 NSF 音乐播放支持**
   - **说明**：NSF 格式解析（"NESM\x1A" 头），支持切换曲目，显示曲目信息（曲号/作者/版权）。
   - **依赖**：RomParser（0.2）、NESHostService（2.1）
 
-- [ ] **5.8 倒带功能**
+- [ ] **5.6 倒带功能**
   - **说明**：周期性自动保存状态到环形缓冲区（每 1-3 秒一个快照，保留最近 N 个）。`Rewind()` → 从环形缓冲区 `LoadState()` 回退。按键触发回退播放。
   - **依赖**：NESHostService（2.1）、SaveStateService（2.4）
 
-- [ ] **5.9 4 人模式输入**
+- [ ] **5.7 4 人模式输入**
   - **说明**：InputPollingService 支持多 `playerIndex`（0-3）聚合，`GetAggregatedState()` 将各连接的按钮标志按 playerIndex 合并到 `ControllerState.raw0/raw1/raw2/raw3`。`CfgEmulator.b4Player` 开关。
   - **依赖**：InputPollingService（1.7）
 
-- [ ] **5.10 联机观战模式**
+- [ ] **5.8 联机观战模式**
   - **说明**：额外人数位作为观众（Spectator），仅接收画面和音频广播，不参与输入。房间 `SpectatorIds` 列表管理。
   - **依赖**：RoomService（4.2）、MultiplayerHub（4.4）
 
-- [ ] **5.11 联机主机迁移**
+- [ ] **5.9 联机主机迁移**
   - **说明**：房主断开时自动将房主权限转移给第一个在线 Guest。转移逻辑：遍历 `Slots` 首个 `IsConnected` 非 Host 玩家 → 设置新 Host → `Clients.Group(roomId).HostChanged(newHostId)`。
   - **依赖**：RoomService（4.2）、MultiplayerHub（4.4）
 
-- [ ] **5.12 联机画面同步等待 / 延迟补偿**
+- [ ] **5.10 联机画面同步等待 / 延迟补偿**
   - **说明**：服务端缓冲 2-3 帧输入，牺牲极小延迟换取流畅体验。当某玩家延迟过高时显示等待状态。根据可用带宽动态调整画质和帧率（静止画面降低推送频率）。
   - **依赖**：联机帧循环（4.5）
 
-- [ ] **5.13 录像回放**
+- [ ] **5.11 录像回放**
   - **说明**：记录每帧 `ControllerState` 序列 → 序列化保存为 `.vmv` 文件。回放时按帧注入状态到 InputPollingService → 驱动 NES。支持快进、暂停、进度条拖动。
   - **依赖**：InputPollingService（1.7）、NESHostService（2.1）
 
@@ -421,7 +401,7 @@ info: CoreInit[0] ③ Supporter.Setup 完成 — 平台抽象层已就绪
 info: CoreInit[0] ④ 数据目录已就绪：...
 info: CoreInit[0] NES 核心初始化完成
 info: FrameTimerService[0] FrameTimerService 启动，帧间隔 16.67ms（~60fps）
-info: AudioLoopService[0] AudioLoopService 启动，采样率 48000Hz，每次 2048 采样
+info: AudioLoopService[0] AudioLoopService 启动，采样率 48000Hz，每次 1024 采样
 info: AutoSaveService[0] AutoSaveService 启动，间隔 180s，目标槽位 Slot#9
 ```
 
@@ -434,11 +414,11 @@ info: AutoSaveService[0] AutoSaveService 启动，间隔 180s，目标槽位 Slo
 | 阶段二 | 编写控制台测试程序 | 加载 ROM → 帧循环输出帧计数 → 存档读写 |
 | 阶段三 | `dotnet run --project YXS-NES-Blazor.Web` | ROM 上传→加载→Canvas 画面渲染→音频播放→键盘操作→存档读档 |
 | 阶段四 | 两浏览器窗口 | 创建/加入房间→双人联机同屏操作→聊天→断线重连 |
-| 阶段五 | 逐项功能测试 | 106 项功能（参考 `NES功能列表.md`）全部验收 |
+| 阶段五 | 逐项功能测试 | 98 项功能（参考 `NES功能列表.md`）全部验收 |
 
 ---
 
-> **总计：46 项任务，5 个阶段，6 个验证里程碑**
+> **总计：44 项任务，5 个阶段，6 个验证里程碑**
 >
 > 实施顺序严格遵循依赖链：阶段零 → 阶段一 → 阶段二 → 阶段三 → 阶段四 → 阶段五。
 > 每个阶段内序号越小的任务依赖越少，应优先实施。

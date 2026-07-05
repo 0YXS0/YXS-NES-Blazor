@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using YXS_NES_Blazor.Server.Models.Storage;
@@ -18,7 +19,7 @@ public class SaveStateService : ISaveStateService
     /// <summary>
     /// 槽位元数据缓存（romId → 槽位列表），应用运行期间的内存镜像。
     /// </summary>
-    private readonly Dictionary<string, List<SaveSlotInfo>> _slotMetaCache = new();
+    private readonly ConcurrentDictionary<string, List<SaveSlotInfo>> _slotMetaCache = new();
 
     private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
@@ -259,20 +260,23 @@ public class SaveStateService : ISaveStateService
     {
         var slots = LoadSlotMeta(romId);
 
-        // 覆盖已有槽位或新增
-        var existing = slots.Find(s => s.SlotIndex == slotIndex);
-        if (existing != null)
+        // 对单个 romId 的列表加锁（多线程可能同时操作同一 ROM 的不同槽位）
+        lock (slots)
         {
-            existing.SavedAt = info.SavedAt;
-            existing.FrameCount = info.FrameCount;
-            existing.GameName = info.GameName ?? existing.GameName;
-            existing.RomId = info.RomId ?? existing.RomId;
-            existing.FileSize = info.FileSize;
-            existing.ThumbnailData = info.ThumbnailData;
-        }
-        else
-        {
-            slots.Add(info);
+            var existing = slots.Find(s => s.SlotIndex == slotIndex);
+            if (existing != null)
+            {
+                existing.SavedAt = info.SavedAt;
+                existing.FrameCount = info.FrameCount;
+                existing.GameName = info.GameName ?? existing.GameName;
+                existing.RomId = info.RomId ?? existing.RomId;
+                existing.FileSize = info.FileSize;
+                existing.ThumbnailData = info.ThumbnailData;
+            }
+            else
+            {
+                slots.Add(info);
+            }
         }
 
         SaveSlotMeta(romId, slots);
@@ -284,7 +288,10 @@ public class SaveStateService : ISaveStateService
     private void RemoveSlotFromMeta(string romId, int slotIndex)
     {
         var slots = LoadSlotMeta(romId);
-        slots.RemoveAll(s => s.SlotIndex == slotIndex);
+        lock (slots)
+        {
+            slots.RemoveAll(s => s.SlotIndex == slotIndex);
+        }
         SaveSlotMeta(romId, slots);
     }
 
@@ -302,23 +309,19 @@ public class SaveStateService : ISaveStateService
         var metaPath = GetMetaFilePath(romId);
         if (!File.Exists(metaPath))
         {
-            var empty = new List<SaveSlotInfo>();
-            _slotMetaCache[romId] = empty;
-            return empty;
+            return _slotMetaCache.GetOrAdd(romId, _ => new List<SaveSlotInfo>());
         }
 
         try
         {
             var json = File.ReadAllText(metaPath);
             var slots = JsonSerializer.Deserialize<List<SaveSlotInfo>>(json, s_jsonOptions) ?? new List<SaveSlotInfo>();
-            _slotMetaCache[romId] = slots;
-            return slots;
+            return _slotMetaCache.GetOrAdd(romId, slots);
         }
-        catch
+        catch (Exception ex)
         {
-            var empty = new List<SaveSlotInfo>();
-            _slotMetaCache[romId] = empty;
-            return empty;
+            _logger.LogWarning(ex, "加载槽位元数据失败：{RomId}", romId);
+            return _slotMetaCache.GetOrAdd(romId, _ => new List<SaveSlotInfo>());
         }
     }
 
@@ -327,7 +330,7 @@ public class SaveStateService : ISaveStateService
     /// </summary>
     private void SaveSlotMeta(string romId, List<SaveSlotInfo> slots)
     {
-        // 更新内存缓存
+        // 更新内存缓存（ConcurrentDictionary 索引器线程安全）
         _slotMetaCache[romId] = slots;
 
         var metaPath = GetMetaFilePath(romId);
@@ -336,9 +339,10 @@ public class SaveStateService : ISaveStateService
             var json = JsonSerializer.Serialize(slots, s_jsonOptions);
             File.WriteAllText(metaPath, json);
         }
-        catch
+        catch (Exception ex)
         {
             // 尽力而为——内存缓存仍然有效
+            _logger.LogWarning(ex, "保存槽位元数据失败：{RomId}", romId);
         }
     }
 

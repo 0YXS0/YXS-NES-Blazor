@@ -37,8 +37,8 @@ public class NESHostService : INESHostService, IDisposable
     private volatile bool _isRunning;
     private volatile bool _isPaused;
     private volatile bool _isRomLoaded;
-    // 注：double 类型不能使用 volatile。读写为原子操作（在 64 位系统上），
-    // 此处的最坏情况是读到略微过期的值，可接受。
+    // double 在 x64 上通常原子对齐，但 C# 规范不保证。
+    // 此处最坏情况为读到撕裂的中间值（仅影响倍速显示），风险可接受。
     private double _speedMultiplier = 1.0;
     private uint _frameCount;
     private RomHeaderInfo? _currentRomInfo;
@@ -56,6 +56,12 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     private static readonly MethodInfo? s_setVideoModeMethod =
         typeof(NesCore).GetMethod("SetVideoMode", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    /// <summary>
+    /// 用于通过反射访问 <c>APU.m_bMute</c>（protected 字段）的 FieldInfo 缓存。
+    /// </summary>
+    private static readonly FieldInfo? s_apuMuteField =
+        typeof(VirtualNes.Core.APU).GetField("m_bMute", BindingFlags.Instance | BindingFlags.NonPublic);
 
     public NESHostService(
         ILogger<NESHostService> logger,
@@ -133,16 +139,16 @@ public class NESHostService : INESHostService, IDisposable
         if (_isRomLoaded)
             UnloadRom();
 
-        // 3. 将 ROM 写入临时文件
-        var tempDir = Path.GetTempPath();
-        _tempRomPath = Path.Combine(tempDir, $"nes_{romId}.nes");
-        await File.WriteAllBytesAsync(_tempRomPath, romBytes).ConfigureAwait(false);
-
-        // 4. 设置 SupporterImpl 的当前 ROM ID（OpenRom 回调使用）
-        _supporter.CurrentRomId = romId;
-
         try
         {
+            // 3. 将 ROM 写入临时文件
+            var tempDir = Path.GetTempPath();
+            _tempRomPath = Path.Combine(tempDir, $"nes_{romId}.nes");
+            await File.WriteAllBytesAsync(_tempRomPath, romBytes).ConfigureAwait(false);
+
+            // 4. 设置 SupporterImpl 的当前 ROM ID（OpenRom 回调使用）
+            _supporter.CurrentRomId = romId;
+
             // 5. 构造 NES 实例（同步调用）
             NesCore? newNes = null;
             await Task.Run(() =>
@@ -161,6 +167,22 @@ public class NESHostService : INESHostService, IDisposable
             {
                 _nes = newNes;
             }
+
+            // 6. 分配 RGBA 帧缓冲（256×224 可见区域）
+            _frameBuffer = new byte[VisibleWidth * VisibleHeight * 4];
+
+            // 7. 解析 ROM 头信息
+            _currentRomInfo = _romStorage.ParseRomHeader(romId);
+
+            _isRomLoaded = true;
+            _isPaused = false;
+            _isRunning = true;
+
+            _logger.LogInformation(
+                "ROM 加载成功：{RomId}，Mapper #{Mapper}，PRG={PrgSize}KB，CHR={ChrSize}KB",
+                romId, _currentRomInfo?.MapperNo, _currentRomInfo?.PrgRomSize, _currentRomInfo?.ChrRomSize);
+
+            return true;
         }
         catch (Exception ex)
         {
@@ -169,22 +191,6 @@ public class NESHostService : INESHostService, IDisposable
             CleanupTempFile();
             return false;
         }
-
-        // 6. 分配 RGBA 帧缓冲（256×224 可见区域）
-        _frameBuffer = new byte[VisibleWidth * VisibleHeight * 4];
-
-        // 7. 解析 ROM 头信息
-        _currentRomInfo = _romStorage.ParseRomHeader(romId);
-
-        _isRomLoaded = true;
-        _isPaused = false;
-        _isRunning = true;
-
-        _logger.LogInformation(
-            "ROM 加载成功：{RomId}，Mapper #{Mapper}，PRG={PrgSize}KB，CHR={ChrSize}KB",
-            romId, _currentRomInfo?.MapperNo, _currentRomInfo?.PrgRomSize, _currentRomInfo?.ChrRomSize);
-
-        return true;
     }
 
     /// <summary>
@@ -249,10 +255,9 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     public void Reset()
     {
-        if (_nes == null) return;
-
         lock (_nesLock)
         {
+            if (_nes == null) return;
             _nes.Reset();
         }
 
@@ -266,10 +271,9 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     public void SoftReset()
     {
-        if (_nes == null) return;
-
         lock (_nesLock)
         {
+            if (_nes == null) return;
             _nes.SoftReset();
         }
 
@@ -294,55 +298,60 @@ public class NESHostService : INESHostService, IDisposable
     /// </remarks>
     public void Tick()
     {
-        // 本地快照 _nes（避免 TOCTOU：UnloadRom 可能在 guard 和 lock 之间设置 _nes = null）
-        var nes = _nes;
-        if (!_isRomLoaded || _isPaused || nes == null)
+        try
         {
-            // 仅在状态首次变化时记录 Debug 日志，避免高频日志风暴
-            return;
-        }
-
-        // 0. 线程安全地读取直接控制器状态
-        ControllerState directState;
-        lock (_stateLock) { directState = _directState; }
-
-        lock (_nesLock)
-        {
-            // 双重检查：lock 内 _nes 可能已被 UnloadRom 置空
-            if (_nes == null)
+            // 本地快照 _nes（避免 TOCTOU：UnloadRom 可能在 guard 和 lock 之间设置 _nes = null）
+            var nes = _nes;
+            if (!_isRomLoaded || _isPaused || nes == null)
                 return;
 
-            // 1. 聚合输入：InputPollingService 的 SignalR 连接输入 OR 直接设置的控制器状态
-            var aggregated = _inputPolling.GetAggregatedState();
-            aggregated.raw0 |= directState.raw0;
-            aggregated.raw1 |= directState.raw1;
-            aggregated.raw2 |= directState.raw2;
-            aggregated.raw3 |= directState.raw3;
-            aggregated.valid |= directState.valid;
+            // 0. 线程安全地读取直接控制器状态
+            ControllerState directState;
+            lock (_stateLock) { directState = _directState; }
 
-            // 2. 注入 PAD 并执行一帧模拟
-            _nes.pad.Sync(aggregated);
-            _nes.EmulateFrame(true);
+            lock (_nesLock)
+            {
+                // 双重检查：lock 内 _nes 可能已被 UnloadRom 置空
+                if (_nes == null)
+                    return;
 
-            // 3. 音频处理：将本帧音频采样写入 WebSoundDataBuffer
-            //    dwSize = 采样率 / 帧率 × (位深/8) × 声道数
-            int sampleRate = _supporter.Config.sound.nRate;     // 默认 48000
-            int nBits = _supporter.Config.sound.nBits;           // 默认 8
-            int frameRate = _nes.nescfg.FrameRate;               // NTSC=60, PAL=50
-            uint dwSize = (uint)(sampleRate / frameRate * (nBits / 8));
-            _nes.apu.Process(_soundBuffer, dwSize);
+                // 1. 聚合输入：InputPollingService 的 SignalR 连接输入 OR 直接设置的控制器状态
+                var aggregated = _inputPolling.GetAggregatedState();
+                aggregated.raw0 |= directState.raw0;
+                aggregated.raw1 |= directState.raw1;
+                aggregated.raw2 |= directState.raw2;
+                aggregated.raw3 |= directState.raw3;
+                aggregated.valid |= directState.valid;
+
+                // 2. 注入 PAD 并执行一帧模拟
+                _nes.pad.Sync(aggregated);
+                _nes.EmulateFrame(true);
+
+                // 3. 音频处理：将本帧音频采样写入 WebSoundDataBuffer
+                //    dwSize = 采样率 / 帧率 × (位深/8) × 声道数
+                int sampleRate = _supporter.Config.sound.nRate;     // 默认 48000
+                int nBits = _supporter.Config.sound.nBits;           // 默认 8
+                int frameRate = _nes.nescfg.FrameRate;               // NTSC=60, PAL=50
+                uint dwSize = (uint)(sampleRate / frameRate * (nBits / 8));
+                _nes.apu.Process(_soundBuffer, dwSize);
+
+                // 4. 帧计数递增（锁内，避免数据竞争）
+                _frameCount++;
+            }
+
+            // 5. PPU 帧缓冲转换（使用本地快照，避免 ConvertFrameBuffer 访问 _nes 字段的 TOCTOU）
+            ConvertFrameBuffer(nes);
+
+            // 6. 触发帧就绪事件
+            var frameCopy = GetCurrentFramePixels();
+            if (frameCopy != null)
+                OnFrameReady?.Invoke(frameCopy);
         }
-
-        // 4. PPU 帧缓冲转换（可在锁外执行，不影响线程安全）
-        ConvertFrameBuffer();
-
-        // 5. 帧计数递增
-        _frameCount++;
-
-        // 6. 触发帧就绪事件（使用深拷贝避免订阅者异步读取时被下一帧覆盖）
-        var frameCopy = GetCurrentFramePixels();
-        if (frameCopy != null)
-            OnFrameReady?.Invoke(frameCopy);
+        catch (Exception ex)
+        {
+            // 捕获所有异常防止帧循环任务静默终止
+            _logger.LogError(ex, "Tick 异常：帧模拟失败");
+        }
     }
 
     // === 帧缓冲转换 ===
@@ -361,11 +370,12 @@ public class NESHostService : INESHostService, IDisposable
     /// 从 272×240 PPU 帧缓冲裁剪到 256×224 NES 可见区域（去除过扫描边框），
     /// 消除水平滚动时过扫描区域因 loopy_shift 变化造成的边缘抖动。
     /// </summary>
-    private unsafe void ConvertFrameBuffer()
+    /// <param name="nes">NES 实例快照（由调用方在锁内获取，避免 TOCTOU）</param>
+    private unsafe void ConvertFrameBuffer(NesCore nes)
     {
-        if (_nes == null) return;
+        if (nes == null) return;
 
-        var screenPtr = _nes.ppu.GetScreenPtr();
+        var screenPtr = nes.ppu.GetScreenPtr();
         if ((nint)screenPtr == 0) return;
 
         int srcStride = PPU.SCREEN_WIDTH;  // 272
@@ -434,10 +444,9 @@ public class NESHostService : INESHostService, IDisposable
     /// </param>
     public void SetRenderMethod(EnumRenderMethod method)
     {
-        if (_nes == null) return;
-
         lock (_nesLock)
         {
+            if (_nes == null) return;
             _nes.SetRenderMethod(method);
         }
 
@@ -454,21 +463,19 @@ public class NESHostService : INESHostService, IDisposable
     /// </remarks>
     public void SetVideoMode(bool pal)
     {
-        if (_nes == null) return;
-
-        if (s_setVideoModeMethod != null)
-        {
-            lock (_nesLock)
-            {
-                s_setVideoModeMethod.Invoke(_nes, [pal]);
-            }
-
-            _logger.LogInformation("制式切换为 {Mode}", pal ? "PAL" : "NTSC");
-        }
-        else
+        if (s_setVideoModeMethod == null)
         {
             _logger.LogWarning("SetVideoMode 不可用：NES 核心中未找到该方法");
+            return;
         }
+
+        lock (_nesLock)
+        {
+            if (_nes == null) return;
+            s_setVideoModeMethod.Invoke(_nes, [pal]);
+        }
+
+        _logger.LogInformation("制式切换为 {Mode}", pal ? "PAL" : "NTSC");
     }
 
     // === 存档 ===
@@ -479,10 +486,9 @@ public class NESHostService : INESHostService, IDisposable
     /// <returns>状态序列化后的字节数组，NES 未加载时返回 null</returns>
     public byte[]? GetSaveState()
     {
-        if (_nes == null) return null;
-
         lock (_nesLock)
         {
+            if (_nes == null) return null;
             return _nes.GetState().ToBytes();
         }
     }
@@ -493,14 +499,14 @@ public class NESHostService : INESHostService, IDisposable
     /// <param name="stateData"><see cref="GetSaveState"/> 保存的状态数据</param>
     public void LoadSaveState(byte[] stateData)
     {
-        if (_nes == null)
-        {
-            _logger.LogWarning("无法加载存档：NES 实例未初始化");
-            return;
-        }
-
         lock (_nesLock)
         {
+            if (_nes == null)
+            {
+                _logger.LogWarning("无法加载存档：NES 实例未初始化");
+                return;
+            }
+
             var state = new State();
             state.FromByte(stateData);
             _nes.LoadState(state);
@@ -520,6 +526,33 @@ public class NESHostService : INESHostService, IDisposable
     {
         UnloadRom();
         GC.SuppressFinalize(this);
+    }
+
+    // === 声道控制 ===
+
+    /// <inheritdoc />
+    public void SetChannelMute(int channel, bool muted)
+    {
+        lock (_nesLock)
+        {
+            if (_nes?.apu == null) return;
+            var muteArray = (bool[]?)s_apuMuteField?.GetValue(_nes.apu);
+            if (muteArray != null && channel < muteArray.Length)
+                muteArray[channel] = muted;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool GetChannelMute(int channel)
+    {
+        lock (_nesLock)
+        {
+            if (_nes?.apu == null) return false;
+            var muteArray = (bool[]?)s_apuMuteField?.GetValue(_nes.apu);
+            if (muteArray != null && channel < muteArray.Length)
+                return muteArray[channel];
+            return false;
+        }
     }
 
     // === 私有辅助方法 ===

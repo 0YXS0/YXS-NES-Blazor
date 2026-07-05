@@ -15,9 +15,6 @@ public interface IEmulatorClient
     /// <summary>帧画面数据就绪，包含 RGBA 像素数据</summary>
     Task FrameReady(byte[] pixelData);
 
-    /// <summary>音频 PCM 数据就绪</summary>
-    Task AudioReady(byte[] audioData);
-
     /// <summary>ROM 加载成功，返回 ROM 头信息</summary>
     Task RomLoaded(RomHeaderInfo info);
 

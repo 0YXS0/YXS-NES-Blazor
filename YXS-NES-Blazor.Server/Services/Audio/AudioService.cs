@@ -15,9 +15,6 @@ public class AudioService : IAudioService
     private readonly WebSoundDataBuffer _soundBuffer;
     private readonly INESHostService _nesHost;
 
-    /// <summary>声道静音标志（索引 0-15，对应 NES 5 声道 + 扩展声道）</summary>
-    private readonly bool[] _muted = new bool[16];
-
     /// <summary>声道音量值（0-200），默认 100</summary>
     private readonly int[] _volumes = new int[16];
 
@@ -30,8 +27,7 @@ public class AudioService : IAudioService
     }
 
     /// <summary>
-    /// 设置指定声道的静音状态。
-    /// 静音时保存当前音量，取消静音时恢复。
+    /// 设置指定声道的静音状态。直接写入 APU 层（APU 为唯一权威源）。
     /// </summary>
     /// <param name="channel">声道索引（0-15）</param>
     /// <param name="muted">true 静音，false 取消静音</param>
@@ -40,10 +36,7 @@ public class AudioService : IAudioService
         if (channel < 0 || channel >= 16)
             return;
 
-        if (muted == _muted[channel])
-            return;
-
-        _muted[channel] = muted;
+        _nesHost.SetChannelMute(channel, muted);
         _logger.LogDebug("声道 #{Channel} {Action}", channel, muted ? "静音" : "取消静音");
     }
 
@@ -63,11 +56,11 @@ public class AudioService : IAudioService
     }
 
     /// <summary>
-    /// 获取声道静音状态。
+    /// 获取声道静音状态。直接从 APU 读取（APU 为唯一权威源）。
     /// </summary>
     public bool IsMuted(int channel)
     {
-        return channel >= 0 && channel < 16 && _muted[channel];
+        return _nesHost.GetChannelMute(channel);
     }
 
     /// <summary>

@@ -26,6 +26,7 @@ public class AutoSaveService : IDisposable
     private int _intervalSeconds = DefaultIntervalSeconds;
     private int _autoSaveSlot = DefaultAutoSaveSlot;
     private uint _lastSavedFrameCount;
+    private string? _lastRomId;
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -146,6 +147,14 @@ public class AutoSaveService : IDisposable
         // ROM 未加载或已暂停时跳过
         if (!_nesHost.IsRomLoaded || _nesHost.IsPaused)
             return;
+
+        // ROM 切换自检测：发现切换时重置帧计数基准
+        var currentRomId = _supporter.CurrentRomId;
+        if (currentRomId != _lastRomId)
+        {
+            _lastSavedFrameCount = 0;
+            _lastRomId = currentRomId;
+        }
 
         // 帧计数无变化时跳过（模拟器空闲，无需重复写入）
         var currentFrame = _nesHost.FrameCount;
