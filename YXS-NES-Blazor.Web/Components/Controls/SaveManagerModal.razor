@@ -1,0 +1,126 @@
+@* 存档管理弹窗 — 卡片网格 5×2，显示缩略图+时间 *@
+
+@if (Visible)
+{
+    <div class="save-manager-backdrop" @onclick="HandleClose">
+        <div class="save-manager-modal" @onclick:stopPropagation="true">
+            @* 标题栏 *@
+            <div class="save-manager-header">
+                <span class="save-manager-title">
+                    💾 存档管理@(string.IsNullOrEmpty(GameName) ? "" : $" — {GameName}")
+                </span>
+                <button class="save-manager-close" @onclick="HandleClose" aria-label="关闭">✕</button>
+            </div>
+
+            @* 槽位卡片网格 *@
+            <div class="save-manager-grid">
+                @for (int i = 0; i < 10; i++)
+                {
+                    var index = i;
+                    var slot = GetSlot(index);
+                    var hasData = slot is not null;
+                    var isSelected = index == _selectedSlot;
+                    <div class="save-manager-card @(isSelected ? "selected" : "") @(!hasData ? "empty" : "")"
+                         @key="index"
+                         @onclick="() => SelectSlot(index)"
+    
+                         role="button" tabindex="0" title="@GetSlotTitle(slot, index)">
+                        @* 缩略图区 — CRT 小屏幕 *@
+                        <div class="save-manager-thumb">
+                            @if (hasData && !string.IsNullOrEmpty(slot!.ThumbnailData))
+                            {
+                                <SaveThumbnail @key="index" Base64Rgba="@slot.ThumbnailData" Width="128" Height="112" />
+                            }
+                            else
+                            {
+                                <div class="save-manager-thumb-placeholder">
+                                    <span class="save-manager-thumb-icon">@(hasData ? "💾" : "⬜")</span>
+                                </div>
+                            }
+                            @* 槽位号角标 *@
+                            <span class="save-manager-index">@index</span>
+                        </div>
+                        @* 保存时间 *@
+                        <div class="save-manager-time">
+                            @if (hasData)
+                            {
+                                @slot!.SavedAt.ToString("MM-dd\nHH:mm")
+                            }
+                            else
+                            {
+                                <span class="save-manager-time-empty">-  -</span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+
+            @* 选中提示 *@
+            <div class="save-manager-indicator">
+                当前槽位: <strong class="save-manager-selected">@_selectedSlot</strong>
+            </div>
+
+            @* 底部操作栏 *@
+            <div class="save-manager-footer">
+                <button class="save-action-btn save-btn-save"
+                        @onclick="() => OnSave.InvokeAsync()">
+                    💾 存档
+                </button>
+                <button class="save-action-btn save-btn-load"
+                        disabled="@(GetSlot(_selectedSlot) is null)"
+                        @onclick="() => OnLoad.InvokeAsync()">
+                    📂 读档
+                </button>
+                <button class="save-manager-delete-btn"
+                        disabled="@(GetSlot(_selectedSlot) is null)"
+                        @onclick="HandleDelete">
+                    🗑 删除
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string RomId { get; set; } = "";
+    [Parameter] public string? GameName { get; set; }
+    [Parameter] public List<SaveSlotInfo> Slots { get; set; } = new();
+    [Parameter] public int CurrentSlot { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnLoad { get; set; }
+    [Parameter] public EventCallback<int> OnSlotChange { get; set; }
+    [Parameter] public EventCallback<int> OnDelete { get; set; }
+
+    private int _selectedSlot;
+
+    protected override void OnParametersSet()
+    {
+        _selectedSlot = CurrentSlot;
+    }
+
+    private SaveSlotInfo? GetSlot(int index) =>
+        Slots.FirstOrDefault(s => s.SlotIndex == index);
+
+    private static string GetSlotTitle(SaveSlotInfo? slot, int index)
+        => slot is not null
+            ? $"槽位 {index} — {slot.SavedAt:yyyy-MM-dd HH:mm}"
+            : $"槽位 {index} — 空";
+
+    private void SelectSlot(int index)
+    {
+        _selectedSlot = index;
+        OnSlotChange.InvokeAsync(index);
+    }
+
+    private async Task HandleClose()
+    {
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task HandleDelete()
+    {
+        await OnDelete.InvokeAsync(_selectedSlot);
+    }
+}

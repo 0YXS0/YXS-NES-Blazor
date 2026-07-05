@@ -64,6 +64,19 @@ window.stopFitObserver = function () {
     }
 };
 
+// 从 base64 RGBA 数据渲染缩略图到 canvas
+window.renderSaveThumbnail = function (canvasRef, base64Rgba, w, h) {
+    const canvas = canvasRef;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const imgData = ctx.createImageData(w, h);
+    const bytes = atob(base64Rgba);
+    for (let i = 0; i < bytes.length && i < imgData.data.length; i++) {
+        imgData.data[i] = bytes.charCodeAt(i);
+    }
+    ctx.putImageData(imgData, 0, 0);
+};
+
 // 将 RGBA 帧数据渲染到临时 Canvas 并触发 PNG 下载
 window.downloadScreenshot = function (pixelData, width, height) {
     const canvas = document.createElement('canvas');

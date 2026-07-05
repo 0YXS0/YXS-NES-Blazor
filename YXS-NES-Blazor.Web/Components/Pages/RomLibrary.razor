@@ -79,17 +79,25 @@
                     <div class="library-grid">
                         @foreach (var rom in PagedRoms)
                         {
-                            <div class="cartridge-card @(IsFavorite(rom) ? "favorite" : "")"
-                                 @onclick="() => PlayRom(rom.RomId)"
+                            <div class="cartridge-card @(IsFavorite(rom) ? "favorite" : "") @(!rom.IsLoadable ? "incompatible" : "")"
+                                 @onclick="() => PlayRom(rom)"
                                  @onclick:preventDefault="false"
-                                 title="@(rom.GameName ?? rom.FileName)">
+                                 title="@GetRomTitle(rom)">
                                 @* 卡带顶部握持凹槽 *@
                                 <div class="cartridge-notch"></div>
+
+                                @* 不兼容标记 *@
+                                @if (!rom.IsLoadable)
+                                {
+                                    <div class="cartridge-error-badge" @onclick:stopPropagation="true" title="ROM 不兼容：文件损坏或 Mapper 未实现">
+                                        ⚠️ 不兼容
+                                    </div>
+                                }
 
                                 @* 卡带标签区 *@
                                 <div class="cartridge-label">
                                     <div class="cartridge-label-cover">
-                                        <span class="cartridge-label-icon">🎮</span>
+                                        <span class="cartridge-label-icon">@(rom.IsLoadable ? "🎮" : "💀")</span>
                                     </div>
                                     <div class="cartridge-label-title">@(rom.GameName ?? rom.FileName)</div>
                                     <div class="cartridge-label-meta">
@@ -125,8 +133,8 @@
                     <div class="library-list">
                         @foreach (var rom in PagedRoms)
                         {
-                            <div class="library-list-row @(IsFavorite(rom) ? "favorite" : "")"
-                                 @onclick="() => PlayRom(rom.RomId)">
+                            <div class="library-list-row @(IsFavorite(rom) ? "favorite" : "") @(!rom.IsLoadable ? "incompatible" : "")"
+                                 @onclick="() => PlayRom(rom)">
                                 <div class="list-row-icon">🎮</div>
                                 <div class="list-row-info">
                                     <div class="list-row-name">@(rom.GameName ?? rom.FileName)</div>
@@ -388,7 +396,13 @@
     private string FavoriteTitle(RomFileInfo rom) => IsFavorite(rom) ? "取消收藏" : "收藏";
     private string PageNumClass(int pg) => pg == _currentPage ? "active" : "";
 
-    private void PlayRom(string romId) => Nav.NavigateTo($"/emulator?rom={romId}");
+    private void PlayRom(RomFileInfo rom)
+    {
+        if (rom.IsLoadable) Nav.NavigateTo($"/emulator?rom={rom.RomId}");
+    }
+
+    private static string GetRomTitle(RomFileInfo rom)
+        => (rom.GameName ?? rom.FileName) + (rom.IsLoadable ? "" : " [不兼容]");
 
     private void ToggleFavorite(RomFileInfo rom)
     {

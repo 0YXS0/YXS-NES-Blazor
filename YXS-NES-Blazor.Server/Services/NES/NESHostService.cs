@@ -138,16 +138,17 @@ public class NESHostService : INESHostService, IDisposable
         _tempRomPath = Path.Combine(tempDir, $"nes_{romId}.nes");
         await File.WriteAllBytesAsync(_tempRomPath, romBytes).ConfigureAwait(false);
 
+        // 4. 设置 SupporterImpl 的当前 ROM ID（OpenRom 回调使用）
+        _supporter.CurrentRomId = romId;
+
         try
         {
-            // 4. 构造 NES 实例（同步调用）
-            //    注：CurrentRomId 在锁内设置，避免多电路并发时的竞争条件
+            // 5. 构造 NES 实例（同步调用）
             NesCore? newNes = null;
             await Task.Run(() =>
             {
                 lock (_nesLock)
                 {
-                    _supporter.CurrentRomId = romId;
                     newNes = new NesCore(_tempRomPath);
                     _frameCount = 0;
                 }

@@ -2594,66 +2594,85 @@ h1:focus { outline: none; }
 }
 
 /* ============================================
-   存档面板 — NES 卡带槽位网格
+   存档面板 — 单排卡片 + 左右翻页
    ============================================ */
 
-.save-state-grid {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 0.4rem;
-    margin-bottom: 0.75rem;
+.save-state-panel { width: 100%; display: flex; flex-direction: column; }
+
+/* 翻页区域 */
+.save-state-pages { display: flex; align-items: center; gap: 0.4rem; }
+.save-page-btn {
+    flex-shrink: 0; width: 28px; height: 60px;
+    background: #1a1a1a; border: 1px solid #333; border-radius: 4px;
+    color: #666; font-size: 0.9rem; cursor: pointer; display: flex;
+    align-items: center; justify-content: center; transition: color 0.15s, background 0.15s;
+}
+.save-page-btn:hover:not(.disabled) { color: var(--nes-cream); background: #222; }
+.save-page-btn.disabled { opacity: 0.2; cursor: default; }
+
+/* 存档卡片 — 单排 */
+.save-card {
+    flex: 1; background: #1a1a1a; border: 2px solid #2a2a2a;
+    border-radius: 6px; overflow: hidden; cursor: pointer;
+    transition: border-color 0.2s;
+}
+.save-card:hover { border-color: var(--nes-red); }
+.save-card.has-data { border-color: #3a3a3a; }
+.save-card.empty { opacity: 0.45; }
+
+/* 缩略图 */
+.save-card-thumb {
+    position: relative; width: 100%; aspect-ratio: 256/224;
+    background: #0a0a0a; display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.save-thumb-img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.save-thumb-placeholder { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+.save-thumb-icon { font-size: 1.5rem; opacity: 0.25; }
+.save-card-index {
+    position: absolute; top: 2px; left: 4px; background: rgba(0,0,0,0.75);
+    color: #888; font-size: 0.6rem; font-weight: bold; padding: 1px 5px; border-radius: 2px;
 }
 
-.save-slot {
-    aspect-ratio: 1;
-    border: 2px solid #2a2a2a;
-    border-radius: 4px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.65rem;
-    cursor: pointer;
-    transition: all 0.12s;
-    color: #444;
-    background: #0d0d0d;
-    position: relative;
-}
+/* 信息区 */
+.save-card-info { padding: 0.35rem 0.5rem; }
+.save-card-name { font-size: 0.7rem; color: #ccc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.save-card-time { font-size: 0.6rem; color: #666; margin-top: 1px; font-family: 'Courier New', monospace; }
+.save-card .empty-text { color: #444; font-size: 0.7rem; text-align: center; padding: 0.6rem 0; }
+.save-empty-hint { color: #444; font-size: 0.7rem; text-align: center; padding: 1rem; }
 
-.save-slot:hover {
-    border-color: #555;
-    background: #141414;
+/* 槽位指示器 */
+.save-page-dots { display: flex; justify-content: center; gap: 6px; padding: 0.5rem 0; }
+.save-page-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #2a2a2a;
+    cursor: pointer; transition: background 0.15s;
 }
+.save-page-dot.active { background: var(--nes-red); }
+.save-page-dot.has-data { background: #555; }
+.save-page-dot.has-data.active { background: var(--nes-red); }
 
-.save-slot.active {
-    border-color: var(--nes-red);
-    background: rgba(229, 37, 33, 0.08);
-    color: var(--nes-red);
+/* 默认存档面板（未加载 ROM 时） */
+.default-save-panel { padding: 1rem 1.5rem; overflow: hidden; }
+.default-save-header { text-align: center; margin-bottom: 0.75rem; }
+.default-save-title { font-size: 1.1rem; color: var(--nes-cream); display: block; }
+.default-save-subtitle { font-size: 0.7rem; color: #555; }
+.default-save-grid { display: flex; flex-direction: column; gap: 0.5rem; max-height: calc(100vh - 200px); overflow-y: auto; }
+.default-save-card {
+    display: flex; background: #141414; border: 2px solid #2a2a2a; border-radius: 6px;
+    overflow: hidden; cursor: pointer; transition: border-color 0.2s; height: 80px;
 }
-
-.save-slot.has-data {
-    border-color: #444;
-    color: var(--nes-cream-muted);
+.default-save-card:hover { border-color: var(--nes-red); }
+.default-save-card.has-thumb { border-color: #333; }
+.default-save-thumb-wrap { width: 90px; height: 80px; flex-shrink: 0; background: #0a0a0a; overflow: hidden; }
+.default-save-thumb-wrap canvas { width: 100% !important; height: 100% !important; }
+.default-save-thumb-placeholder {
+    width: 90px; height: 80px; background: #0a0a0a; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 1.5rem; opacity: 0.3;
 }
+.default-save-info { padding: 0.5rem 0.6rem; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+.default-save-name { font-size: 0.75rem; color: #bbb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.default-save-time { font-size: 0.62rem; color: #555; margin-top: 3px; }
 
-.save-slot .slot-index {
-    font-family: var(--nes-font-display);
-    font-size: 0.7rem;
-    font-weight: 400;
-}
-
-.save-slot .slot-time {
-    font-size: 0.62rem;
-    color: #444;
-    margin-top: 1px;
-    font-family: 'Courier New', monospace;
-}
-
-.save-slot.has-data .slot-time {
-    color: var(--nes-gold);
-}
-
-/* 存档操作按钮容器 */
+/* 存档操作按钮 */
 .save-actions {
     display: flex;
     gap: 0.35rem;
@@ -2699,6 +2718,285 @@ h1:focus { outline: none; }
 .save-action-btn.save-btn-import:hover {
     color: var(--nes-cream-muted);
     border-color: #444;
+}
+
+/* ============================================
+   存档管理弹窗 — 卡片网格 5×2
+   签名元素: 带扫描线的 CRT 小屏幕卡片网格，
+             每张卡片都是一台微型老式电视
+   ============================================ */
+
+/* 遮罩层 */
+.save-manager-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.75);
+    z-index: 1050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: sm-fade-in 0.15s ease-out;
+}
+
+@keyframes sm-fade-in {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+/* 弹窗主体 — CRT 显示器造型 */
+.save-manager-modal {
+    background: linear-gradient(180deg, #141414 0%, #0d0d0d 100%);
+    border: 3px solid #2a2a2a;
+    border-radius: 12px;
+    box-shadow:
+        inset 0 0 80px rgba(0, 0, 0, 0.6),
+        0 0 50px rgba(229, 37, 33, 0.1),
+        0 12px 48px rgba(0, 0, 0, 0.6);
+    width: 90%;
+    max-width: 920px;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 0;
+    animation: sm-scale-in 0.2s ease-out;
+}
+
+@keyframes sm-scale-in {
+    from { transform: scale(0.95); opacity: 0; }
+    to   { transform: scale(1);    opacity: 1; }
+}
+
+/* 标题栏 */
+.save-manager-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid #2a2a2a;
+}
+
+.save-manager-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.75rem;
+    color: var(--nes-cream);
+    letter-spacing: 0.05em;
+}
+
+.save-manager-close {
+    background: none;
+    border: 1px solid #333;
+    color: #666;
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+.save-manager-close:hover {
+    color: var(--nes-cream);
+    border-color: var(--nes-red);
+}
+
+/* 卡片网格 — 5 列 × 2 行 */
+.save-manager-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.75rem;
+    padding: 1.25rem 1.5rem;
+}
+
+/* 单张卡片 */
+.save-manager-card {
+    background: #1a1a1a;
+    border: 2px solid #2a2a2a;
+    border-radius: 6px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
+}
+
+.save-manager-card:hover {
+    border-color: #555;
+}
+
+.save-manager-card:focus-visible {
+    outline: 2px solid var(--nes-red);
+    outline-offset: 1px;
+}
+
+/* 选中 — 红色高亮 + 微光 */
+.save-manager-card.selected {
+    border-color: var(--nes-red);
+    box-shadow: 0 0 12px var(--nes-red-glow);
+}
+
+/* 空槽位 */
+.save-manager-card.empty {
+    opacity: 0.35;
+}
+
+.save-manager-card.empty:hover {
+    opacity: 0.55;
+}
+
+/* 缩略图区 — CRT 小屏幕效果 */
+.save-manager-thumb {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 256 / 224;
+    background: #0a0a0a;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+/* CRT 扫描线叠加 */
+.save-manager-thumb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.06) 2px,
+        rgba(0, 0, 0, 0.06) 4px
+    );
+    pointer-events: none;
+    z-index: 2;
+}
+
+.save-manager-thumb canvas {
+    width: 100% !important;
+    height: 100% !important;
+    image-rendering: pixelated;
+    object-fit: cover;
+}
+
+.save-manager-thumb-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+}
+
+.save-manager-thumb-icon {
+    font-size: 1.3rem;
+    opacity: 0.2;
+}
+
+/* 槽位号角标 */
+.save-manager-index {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    background: rgba(0, 0, 0, 0.8);
+    color: #888;
+    font-size: 0.55rem;
+    font-weight: bold;
+    padding: 1px 5px;
+    border-radius: 2px;
+    z-index: 3;
+    line-height: 1.4;
+}
+
+/* 保存时间 */
+.save-manager-time {
+    font-size: 0.58rem;
+    color: #666;
+    font-family: 'Courier New', monospace;
+    text-align: center;
+    padding: 0.35rem 0.25rem;
+    white-space: pre-line;
+    line-height: 1.3;
+    min-height: 2.3em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.save-manager-time-empty {
+    color: #444;
+}
+
+/* 选中槽位指示器 */
+.save-manager-indicator {
+    text-align: center;
+    font-size: 0.65rem;
+    color: #555;
+    padding: 0.35rem 0;
+}
+
+.save-manager-selected {
+    color: var(--nes-red);
+    font-family: 'Courier New', monospace;
+}
+
+/* 底部操作栏 */
+.save-manager-footer {
+    display: flex;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.25rem 1.25rem;
+    border-top: 1px solid #2a2a2a;
+}
+
+/* 删除按钮 */
+.save-manager-delete-btn {
+    font-size: 0.65rem;
+    padding: 0.35rem 0.65rem;
+    border: 1px solid #2a2a2a;
+    border-radius: 3px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: transform 0.04s, box-shadow 0.04s, color 0.15s, border-color 0.15s;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+    background: #1a1a1a;
+    color: #555;
+}
+
+.save-manager-delete-btn:hover:not(:disabled) {
+    color: var(--nes-red);
+    border-color: var(--nes-red);
+}
+
+.save-manager-delete-btn:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+}
+
+.save-manager-delete-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+/* 移动端适配 */
+@media (max-width: 600px) {
+    .save-manager-modal {
+        width: 95%;
+        max-width: none;
+        border-radius: 8px;
+    }
+
+    .save-manager-grid {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.4rem;
+        padding: 0.75rem;
+    }
+
+    .save-manager-title {
+        font-size: 0.6rem;
+    }
+
+    .save-manager-time {
+        font-size: 0.52rem;
+    }
 }
 
 /* ============================================

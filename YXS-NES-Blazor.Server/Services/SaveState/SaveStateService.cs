@@ -42,10 +42,7 @@ public class SaveStateService : ISaveStateService
     /// <summary>
     /// 将状态数据保存到指定槽位。写入 .vns 文件并更新槽位元数据。
     /// </summary>
-    /// <param name="romId">ROM 标识符</param>
-    /// <param name="slotIndex">槽位编号（0-9）</param>
-    /// <param name="stateData">序列化后的状态数据</param>
-    public void SaveToSlot(string romId, int slotIndex, byte[] stateData)
+    public void SaveToSlot(string romId, int slotIndex, byte[] stateData, string? gameName = null, string? thumbnailBase64 = null, long frameCount = 0)
     {
         if (slotIndex < 0 || slotIndex > 9)
             throw new ArgumentOutOfRangeException(nameof(slotIndex), "槽位索引必须在 0-9 之间。");
@@ -61,7 +58,11 @@ public class SaveStateService : ISaveStateService
         {
             SlotIndex = slotIndex,
             SavedAt = DateTime.Now,
-            FileSize = stateData.Length
+            FrameCount = frameCount,
+            FileSize = stateData.Length,
+            GameName = gameName,
+            RomId = romId,
+            ThumbnailData = thumbnailBase64
         });
 
         _logger.LogDebug(
@@ -267,6 +268,7 @@ public class SaveStateService : ISaveStateService
             existing.GameName = info.GameName ?? existing.GameName;
             existing.RomId = info.RomId ?? existing.RomId;
             existing.FileSize = info.FileSize;
+            existing.ThumbnailData = info.ThumbnailData;
         }
         else
         {

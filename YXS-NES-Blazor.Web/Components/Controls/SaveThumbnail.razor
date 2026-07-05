@@ -1,0 +1,38 @@
+@* 存档缩略图组件 — 从 base64 RGBA 渲染到 canvas *@
+
+<canvas @ref="_canvasRef" width="@Width" height="@Height"
+        class="save-thumb-canvas" style="width:100%;height:100%;object-fit:cover;image-rendering:pixelated;">
+</canvas>
+
+@inject IJSRuntime JS
+
+@code {
+    [Parameter] public string? Base64Rgba { get; set; }
+    [Parameter] public int Width { get; set; } = 128;
+    [Parameter] public int Height { get; set; } = 112;
+
+    private ElementReference _canvasRef;
+    private string? _lastRendered;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (string.IsNullOrEmpty(Base64Rgba))
+            return;
+
+        // 数据未变化则跳过重复渲染
+        if (Base64Rgba == _lastRendered)
+            return;
+
+        _lastRendered = Base64Rgba;
+
+        try
+        {
+            await JS.InvokeVoidAsync("renderSaveThumbnail", _canvasRef, Base64Rgba, Width, Height);
+        }
+        catch (JSException)
+        {
+            // base64 数据损坏时静默失败，防止 Blazor Circuit 崩溃
+            _lastRendered = null;
+        }
+    }
+}

@@ -9,6 +9,7 @@ public interface IRomStorageService
     List<RomFileInfo> GetRomList();
     RomFileInfo? GetRomInfo(string romId);
     Task DeleteRomAsync(string romId);
+    void MarkAsFailed(string romId);
     RomHeaderInfo? ParseRomHeader(string romId);
     byte[]? GetRomBytes(string romId);
 }

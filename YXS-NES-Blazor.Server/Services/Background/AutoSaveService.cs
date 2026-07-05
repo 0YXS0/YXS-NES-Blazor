@@ -29,6 +29,7 @@ public class AutoSaveService : IDisposable
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
+    private bool _disposed;
 
     /// <summary>
     /// 自动存档间隔（秒）。运行时修改后将在下一周期生效（触发 PeriodicTimer 重建）。
@@ -79,9 +80,10 @@ public class AutoSaveService : IDisposable
     /// </summary>
     public async Task StopAsync()
     {
+        if (_disposed) return;
         _logger.LogInformation("AutoSaveService 正在停止...");
 
-        _cts?.Cancel();
+        try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
 
         if (_loopTask != null)
         {
@@ -169,7 +171,7 @@ public class AutoSaveService : IDisposable
             }
 
             // 写入自动存档槽位
-            _saveStateService.SaveToSlot(romId, _autoSaveSlot, stateData);
+            _saveStateService.SaveToSlot(romId, _autoSaveSlot, stateData, frameCount: currentFrame);
             _lastSavedFrameCount = currentFrame;
 
             _logger.LogDebug(
@@ -186,7 +188,9 @@ public class AutoSaveService : IDisposable
 
     public void Dispose()
     {
-        _cts?.Cancel();
+        if (_disposed) return;
+        _disposed = true;
+        try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
         _cts?.Dispose();
         GC.SuppressFinalize(this);
     }

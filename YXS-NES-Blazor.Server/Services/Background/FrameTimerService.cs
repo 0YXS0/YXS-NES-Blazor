@@ -44,6 +44,7 @@ public class FrameTimerService : IDisposable
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
+    private bool _disposed;
 
     public FrameTimerService(ILogger<FrameTimerService> logger, INESHostService nesHost)
     {
@@ -70,9 +71,10 @@ public class FrameTimerService : IDisposable
     /// </summary>
     public async Task StopAsync()
     {
+        if (_disposed) return;
         _logger.LogInformation("FrameTimerService 正在停止...");
 
-        _cts?.Cancel();
+        try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
 
         if (_loopTask != null)
         {
@@ -193,7 +195,9 @@ public class FrameTimerService : IDisposable
 
     public void Dispose()
     {
-        _cts?.Cancel();
+        if (_disposed) return;
+        _disposed = true;
+        try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
         _cts?.Dispose();
         GC.SuppressFinalize(this);
     }

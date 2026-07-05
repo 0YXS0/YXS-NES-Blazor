@@ -364,3 +364,4 @@ MigrationBackup/
 FodyWeavers.xsd
 /YXS-NES-Blazor.Web/data/roms/roms_metadata.json
 /YXS-NES-Blazor.Web/data/config/emulator.json
+*.stackdump

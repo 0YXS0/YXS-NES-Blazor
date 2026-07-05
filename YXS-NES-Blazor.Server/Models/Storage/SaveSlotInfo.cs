@@ -8,4 +8,6 @@ public class SaveSlotInfo
     public string? GameName { get; set; }
     public string? RomId { get; set; }
     public int FileSize { get; set; }
+    /// <summary>存档缩略图（Base64 PNG，256×224 可见区域缩小至 ~128×112）</summary>
+    public string? ThumbnailData { get; set; }
 }

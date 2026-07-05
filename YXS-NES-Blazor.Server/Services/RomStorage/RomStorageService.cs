@@ -144,6 +144,20 @@ public class RomStorageService : IRomStorageService
     }
 
     /// <summary>
+    /// 标记 ROM 为加载失败（不兼容的 Mapper 或损坏的文件）。
+    /// 失败 ROM 保留在库中但显示错误标识，用户可手动删除。
+    /// </summary>
+    public void MarkAsFailed(string romId)
+    {
+        if (_romIndex.TryGetValue(romId, out var info))
+        {
+            info.IsLoadable = false;
+            SaveMetadata();
+            _logger.LogWarning("ROM 已标记为不兼容：{RomId}，{GameName}", romId, info.GameName);
+        }
+    }
+
+    /// <summary>
     /// 删除 ROM：清除内存缓存 → 删除磁盘文件 → 更新元数据索引。
     /// </summary>
     public Task DeleteRomAsync(string romId)

@@ -47,6 +47,7 @@ public class AudioLoopService : IDisposable
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
+    private bool _disposed;
 
     public AudioLoopService(
         ILogger<AudioLoopService> logger,
@@ -77,9 +78,11 @@ public class AudioLoopService : IDisposable
     /// </summary>
     public async Task StopAsync()
     {
+        if (_disposed) return;
         _logger.LogInformation("AudioLoopService 正在停止...");
 
-        _cts?.Cancel();
+        try { _cts?.Cancel(); }
+        catch (ObjectDisposedException) { /* CTS 已释放 */ }
 
         if (_loopTask != null)
         {
@@ -188,7 +191,9 @@ public class AudioLoopService : IDisposable
 
     public void Dispose()
     {
-        _cts?.Cancel();
+        if (_disposed) return;
+        _disposed = true;
+        try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
         _cts?.Dispose();
         GC.SuppressFinalize(this);
     }

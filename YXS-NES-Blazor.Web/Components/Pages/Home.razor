@@ -139,6 +139,7 @@
     protected override void OnInitialized()
     {
         _recentRoms = RomStorage.GetRomList()
+            .Where(r => r.IsLoadable)
             .OrderByDescending(r => r.UploadedAt)
             .Take(5)
             .ToList();

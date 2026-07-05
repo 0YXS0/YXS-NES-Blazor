@@ -5,14 +5,15 @@
          @ondragover="OnDragOver"
          @ondragleave="() => _isDragOver = false"
          @ondrop="OnDrop"
-         @onclick="OpenFilePicker"
-         style="padding:2rem;cursor:pointer;">
+         style="padding:2rem;cursor:pointer;position:relative;">
         <div style="text-align:center;">
             <div style="font-size:2.5rem;opacity:0.3;">📁</div>
             <p style="margin:0.5rem 0 0;color:var(--nes-cream-muted);font-size:0.85rem;">拖拽 ROM 文件到此处</p>
             <p style="color:#444;font-size:0.7rem;margin:0.25rem 0 0;">或点击选择文件</p>
         </div>
-        <InputFile OnChange="OnFileSelected" accept=".nes,.fds,.nsf" hidden @ref="_fileInput" />
+        @* 透明覆盖层：点击任意位置触发文件选择，无需 JS *@
+        <InputFile OnChange="OnFileSelected" accept=".nes,.fds,.nsf"
+                   style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
     </div>
 
     @if (_isUploading)
@@ -41,34 +42,15 @@
     private bool _isDragOver;
     private bool _isUploading;
     private string? _error;
-    private InputFile? _fileInput;
 
     private void OnDragOver(DragEventArgs e)
     {
         _isDragOver = true;
-        e.DataTransfer!.DropEffect = "copy";
     }
 
     private async Task OnDrop(DragEventArgs e)
     {
         _isDragOver = false;
-        // Blazor 限制：拖拽的文件需要通过 JS 互操作获取
-        // 作为简化处理，拖拽后触发文件选择器
-        // 完整拖拽支持需要 JS 互操作（后续阶段实现）
-        OpenFilePicker();
-    }
-
-    private void OpenFilePicker()
-    {
-        // 通过 JS 触发隐藏的 InputFile 点击
-        _ = TriggerFileInputAsync();
-    }
-
-    private async Task TriggerFileInputAsync()
-    {
-        // 使用 JS 点击隐藏的 file input
-        // TODO: 阶段二 — 实现 JS 触发，目前点击 drop zone 即可触发
-        await Task.CompletedTask;
     }
 
     private async Task OnFileSelected(InputFileChangeEventArgs e)

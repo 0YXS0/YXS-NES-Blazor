@@ -22,10 +22,44 @@
             }
             else
             {
-                <div class="rom-placeholder">
-                    <div class="placeholder-icon">🎮</div>
-                    <p>请先加载 ROM 文件</p>
-                    <RomUploader OnUploaded="OnRomUploaded" />
+                @* 未加载 ROM 时默认显示存档管理 *@
+                <div class="default-save-panel">
+                    <div class="default-save-header">
+                        <span class="default-save-title">存档管理</span>
+                        <span class="default-save-subtitle">选择一个存档继续游戏</span>
+                    </div>
+                    <div class="default-save-grid">
+                        @foreach (var rom in _allSaveRomSlots)
+                        {
+                            var latest = rom.Value.OrderByDescending(s => s.SavedAt).First();
+                            <div class="default-save-card @(!string.IsNullOrEmpty(latest.ThumbnailData) ? "has-thumb" : "")"
+                                 @onclick="() => LoadRom(rom.Key)"
+                                 title="@(latest.GameName ?? rom.Key) — @latest.SavedAt:yyyy-MM-dd HH:mm">
+                                <div class="default-save-thumb-wrap">
+                                    @if (!string.IsNullOrEmpty(latest.ThumbnailData))
+                                    {
+                                        <SaveThumbnail Base64Rgba="latest.ThumbnailData" />
+                                    }
+                                    else
+                                    {
+                                        <div class="default-save-thumb-placeholder">💾</div>
+                                    }
+                                </div>
+                                <div class="default-save-info">
+                                    <div class="default-save-name">@(latest.GameName ?? "未知")</div>
+                                    <div class="default-save-time">@latest.SavedAt.ToString("yyyy-MM-dd HH:mm")</div>
+                                </div>
+                            </div>
+                        }
+                        @if (!_allSaveRomSlots.Any())
+                        {
+                            <div class="rom-placeholder" style="grid-column: 1/-1;">
+                                <div class="placeholder-icon">🎮</div>
+                                <p>还没有存档记录</p>
+                                <RomUploader OnUploaded="OnRomUploaded" />
+                            </div>
+                        }
+                    </div>
                 </div>
             }
         </div>
@@ -86,6 +120,18 @@
         <ShortcutReferenceModal OnClose="() => _showShortcuts = false" />
     }
 
+    @* 存档管理弹窗 *@
+    <SaveManagerModal Visible="_showSaveManager"
+                      RomId="@_romId"
+                      GameName="@(_romInfo?.GameName)"
+                      Slots="@_saveSlots"
+                      CurrentSlot="@_currentSlot"
+                      OnClose="CloseSaveManager"
+                      OnSave="HandleSaveState"
+                      OnLoad="HandleLoadState"
+                      OnSlotChange="s => _currentSlot = s"
+                      OnDelete="HandleDeleteSlot" />
+
     @* 错误提示 *@
     <ErrorToast @ref="_errorToast" />
 </div>
@@ -109,6 +155,8 @@
     private bool _sidePanelCollapsed = true;
     private bool _isMobile;
     private bool _showShortcuts;
+    private bool _showSaveManager;
+    private bool _modalAutoPaused;
     private string _activePanel = "";
     private string _romId = "";
     private int _canvasScale = 0;
@@ -119,6 +167,7 @@
     private byte[]? _currentFrame;
     private RomHeaderInfo? _romInfo;
     private List<SaveSlotInfo> _saveSlots = new();
+    private Dictionary<string, List<SaveSlotInfo>> _allSaveRomSlots = new();
     private List<CheatCodeEntry> _cheatCodes = new();
     private DotNetObjectReference<Emulator>? _dotNetRef;
     private ErrorToast _errorToast = default!;
@@ -170,7 +219,6 @@
     protected override void OnInitialized()
     {
         _currentInstance.Value = new WeakReference<Emulator>(this);
-        if (!string.IsNullOrEmpty(rom)) _ = LoadRom(rom);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -180,7 +228,6 @@
             _dotNetRef = DotNetObjectReference.Create(this);
 
             // 先订阅服务事件（确保即使 JS 调用失败，帧/音频也能接收）
-            // 但帧推送延迟到 _canvasReady 为 true
             if (!_eventsSubscribed)
             {
                 NesHost.OnFrameReady += OnFrameFromService;
@@ -192,6 +239,12 @@
             FrameTimer.Start();
             AudioLoop.Start();
             AutoSave.Start();
+
+            // 加载所有 ROM 的存档元数据（默认存档管理界面使用）
+            LoadAllSaveSlots();
+
+            // 从 URL 参数加载 ROM（电路已就绪，避免 SSR 预渲染时 Scoped 服务未就绪）
+            if (!string.IsNullOrEmpty(rom)) _ = LoadRom(rom);
 
             try
             {
@@ -217,7 +270,7 @@
 
     // ===== ROM 加载 =====
 
-    private async Task LoadRom(string romId)
+    private async Task<bool> LoadRom(string romId)
     {
         try
         {
@@ -228,7 +281,7 @@
             if (!success)
             {
                 _errorToast.Show("ROM 加载失败", "NES 实例创建失败，请检查 ROM 文件是否完整。");
-                return;
+                return false;
             }
 
             _romInfo = NesHost.CurrentRomInfo;
@@ -239,21 +292,31 @@
             _lastFpsTime = DateTime.Now;
 
             // 关键：触发重渲染使 Canvas 组件挂载到 DOM
-            // （LoadRom 是 fire-and-forget 异步方法，Blazor 不会自动检测其状态变更）
             await InvokeAsync(StateHasChanged);
+            return true;
         }
         catch (Exception ex)
         {
             _errorToast.Show("ROM 加载失败", ex.Message);
+            return false;
         }
     }
 
     private async Task OnRomUploaded(RomUploadResult result)
     {
         if (result.Success && result.RomId is not null)
-            await LoadRom(result.RomId);
+        {
+            var loaded = await LoadRom(result.RomId);
+            if (!loaded)
+            {
+                // NES 实例创建失败 → 在库中标记为不兼容，保留供用户查看/删除
+                RomStorage.MarkAsFailed(result.RomId);
+            }
+        }
         else
+        {
             _errorToast.Show("上传失败", result.ErrorMessage ?? "未知错误");
+        }
     }
 
     // ===== 播放控制 =====
@@ -262,7 +325,16 @@
     {
         EnsureAudioResumed();
         _isPaused = !_isPaused;
-        if (_isPaused) NesHost.Pause(); else NesHost.Resume();
+        if (_isPaused)
+        {
+            // 立即丢弃已排队的帧，消除暂停后的残留画面
+            Interlocked.Exchange(ref _framePending, 0);
+            NesHost.Pause();
+        }
+        else
+        {
+            NesHost.Resume();
+        }
     }
 
     private void HandleSoftReset()
@@ -293,9 +365,11 @@
 
     private void OnFrameFromService(byte[] pixelData)
     {
-        // Canvas 未就绪时跳过（避免无效 JS 调用）
+        // Canvas 未就绪时跳过
         if (!_canvasReady) return;
-        // 超过 2 帧在途 → 丢弃（防止 InvokeAsync 积压，但允许少量缓冲避免滚动撕裂）
+        // 暂停时丢弃帧，消除暂停延迟残留画面
+        if (_isPaused) return;
+        // 超过 2 帧在途 → 丢弃（防止 InvokeAsync 积压）
         if (_framePending > 2) return;
 
         _currentFrame = pixelData;
@@ -317,11 +391,13 @@
             audioChunks.Add(chunk);
 
         Interlocked.Increment(ref _framePending);
-        // 推送到浏览器 Canvas + 音频（单次 InvokeAsync，减少同步上下文竞争）
+        // 推送到浏览器 Canvas + 音频（单次 InvokeAsync）
         _ = InvokeAsync(async () =>
         {
             try
             {
+                // 双重检查：若在执行前已暂停则丢弃帧
+                if (_isPaused) return;
                 await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 256, 224);
                 // 合并推送积压的音频数据
                 foreach (var audio in audioChunks)
@@ -375,14 +451,41 @@
 
     // ===== 侧边面板 =====
 
+    private void CloseSaveManager()
+    {
+        _showSaveManager = false;
+        if (_modalAutoPaused)
+        {
+            _isPaused = false;
+            NesHost.Resume();
+            _modalAutoPaused = false;
+        }
+    }
+
     private void ToggleSavePanel()
     {
-        if (_sidePanelCollapsed || _activePanel != "savestate")
+        _showSaveManager = !_showSaveManager;
+        if (_showSaveManager)
         {
-            _sidePanelCollapsed = false;
-            _activePanel = "savestate";
+            // 打开弹窗 → 若游戏未暂停则自动暂停
+            if (!_isPaused)
+            {
+                _isPaused = true;
+                Interlocked.Exchange(ref _framePending, 0);
+                NesHost.Pause();
+                _modalAutoPaused = true;
+            }
         }
-        else { CloseSidePanel(); }
+        else
+        {
+            // 关闭弹窗 → 仅恢复由弹窗触发的暂停
+            if (_modalAutoPaused)
+            {
+                _isPaused = false;
+                NesHost.Resume();
+                _modalAutoPaused = false;
+            }
+        }
     }
 
     private void ToggleCheatPanel()
@@ -403,15 +506,61 @@
 
     // ===== 存档 =====
 
-    private void HandleSaveState()
+    private void LoadAllSaveSlots()
+    {
+        _allSaveRomSlots.Clear();
+        foreach (var rom in RomStorage.GetRomList().Where(r => r.IsLoadable))
+        {
+            var slots = SaveStateService.GetSlotsForRom(rom.RomId);
+            if (slots.Count > 0)
+                _allSaveRomSlots[rom.RomId] = slots;
+        }
+    }
+
+    private async Task HandleSaveState()
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
         var data = NesHost.GetSaveState();
         if (data != null)
         {
-            SaveStateService.SaveToSlot(_romId, _currentSlot, data);
+            // C# 下采样当前帧作为缩略图（256×224 RGBA → 64×56 base64，~3KB）
+            string? thumb = GenerateThumbnail(_currentFrame);
+
+            SaveStateService.SaveToSlot(_romId, _currentSlot, data,
+                gameName: _romInfo?.GameName ?? _romId,
+                thumbnailBase64: thumb,
+                frameCount: NesHost.FrameCount);
             _saveSlots = SaveStateService.GetSlotsForRom(_romId);
+            LoadAllSaveSlots();
+
+            CloseSaveManager();
+
+            StateHasChanged();
+            await InvokeAsync(StateHasChanged);
         }
+    }
+
+    /// <summary>将 RGBA 帧下采样为小缩略图的 base64 字符串。</summary>
+    private static string? GenerateThumbnail(byte[]? rgba)
+    {
+        if (rgba == null || rgba.Length < 256 * 224 * 4) return null;
+        const int tw = 128, th = 112; // 下采样目标尺寸
+        var thumb = new byte[tw * th * 4];
+        for (int y = 0; y < th; y++)
+        {
+            int sy = y * 224 / th;
+            for (int x = 0; x < tw; x++)
+            {
+                int sx = x * 256 / tw;
+                int src = (sy * 256 + sx) * 4;
+                int dst = (y * tw + x) * 4;
+                thumb[dst] = rgba[src];
+                thumb[dst + 1] = rgba[src + 1];
+                thumb[dst + 2] = rgba[src + 2];
+                thumb[dst + 3] = 255;
+            }
+        }
+        return Convert.ToBase64String(thumb);
     }
 
     private void HandleLoadState()
@@ -419,7 +568,20 @@
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
         var data = SaveStateService.LoadFromSlot(_romId, _currentSlot);
         if (data != null)
+        {
             NesHost.LoadSaveState(data);
+            CloseSaveManager();
+        }
+    }
+
+    private async Task HandleDeleteSlot(int slotIndex)
+    {
+        if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
+        SaveStateService.DeleteSlot(_romId, slotIndex);
+        _saveSlots = SaveStateService.GetSlotsForRom(_romId);
+        LoadAllSaveSlots();
+        StateHasChanged();
+        await InvokeAsync(StateHasChanged);
     }
 
     // ===== 金手指 =====
@@ -484,12 +646,12 @@
         switch (key)
         {
             case "Space": TogglePause(); break;
-            case "F5": HandleSaveState(); break;
+            case "F5": await HandleSaveState(); break;
             case "F7": HandleLoadState(); break;
             case "F6": HandleSoftReset(); break;
             case "Tab": OnSpeedMultiplierChanged(4); break;
             case "F1": _showShortcuts = !_showShortcuts; break;
-            case "Escape": CloseSidePanel(); _showShortcuts = false; break;
+            case "Escape": CloseSaveManager(); CloseSidePanel(); _showShortcuts = false; break;
             case "F11": ToggleFullscreen(); break;
             case "F12": TakeScreenshot(); break;
             default:

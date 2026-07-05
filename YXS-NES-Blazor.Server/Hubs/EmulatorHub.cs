@@ -122,7 +122,7 @@ public class EmulatorHub : Hub<IEmulatorClient>
             return;
         }
 
-        _saveStateService.SaveToSlot(romId, slot, stateData);
+        _saveStateService.SaveToSlot(romId, slot, stateData, frameCount: _nesHost.FrameCount);
         await Clients.Caller.StateLoaded(stateData).ConfigureAwait(false);
 
         _logger.LogDebug(
