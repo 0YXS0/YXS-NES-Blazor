@@ -17,7 +17,23 @@ VirtualNes.Core  ←  YXS-NES-Blazor.Server  ←  YXS-NES-Blazor.Web
 
 > 目录名用连字符（`YXS-NES-Blazor.Server`），C# 命名空间用下划线（`YXS_NES_Blazor.Server`）。
 
-设计文档：`Doc/架构设计.md`、`Doc/Server层设计指南.md`、`Doc/NES功能列表.md`、`Doc/Web页面布局.md`、`Doc/服务器实现流程任务列表.md`、`Doc/存档格式.md`
+设计文档（13 份，详见 `Doc/`）：
+
+| 文档 | 版本 | 用途 |
+|------|------|------|
+| `Doc/架构设计.md` | v1.7 | 三层架构总览、接口定义、数据流、关键设计决策 |
+| `Doc/Server层设计指南.md` | v1.6 | Server 层类/方法级设计契约、线程模型、生命周期 |
+| `Doc/NES功能列表.md` | v1.1 | 98 项功能目录（P0-P2 优先级） |
+| `Doc/Web页面布局.md` | v1.1 | 9 页面 + 18 控件 UI 布局、设计风格 |
+| `Doc/Server实现流程任务列表.md` | v1.3 | 49 项任务、5 阶段实施跟踪 |
+| `Doc/存档格式.md` | v2.3 | .vns 二进制格式、用户隔离目录结构、归属规则 |
+| `Doc/用户管理架构设计.md` | v1.5 | User 系统（名+PIN认证、配置跟随、跨设备同步） |
+| `Doc/单机与联机统一管理方案.md` | v1.4 | NESRunner 统一引擎设计、共享状态访问协议 |
+| `Doc/联机实施方案.md` | v1.4 | 联机房间管理、帧循环、SignalR Hub 详细设计 |
+| `Doc/健康检查与监控.md` | v1.0 | 健康端点、SRAM 崩溃保护、NES 实例泄漏检测 |
+| `Doc/安全设计.md` | v1.0 | 密码哈希、SignalR 速率限制、输入净化、ROM 上传安全 |
+| `Doc/日志架构设计.md` | v1.0 | Serilog 日志架构（实例追溯、错误分流、异步防阻塞） |
+| `Doc/测试策略.md` | v1.0 | xUnit+Moq 测试框架、覆盖率目标、联机自动化测试 |
 
 ## 构建与运行
 
@@ -38,107 +54,64 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 | 特殊标记 | `AllowUnsafeBlocks` | `AllowUnsafeBlocks` | `InteractiveServer` |
 | 外部依赖 | `System.Memory` 4.6.0 | `Microsoft.AspNetCore.App` | Bootstrap |
 
-NuGet 依赖最小化原则。
-
-## 当前开发状态
-
-**单机 MVP 完成**（阶段三），联机功能（阶段四）和高级功能（阶段五）待实施。
-
-| 层 | 状态 |
-|-|-|
-| **VirtualNes.Core** | ✅ CPU/PPU/APU/Mapper 就绪，MMU 已去静态化，NES 实现 IDisposable |
-| **Server — Impl/** | ✅ DebugerImpl(S)、SupporterImpl(S)、WebSoundDataBuffer(Scoped) |
-| **Server — Services/** | ✅ Configuration/RomStorage/SaveState(Singleton)、NESHost/Audio/InputPolling(Scoped) |
-| **Server — Background/** | ✅ FrameTimer/AudioLoop/AutoSave（Scoped，Emulator.razor 管理生命周期） |
-| **Server — Hubs/** | ✅ EmulatorHub + IEmulatorClient；MultiplayerHub 未实现 |
-| **Web — 页面/控件** | ✅ 12 页面 + 17 控件（含 SaveManagerModal、SaveThumbnail） |
+NuGet 依赖最小化原则。Server 层 `Microsoft.AspNetCore.App` 框架引用已包含 SignalR、DI、Configuration、Logging、`System.Threading.Channels` 等。
 
 ## 服务生命周期
 
-| 类型 | 服务 | 原因 |
-|------|------|------|
-| **Singleton** | DebugerImpl, SupporterImpl, ConfigurationService, RomStorageService, SaveStateService | 静态 Core 依赖或全局共享 |
-| **Scoped** | NESHostService, WebSoundDataBuffer, AudioService, InputPollingService, FrameTimerService, AudioLoopService, AutoSaveService | **每个浏览器标签页独立 NES 实例** |
+| 生命周期 | 服务 | 原因 |
+|---------|------|------|
+| **Singleton** | DebugerImpl, SupporterImpl, RomStorageService, SaveStateService | 静态 Core 依赖或全局共享（4 项） |
+| **Scoped** | NESHostService, ConfigurationService, AudioService, InputPollingService, FrameTimerService, AudioLoopService, AutoSaveService, UserService | 每个浏览器标签页独立 NES 实例、配置和 Profile（8 项） |
 
-**FrameTimerService / AudioLoopService / AutoSaveService** 不再是 `IHostedService`，由 `Emulator.razor.OnAfterRenderAsync(firstRender)` 调用 `Start()`，`Dispose()` 调用 `StopAsync()`。
+> **已变更：** ConfigurationService 从 Singleton 改为 Scoped（Per-Circuit 配置隔离）。WebSoundDataBuffer 从 DI 移除（由 NESRunner 内部创建）。联机服务（IRoomService、NESInstanceManager）按 Singleton 注册（待实现阶段）。
 
-**三个后台服务均有 `_disposed` 守卫**：`StopAsync()` 和 `Dispose()` 内 `try-catch ObjectDisposedException` 防止 DI 容器 dispose 服务后 `Emulator.Dispose()` 再次调用 Cancel 导致 Circuit 崩溃。
+**FrameTimerService / AudioLoopService / AutoSaveService** 不再是 `IHostedService`，由 `Emulator.razor` 管理生命周期（`OnAfterRenderAsync(firstRender)` 调用 `Start()`，`DisposeAsync()` 调用 `StopAsync()`）。三个服务均有 `_started` 防重复调用和 `_disposed` 守卫。
 
-**SupporterImpl.CurrentRomId** 在 `NESHostService.LoadRomAsync` 的 `_nesLock` 外设置（避免 Task.Run 时序问题）。静态 `Supporter.S` 只持有一个 SupporterImpl（Singleton），多电路通过锁序列化 Core 访问。
+**Emulator.razor 必须实现 `IAsyncDisposable`**（非 `IDisposable`），使用 `async ValueTask DisposeAsync()` 而非 `async void Dispose()`——后者在 Circuit 断开时未处理异常可致进程崩溃。
 
-## 架构
+## 架构要点
 
-### 虚拟核心（VirtualNes.Core）
+### NESRunner 统一引擎（文档设计阶段，代码待实现）
 
-`NES` 类组装子系统：CPU(6502) → PPU(272×240帧缓冲) → APU(5声道+扩展) → PAD → ROM → Mapper → MMU
+`Doc/单机与联机统一管理方案.md` 定义了 NESRunner 类——封装 NES 构造/销毁、Tick（pad.Sync+EmulateFrame+apu.Process+ConvertFrameBuffer）、GetState/LoadState/Reset 等全部 NES 操作的引擎类。不绑定 DI 生命周期，可被单机 Scoped NESHostService 和联机 GameRoom 共用。
 
-**关键数据流：**
-* `EmulateFrame()` 按扫描线交替推进 CPU 和 PPU
-* PPU 输出 `GetScreenPtr()` → 272×240 `uint*` 数组（调色板索引 0-63）
-* `ConvertFrameBuffer()` 裁剪 272×240→256×224 并通过 `NESPalette.GetColor()` 查表转 RGBA
-* APU 音频写入 `ISoundDataBuffer.WriteByte(byte)`
-* 输入通过 `PAD.Sync(ControllerState)` 每帧注入
-* 存档通过 `NES.GetState()`/`LoadState()` 序列化完整 NES 状态
+当前过渡期：NESHostService 直接持有 `NES _nes` 实例，内联执行所有操作。
 
-### Server 层
+### 存档系统
 
-```
-YXS-NES-Blazor.Server/
-├── Impl/          — DebugerImpl(S), SupporterImpl(S), WebSoundDataBuffer(Scoped)
-├── Services/NES/  — INESHostService + NESHostService（Scoped）
-├── Services/Configuration/ — ConfigurationService（S，配置热生效）
-├── Services/RomStorage/    — RomStorageService（S，含 MarkAsFailed 标记不兼容 ROM）
-├── Services/SaveState/     — SaveStateService（S，10 槽位 + 缩略图 + FrameCount 元数据）
-├── Services/Audio/         — AudioService（Scoped）
-├── Services/Background/    — FrameTimer + AudioLoop + AutoSave + InputPolling（均 Scoped）
-├── Hubs/          — EmulatorHub + IEmulatorClient
-├── Extensions/    — DI注册、Core初始化、文件日志
-└── Utilities/     — NESPalette、RomParser、KeyMappingConverter 等
-```
+**用户隔离：** 存档按 用户隔离，接口签名 `SaveToSlot(string userName, string romId, ...)`。User 系统设计见 `Doc/用户管理架构设计.md`。
 
-#### 存档格式
+**目录结构：** `data/state/{userName}/{romId}/slot_n.vns`、`data/save/{userName}/{romName}.sav`
 
-见 `Doc/存档格式.md`。概要：
-- `.vns` 文件：`State.ToBytes()` 二进制序列化，22 字节 FILEHDR2 + 长度前缀 + 标签块（REG/RAM/MMU/MMC/CTR/SND/DISK/EXCTR）
-- `_meta.json`：`SaveSlotInfo` 列表，含 `SlotIndex`/`SavedAt`/`FrameCount`/`GameName`/`RomId`/`FileSize`/`ThumbnailData`
-- 缩略图：128×112 RGBA raw bytes → Base64 ≈76KB，最近邻下采样
-- SRAM `.sav`：原始二进制，无头部
-- `SaveToSlot` 签名含 5 个参数：`romId, slotIndex, stateData, gameName?, thumbnailBase64?, frameCount`
+**联机存档归属：** 房间存活期存 `data/rooms/{roomId}/`，关闭时迁移到房主 Profile。仅房主可存档。
 
-### Web 前端
+**旧格式迁移：** `data/state/{romId}_slot{n}.vns` → `data/state/Default/{romId}/`，启动时一次性执行。
 
-Blazor Web App（.NET 10），Interactive Server 渲染模式。内联 `@code` 块。
-
-#### 画布渲染
-* PPU 272×240 → 裁剪至 256×224（NES 标准可见区域）
-* 帧渲染**绕过 Blazor 组件树**：`OnFrameFromService` 直接调用 JS `renderNesFrame`，`NESCanvas.FrameData` 参数未使用
-* 默认缩放自适应：JS `fitCanvasToContainer` + `ResizeObserver`
-* 帧丢弃：`_framePending > 2` 时丢弃
-
-#### 存档系统
-* **SaveManagerModal** — 独立弹窗（5×2 卡片网格），替换旧的 SaveStatePanel 侧面板
-* `SaveThumbnail` 组件 — 128×112 canvas，含 change detection + try-catch JSException 保护
-* 存/读档后**自动关闭弹窗**，打开弹窗**自动暂停游戏**（`_modalAutoPaused` 标记）
-* 自动存档：槽位 9，180s 间隔，无缩略图但含 FrameCount
-
-#### 暂停机制
-* `TogglePause()` 设置 `volatile _isPaused` + 异步传播到后台 `PeriodicTimer`
-* **三重拦截消除延迟**：`OnFrameFromService` 入口检查 + `InvokeAsync` lambda 内检查 + `Interlocked.Exchange(ref _framePending, 0)` 清队列
-
-## 重要约定
+**SRAM 写入原子性：** 所有存档文件使用"写临时文件 + 原子重命名"模式（`AtomicFileWriter`）。
 
 ### 线程安全
+
 * `EmulateFrame()` 严格串行化（FrameTimerService + `_nesLock`）
-* `WebSoundDataBuffer` 有界 `Channel<byte>`（4096, DropOldest）
-* `InputPollingService` `ConcurrentDictionary` 按 ConnectionId 隔离
+* **ConvertFrameBuffer 必须在锁内执行**——锁外执行存在 Use-After-Dispose 漏洞
+* `SupporterImpl.CurrentRomId`（Singleton 字段）**仅 NES 构造期间使用**，受 NESRunner 静态 `_createLock`（含 finally 释放）保护
+* 存/读档操作通过 **Scoped `INESHostService.CurrentRomId`** 定位 ROM，不依赖 Singleton `_supporter.CurrentRomId`
+* `EmulatorHub` 和 `AutoSaveService` 从 `_nesHost.CurrentRomId` 获取 ROM ID，从 `UserService.CurrentProfileName` 获取 用户名
+* `WebSoundDataBuffer` 使用有界 `Channel<byte>`（4096, DropOldest）
+* `InputPollingService` 使用 `ConcurrentDictionary` 按 ConnectionId 隔离
 * `_framePending` 用 `Interlocked.Increment/Decrement`
 * `_isPaused` 标记为 `volatile`，跨线程可见
+* **Singleton 不能注入 Scoped 依赖（Captive Dependency）**。SaveStateService 通过调用方传 `userName` 参数解决；SupporterImpl 通过 `NesUserContext`（AsyncLocal）获取 用户名
 
-### 异步保存模式
-`HandleSaveState` / `HandleDeleteSlot` 为 `async Task`，执行后调用 `StateHasChanged()` + `await InvokeAsync(StateHasChanged)` 双重重渲染，确保子组件（SaveThumbnail）被正确重建。
+### 重要约定
 
-### PPU 像素格式
-`GetScreenPtr()` 返回 `uint*`（调色板索引 0-63），`ConvertFrameBuffer()` 裁剪 272×240→256×224，通过 `NESPalette.GetColor()` 查表转 RGBA（小端序 → byte[] 为 [R][G][B][A]）。
+**Dispose 模式：** `Emulator.razor` 必须 `IAsyncDisposable` + `async ValueTask DisposeAsync()`，每个后台服务 StopAsync 独立 try-catch。
 
-### 初始化顺序
-`CoreIntegrationExtensions.InitializeNesCore()` 启动时执行：`Debuger.Setup` → `LoadConfig` → `Supporter.Setup` → 创建 data 目录。每电路 NES 管道由 `Emulator.razor.OnAfterRenderAsync` 启动。
+**配置切换：** `IConfigurationService.LoadProfileConfig` 原地更新 `_config` 字段值（不替换引用，Core 层自动感知）。
+
+**PPU 像素格式：** `GetScreenPtr()` 返回 `uint*`（调色板索引 0-63），`ConvertFrameBuffer()` 裁剪 272×240→256×224，通过 `NESPalette.GetColor()` 查表转 RGBA。
+
+**初始化顺序：** `CoreIntegrationExtensions.InitializeNesCore()`：① `Debuger.Setup` → ② `CreateScope` 内 `LoadConfig`（Config 是 Scoped） → ③ `Supporter.Setup` → ④ 创建 data 子目录（roms/save/state/config/profiles/rooms/bios/logs）。
+
+**Singleton/Scoped 访问：** `SupporterImpl` (Singleton) 通过 `NesUserContext.Current` (AsyncLocal) 获取当前 用户名。`NESRunner.Tick/Reset/DisposeAsync` 在操作前设置，`finally` 中清理（DisposeAsync 的 finally 必须在 `_nes.Dispose()` 完成后执行）。
+
+**帧预算补偿：** 单机 FrameTimerService 和联机 RunFrameLoop 均有 Stopwatch 帧预算测量 + 帧债务系统（上限 10 帧），防止 Tick 耗时超出 16.67ms 预算后帧率下降。

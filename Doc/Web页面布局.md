@@ -154,13 +154,15 @@ MainLayout.razor
 | 游戏库 | `/library` | 📚 | 始终 |
 | 联机大厅 | `/lobby` | 🌐 | 始终 |
 | 设置 | `/settings` | ⚙ | 始终 |
+| 用户 | 弹窗 | 👤 | 始终（导航栏右侧，非菜单项） |
 
 ### 1.3 全局状态栏（导航栏右侧）
 
 ```
-[🔊 音量滑块 0━━━●━━━200%] [⚙ 设置]
+[👤 YXS ▾] [🔊 音量滑块 0━━━●━━━200%] [⚙ 设置]
 ```
 
+- **用户入口**：点击弹出 UserSelector 弹窗，显示当前用户 名。用于切换/创建 User（详见 `用户管理架构设计.md` 第十一章）
 - 音量滑块：快捷调节主音量，拖动时实时生效，影响 `CfgSound.nVolume[0]`
 - 设置按钮：跳转到 `/settings` 完整设置页
 
@@ -734,6 +736,23 @@ CRC校验:      [✓]
 下一槽位:     [未绑定      ▼]
 ```
 
+**用户设置：**
+```
+用户名称: YXS 🔒
+  [切换 User]     ← 弹出 UserSelector 弹窗
+  ─────────────────
+  修改 PIN:
+  当前 PIN: [________]
+  新 PIN:   [________]
+  确认 PIN: [________]
+             [修改 PIN]
+  ─────────────────
+  危险操作:
+  [删除此用户 及所有数据]
+```
+
+> 用户选择器和 PIN 管理的完整设计见 `用户管理架构设计.md` 第十一章。
+
 ### 7.3 组件树
 
 ```
@@ -743,14 +762,16 @@ Settings.razor
 │   ├── 声音
 │   ├── 模拟器
 │   ├── 控制器
-│   └── 快捷键
+│   ├── 快捷键
+│   └── Profile            ← ★ 新增
 │
 ├── 右侧内容面板 (根据选中标签切换)
 │   ├── VideoConfigPanel.razor
 │   ├── AudioConfigPanel.razor
 │   ├── EmulatorConfigPanel.razor
 │   ├── InputConfigPanel.razor
-│   └── ShortcutConfigPanel.razor
+│   ├── ShortcutConfigPanel.razor
+│   └── UserSettingsPanel.razor  ← ★ 新增
 │
 └── 底部操作栏
     ├── 保存设置按钮
@@ -1121,6 +1142,7 @@ SaveManagerModal (弹窗)
 | CreateRoomModal | (弹窗) | Lobby |
 | SaveManagerModal | (弹窗) | Emulator, Home |
 | RomDetailModal | (弹窗) | RomLibrary |
+| UserSelector | (弹窗) | 全局（NavMenu） |
 | ErrorToast | (通知) | 全局 |
 
 ### JavaScript 模块 (wwwroot/js/)
@@ -1133,3 +1155,6 @@ SaveManagerModal (弹窗)
 | `mobileTouchControls.js` | 触屏事件处理：方向键滑动、AB 点击 |
 | `signalrClient.js` | SignalR 连接管理（自动重连、二进制消息） |
 | `fullscreen.js` | Fullscreen API 封装 |
+
+---
+> **文档版本：** v1.1 | **编写日期：** 2026-06-27 | **更新记录：** 2026-07-05 — 新增 用户入口（NavMenu）、Settings User Tab、UserSelector 弹窗组件
