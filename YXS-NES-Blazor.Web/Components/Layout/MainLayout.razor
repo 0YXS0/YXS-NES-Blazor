@@ -2,6 +2,8 @@
 @inject IConfigurationService ConfigService
 @inject UserService UserService
 @inject IJSRuntime JSRuntime
+@inject PersistentComponentState AppState
+@implements IDisposable
 
 <div class="app-shell">
     <NavMenu />
@@ -28,38 +30,52 @@
 
     private bool _initialized;
 
-    /// <summary>SSR 阶段保存的原始 Cookie 值，用于在交互式电路作用域中重新初始化 UserService</summary>
-    private string? _resolvedCookieValue;
-
-    /// <summary>Cookie 存在但验证失败时置为 true，OnAfterRenderAsync 中清除浏览器端的无效 Cookie</summary>
+    /// <summary>SSR 预渲染阶段检测到的无效 Cookie 标志（OnAfterRenderAsync 中清除浏览器端）</summary>
     private bool _hasInvalidCookie;
+
+    /// <summary>PersistentComponentState 订阅（需在 Dispose 中释放）</summary>
+    private PersistingComponentStateSubscription _persistSubscription;
 
     protected override void OnInitialized()
     {
-        // SSR + 交互式接管各调用一次 OnInitialized，防重复初始化
         if (_initialized) return;
         _initialized = true;
 
-        // SSR 阶段：从 HttpContext 读取 Cookie 并初始化 UserService（请求作用域）
-        _resolvedCookieValue = HttpContextAccessor.HttpContext?.Request.Cookies["nes_user"];
-        UserService.InitializeFromCookie(_resolvedCookieValue);
+        // ★ 优先从 PersistentComponentState 恢复 SSR 阶段持久化的 Cookie 值
+        //    解决 SSR/Circuit 两个独立实例间的状态丢失问题
+        string? cookieValue;
+        if (!AppState.TryTakeFromJson<string>("nes_cookie", out var persisted))
+        {
+            // SSR 阶段：PersistentComponentState 中没有数据，从 HttpContext 读取
+            cookieValue = HttpContextAccessor.HttpContext?.Request.Cookies["nes_user"];
+
+            // 在 SSR 阶段注册持久化回调（仅当 Cookie 非空时）
+            if (!string.IsNullOrEmpty(cookieValue))
+            {
+                var captured = cookieValue;
+                _persistSubscription = AppState.RegisterOnPersisting(() =>
+                {
+                    AppState.PersistAsJson("nes_cookie", captured);
+                    return Task.CompletedTask;
+                });
+            }
+        }
+        else
+        {
+            // Circuit 阶段：成功恢复 SSR 持久化的 Cookie 值
+            cookieValue = persisted;
+        }
+
+        UserService.InitializeFromCookie(cookieValue);
 
         // 检测无效 Cookie：有值但回退到 Default = 签名验证失败
-        _hasInvalidCookie = !string.IsNullOrEmpty(_resolvedCookieValue)
+        _hasInvalidCookie = !string.IsNullOrEmpty(cookieValue)
                             && UserService.CurrentUserName == "Default";
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-
-        // ★ 电路作用域初始化：交互式电路中的 UserService 是新的 Scoped 实例，
-        //    需要用 SSR 阶段保存的 Cookie 值重新初始化（HMAC 密钥在同进程内不变）
-        if (!string.IsNullOrEmpty(_resolvedCookieValue)
-            && UserService.CurrentUserName == "Default")
-        {
-            UserService.InitializeFromCookie(_resolvedCookieValue);
-        }
 
         // ★ 清除浏览器端无效 Cookie，终止"验证失败→日志→再次失败"的无限循环
         if (_hasInvalidCookie)
@@ -75,5 +91,10 @@
                 // JS 互操作失败时忽略（预渲染阶段或 JS 未就绪）
             }
         }
+    }
+
+    void IDisposable.Dispose()
+    {
+        _persistSubscription.Dispose();
     }
 }
