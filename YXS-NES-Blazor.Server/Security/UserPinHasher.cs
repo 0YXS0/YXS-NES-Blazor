@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using YXS_NES_Blazor.Server.Models.Profile;
+using YXS_NES_Blazor.Server.Models.User;
 
 namespace YXS_NES_Blazor.Server.Security;
 
@@ -23,32 +23,32 @@ public static class UserPinHasher
     }
 
     /// <summary>验证 PIN，含锁定检查。返回 (成功?, 错误消息?)</summary>
-    public static (bool Success, string? Error) VerifyWithLockout(string pin, UserInfo profile)
+    public static (bool Success, string? Error) VerifyWithLockout(string pin, UserInfo user)
     {
         // 1. 检查锁定状态
-        if (profile.LockedUntil > DateTime.UtcNow)
+        if (user.LockedUntil > DateTime.UtcNow)
         {
-            var remaining = (int)(profile.LockedUntil.Value - DateTime.UtcNow).TotalSeconds;
+            var remaining = (int)(user.LockedUntil.Value - DateTime.UtcNow).TotalSeconds;
             return (false, $"PIN 已锁定，请 {remaining} 秒后重试");
         }
 
         // 2. 验证 PIN
-        if (profile.PinHash != null && Hash(pin, profile.Name) == profile.PinHash)
+        if (user.PinHash != null && Hash(pin, user.Name) == user.PinHash)
         {
             // 成功——重置计数
-            profile.FailedAttempts = 0;
-            profile.LockedUntil = null;
+            user.FailedAttempts = 0;
+            user.LockedUntil = null;
             return (true, null);
         }
 
         // 3. 失败——累加计数
-        profile.FailedAttempts++;
-        if (profile.FailedAttempts >= MaxFailedAttempts)
+        user.FailedAttempts++;
+        if (user.FailedAttempts >= MaxFailedAttempts)
         {
-            profile.LockedUntil = DateTime.UtcNow + LockoutDuration;
+            user.LockedUntil = DateTime.UtcNow + LockoutDuration;
             return (false, $"PIN 错误次数过多，已锁定 {LockoutDuration.TotalMinutes:F0} 分钟");
         }
 
-        return (false, $"PIN 不正确（剩余 {MaxFailedAttempts - profile.FailedAttempts} 次尝试）");
+        return (false, $"PIN 不正确（剩余 {MaxFailedAttempts - user.FailedAttempts} 次尝试）");
     }
 }

@@ -1,4 +1,4 @@
-namespace YXS_NES_Blazor.Server.Services.Profile;
+namespace YXS_NES_Blazor.Server.Services.User;
 
 /// <summary>
 /// 异步用户上下文。使用 <see cref="AsyncLocal{T}"/> 在异步调用链中隐式传递当前用户名，

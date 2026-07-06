@@ -67,7 +67,7 @@ public class AudioLoopService : IDisposable
     {
         if (_started)
         {
-            _logger.LogWarning("AudioLoopService 已启动，忽略重复调用");
+            _logger.LogInformation("AudioLoopService 已启动（SSR 预渲染/交互式渲染双重初始化），忽略重复调用");
             return;
         }
         _started = true;
@@ -105,6 +105,7 @@ public class AudioLoopService : IDisposable
         }
 
         _logger.LogInformation("AudioLoopService 已停止");
+        _started = false;
     }
 
     // === 音频循环 ===

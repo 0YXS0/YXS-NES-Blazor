@@ -21,15 +21,15 @@
 
 @code {
     private bool _showSelector;
-    private bool _profileSubscribed;
+    private bool _userChangedSubscribed;
 
     protected override void OnInitialized()
     {
         // 防 SSR+Interactive 双重订阅
-        if (!_profileSubscribed)
+        if (!_userChangedSubscribed)
         {
-            UserService.OnProfileChanged += OnProfileChanged;
-            _profileSubscribed = true;
+            UserService.OnUserChanged += OnUserChanged;
+            _userChangedSubscribed = true;
         }
     }
 
@@ -56,14 +56,14 @@
         StateHasChanged();
     }
 
-    private void OnProfileChanged(string userName)
+    private void OnUserChanged(string userName)
     {
-        ConfigService.LoadProfileConfig(userName);
+        ConfigService.LoadUserConfig(userName);
         InvokeAsync(StateHasChanged);
     }
 
     public void Dispose()
     {
-        UserService.OnProfileChanged -= OnProfileChanged;
+        UserService.OnUserChanged -= OnUserChanged;
     }
 }

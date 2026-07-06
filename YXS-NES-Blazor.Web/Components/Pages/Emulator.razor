@@ -214,17 +214,17 @@
     [JSInvokable]
     public static string Ping() => "pong";
 
-    private bool _profileSubscribed;
+    private bool _userChangedSubscribed;
 
     protected override void OnInitialized()
     {
         _currentInstance.Value = new WeakReference<Emulator>(this);
 
         // 防 SSR+Interactive 双重订阅
-        if (!_profileSubscribed)
+        if (!_userChangedSubscribed)
         {
-            UserService.OnProfileChanged += OnProfileChanged;
-            _profileSubscribed = true;
+            UserService.OnUserChanged += OnUserChanged;
+            _userChangedSubscribed = true;
         }
 
         // ★ SSR 预渲染可能已加载 ROM——同步状态到新组件实例
@@ -246,9 +246,9 @@
             _pendingRom = rom;
     }
 
-    private void OnProfileChanged(string userName)
+    private void OnUserChanged(string userName)
     {
-        ConfigService.LoadProfileConfig(userName);
+        ConfigService.LoadUserConfig(userName);
         // 同步 NESRunner 用户名，确保 SRAM 保存到正确的用户目录
         if (_isRomLoaded)
             NesHost.UpdateUserContext();
@@ -336,6 +336,9 @@
             _isPaused = false;
             _frameCount = 0;
             _lastFpsTimestamp = Stopwatch.GetTimestamp();
+
+            // ROM 切换时重置 Canvas 就绪状态，等待新 Canvas 元素挂载到 DOM 后再恢复渲染
+            _canvasReady = false;
 
             // 关键：触发重渲染使 Canvas 组件挂载到 DOM
             await InvokeAsync(StateHasChanged);
@@ -716,7 +719,7 @@
         // 取消订阅服务事件
         NesHost.OnFrameReady -= OnFrameFromService;
         AudioLoop.OnAudioData -= OnAudioFromService;
-        UserService.OnProfileChanged -= OnProfileChanged;
+        UserService.OnUserChanged -= OnUserChanged;
 
         // 停止 JS 端输入推送
         _ = JS.InvokeVoidAsync("stopInputPush");

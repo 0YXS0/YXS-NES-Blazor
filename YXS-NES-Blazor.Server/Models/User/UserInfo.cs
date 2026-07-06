@@ -1,4 +1,4 @@
-namespace YXS_NES_Blazor.Server.Models.Profile;
+namespace YXS_NES_Blazor.Server.Models.User;
 
 /// <summary>
 /// 用户元信息。存储名称、PIN 哈希、时间戳及锁定状态。

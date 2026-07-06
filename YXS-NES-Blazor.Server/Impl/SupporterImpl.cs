@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using VirtualNes.Core;
 using YXS_NES_Blazor.Server.Services.Configuration;
-using YXS_NES_Blazor.Server.Services.Profile;
+using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.SaveState;
 

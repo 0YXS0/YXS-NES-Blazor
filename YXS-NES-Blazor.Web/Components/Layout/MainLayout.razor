@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @inject IConfigurationService ConfigService
 @inject UserService UserService
+@inject IJSRuntime JSRuntime
 
 <div class="app-shell">
     <NavMenu />
@@ -27,13 +28,52 @@
 
     private bool _initialized;
 
+    /// <summary>SSR 阶段保存的原始 Cookie 值，用于在交互式电路作用域中重新初始化 UserService</summary>
+    private string? _resolvedCookieValue;
+
+    /// <summary>Cookie 存在但验证失败时置为 true，OnAfterRenderAsync 中清除浏览器端的无效 Cookie</summary>
+    private bool _hasInvalidCookie;
+
     protected override void OnInitialized()
     {
         // SSR + 交互式接管各调用一次 OnInitialized，防重复初始化
         if (_initialized) return;
         _initialized = true;
 
-        var cookieValue = HttpContextAccessor.HttpContext?.Request.Cookies["nes_user"];
-        UserService.InitializeFromCookie(cookieValue);
+        // SSR 阶段：从 HttpContext 读取 Cookie 并初始化 UserService（请求作用域）
+        _resolvedCookieValue = HttpContextAccessor.HttpContext?.Request.Cookies["nes_user"];
+        UserService.InitializeFromCookie(_resolvedCookieValue);
+
+        // 检测无效 Cookie：有值但回退到 Default = 签名验证失败
+        _hasInvalidCookie = !string.IsNullOrEmpty(_resolvedCookieValue)
+                            && UserService.CurrentUserName == "Default";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        // ★ 电路作用域初始化：交互式电路中的 UserService 是新的 Scoped 实例，
+        //    需要用 SSR 阶段保存的 Cookie 值重新初始化（HMAC 密钥在同进程内不变）
+        if (!string.IsNullOrEmpty(_resolvedCookieValue)
+            && UserService.CurrentUserName == "Default")
+        {
+            UserService.InitializeFromCookie(_resolvedCookieValue);
+        }
+
+        // ★ 清除浏览器端无效 Cookie，终止"验证失败→日志→再次失败"的无限循环
+        if (_hasInvalidCookie)
+        {
+            _hasInvalidCookie = false;
+            try
+            {
+                await JSRuntime.InvokeVoidAsync("eval",
+                    "document.cookie = 'nes_user=;path=/;max-age=0'");
+            }
+            catch
+            {
+                // JS 互操作失败时忽略（预渲染阶段或 JS 未就绪）
+            }
+        }
     }
 }

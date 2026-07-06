@@ -1,7 +1,7 @@
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Models.Storage;
 using YXS_NES_Blazor.Server.Services.Background;
-using YXS_NES_Blazor.Server.Services.Profile;
+using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 
 namespace YXS_NES_Blazor.Server.Services.NES;

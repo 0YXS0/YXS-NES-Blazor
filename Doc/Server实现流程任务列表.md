@@ -81,7 +81,7 @@
 - [x] **3.4 修改 Web 层 `Program.cs`** — `AddRazorComponents().AddInteractiveServerComponents()` + `app.InitializeNesCore()` + `app.MapHub<EmulatorHub>("/hubs/emulator")`。**已完成 (2026-06-28)**
 - [x] **3.5 删除 Stub 服务** — 删除 `AddStubNesServices()` 调用及 `StubServices.cs`。**已完成 (2026-06-28)**
 - [x] **3.6 单机 MVP 验证** — `dotnet build` 0 错误 / `dotnet run` 启动成功 / DI 全部解析 / HTTP 200。**已完成 (2026-06-28)**
-- [x] **3.7 实现 `Services/Profile/UserService.cs`** — Scoped 服务。`CurrentUserName` 属性、"Default" 默认值、`InitializeFromCookie()`（HMAC 签名验证）、`SwitchTo/Create/ChangePin/Delete/GetAllProfiles`、`OnProfileChanged` 事件。PIN 5 次失败锁定制。`CookieSigner` HMAC 机制 + `UserPinHasher`。**已完成 (2026-07-05)**。详细设计见 `用户管理架构设计.md`。
+- [x] **3.7 实现 `Services/User/UserService.cs`** — Scoped 服务。`CurrentUserName` 属性、"Default" 默认值、`InitializeFromCookie()`（HMAC 签名验证）、`SwitchTo/Create/ChangePin/Delete/GetAllUsers`、`OnUserChanged` 事件。PIN 5 次失败锁定制。`CookieSigner` HMAC 机制 + `UserPinHasher`。**已完成 (2026-07-05)**。详细设计见 `用户管理架构设计.md`。
 - [x] **3.8 修复 CurrentRomId 线程安全 + 用户系统集成** — ① `INESHostService` 新增 `string? CurrentRomId` 属性；② `EmulatorHub` 存档方法改为 `_nesHost.CurrentRomId` + `_user.CurrentUserName`；③ `AutoSaveService` 改为注入 `UserService` 并传入 `userName`；④ `SupporterImpl.CurrentRomId` 标记为"仅 NES 构造期间使用"。**已完成 (2026-07-05)**。
 
 ---

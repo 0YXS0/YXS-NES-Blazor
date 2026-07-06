@@ -100,54 +100,54 @@ public class ConfigurationService : IConfigurationService
     }
 
     /// <inheritdoc />
-    public void LoadProfileConfig(string userName)
+    public void LoadUserConfig(string userName)
     {
-        var profileConfigPath = Path.Combine(
+        var userConfigPath = Path.Combine(
             Path.GetDirectoryName(_configFilePath)!, "..", "users", userName, "config.json");
 
-        if (File.Exists(profileConfigPath))
+        if (File.Exists(userConfigPath))
         {
             try
             {
-                var json = File.ReadAllText(profileConfigPath);
+                var json = File.ReadAllText(userConfigPath);
                 var newConfig = JsonSerializer.Deserialize<EmulatorConfig>(json, s_jsonOptions);
                 if (newConfig != null)
                 {
                     // ★ 原地更新字段值，保持 _config 引用不变（Core 层 Supporter.S.Config 持有此引用）
                     CopyConfigFields(newConfig, _config);
-                    _logger.LogInformation("已加载用户配置：{User} → {Path}", userName, profileConfigPath);
+                    _logger.LogInformation("已加载用户配置：{User} → {Path}", userName, userConfigPath);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "加载用户配置失败：{Path}", profileConfigPath);
+                _logger.LogWarning(ex, "加载用户配置失败：{Path}", userConfigPath);
             }
         }
         else
         {
             // 用户首次配置：保存当前默认配置为用户的初始配置
             _logger.LogInformation("用户首次配置：{User}，使用全局默认", userName);
-            SaveProfileConfig(userName);
+            SaveUserConfig(userName);
         }
     }
 
     /// <summary>保存当前配置到用户专属文件</summary>
-    private void SaveProfileConfig(string userName)
+    private void SaveUserConfig(string userName)
     {
-        var profileConfigPath = Path.Combine(
+        var userConfigPath = Path.Combine(
             Path.GetDirectoryName(_configFilePath)!, "..", "users", userName, "config.json");
-        var dir = Path.GetDirectoryName(profileConfigPath);
+        var dir = Path.GetDirectoryName(userConfigPath);
         if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
             Directory.CreateDirectory(dir);
 
         try
         {
             var json = JsonSerializer.Serialize(_config, s_jsonOptions);
-            File.WriteAllText(profileConfigPath, json);
+            File.WriteAllText(userConfigPath, json);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "保存用户配置失败：{Path}", profileConfigPath);
+            _logger.LogWarning(ex, "保存用户配置失败：{Path}", userConfigPath);
         }
     }
 

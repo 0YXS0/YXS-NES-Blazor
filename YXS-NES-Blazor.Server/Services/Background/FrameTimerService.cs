@@ -60,7 +60,7 @@ public class FrameTimerService : IDisposable
     {
         if (_started)
         {
-            _logger.LogWarning("FrameTimerService 已启动，忽略重复调用");
+            _logger.LogInformation("FrameTimerService 已启动（SSR 预渲染/交互式渲染双重初始化），忽略重复调用");
             return;
         }
         _started = true;
@@ -97,6 +97,7 @@ public class FrameTimerService : IDisposable
         }
 
         _logger.LogInformation("FrameTimerService 已停止");
+        _started = false;
     }
 
     // === 帧循环 ===

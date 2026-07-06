@@ -53,9 +53,9 @@
                         case "shortcut":
                             <ShortcutConfigPanel />
                             break;
-                        case "profile":
+                        case "user":
                             <UserSettingsPanel OnSwitchUserRequested="OpenUserSelector"
-                                               OnUserChanged="HandleProfileChanged" />
+                                               OnUserChanged="HandleUserChanged" />
                             break;
                     }
                 </div>
@@ -76,10 +76,10 @@
     </div>
 </div>
 
-@* ── 全局用户选择弹窗（由 Profile Tab 触发）── *@
+@* ── 全局用户选择弹窗（由 User Tab 触发）── *@
 <UserSelector Visible="_showUserSelector"
                OnClose="CloseUserSelector"
-               OnUserChanged="HandleProfileChanged" />
+               OnUserChanged="HandleUserChanged" />
 
 @code {
     private string _activeTab = "video";
@@ -91,7 +91,7 @@
         ("emulator",  "模拟器", "⚡"),
         ("input",     "控制器", "🎮"),
         ("shortcut",  "快捷键", "⌨"),
-        ("profile",   "用户",   "👤"),
+        ("user",   "用户",   "👤"),
     };
 
     private bool _showUserSelector;
@@ -99,11 +99,11 @@
     private void OpenUserSelector() => _showUserSelector = true;
     private void CloseUserSelector() => _showUserSelector = false;
 
-    private async Task HandleProfileChanged()
+    private async Task HandleUserChanged()
     {
         _showUserSelector = false;
 
-        // 写持久化 Cookie + 刷新 UI（不导航，由 OnProfileChanged 事件驱动刷新）
+        // 写持久化 Cookie + 刷新 UI（不导航，由 OnUserChanged 事件驱动刷新）
         var cookie = UserService.GetSignedCookieValue();
         await JS.InvokeVoidAsync("eval",
             "document.cookie = 'nes_user=' + encodeURIComponent('" + cookie + "') + ';path=/;max-age=31536000;SameSite=Lax'");

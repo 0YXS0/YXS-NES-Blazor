@@ -3,7 +3,7 @@ using YXS_NES_Blazor.Server.Services.Audio;
 using YXS_NES_Blazor.Server.Services.Background;
 using YXS_NES_Blazor.Server.Services.Configuration;
 using YXS_NES_Blazor.Server.Services.NES;
-using YXS_NES_Blazor.Server.Services.Profile;
+using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.Room;
 using YXS_NES_Blazor.Server.Services.SaveState;

@@ -1,5 +1,5 @@
 using YXS_NES_Blazor.Server.Services.NES;
-using YXS_NES_Blazor.Server.Services.Profile;
+using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Server.Services.SaveState;
 
 namespace YXS_NES_Blazor.Server.Services.Background;
@@ -30,6 +30,7 @@ public class AutoSaveService : IDisposable
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
+    private volatile bool _started;
     private bool _disposed;
 
     /// <summary>
@@ -64,10 +65,17 @@ public class AutoSaveService : IDisposable
     }
 
     /// <summary>
-    /// 启动自动存档后台任务。
+    /// 启动自动存档后台任务。不可重复调用（SSR 预渲染 + 交互式渲染各触发一次，由 _started 守卫忽略第二次）。
     /// </summary>
     public void Start()
     {
+        if (_started)
+        {
+            _logger.LogInformation("AutoSaveService 已启动（预渲染/交互式渲染双重初始化），忽略重复调用");
+            return;
+        }
+        _started = true;
+
         _logger.LogInformation(
             "AutoSaveService 启动，间隔 {Interval}s，目标槽位 Slot#{Slot}",
             _intervalSeconds, _autoSaveSlot);
@@ -99,6 +107,7 @@ public class AutoSaveService : IDisposable
         }
 
         _logger.LogInformation("AutoSaveService 已停止");
+        _started = false;
     }
 
     // === 自动存档循环 ===

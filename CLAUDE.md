@@ -130,15 +130,15 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 
 ### 用户系统（已实现）
 
-- **UserService** (Scoped) — `CurrentUserName`(默认"Default")、`InitializeFromCookie()`(HMAC)、`SwitchTo/Create/ChangePin/Delete/GetAllProfiles`、`OnProfileChanged` 事件
+- **UserService** (Scoped) — `CurrentUserName`(默认"Default")、`InitializeFromCookie()`(HMAC)、`SwitchTo/Create/ChangePin/Delete/GetAllUsers`、`OnUserChanged` 事件
 - **CookieSigner** — HMACSHA256 签名/验证（`nes_user` Cookie）
 - **UserPinHasher** — `SHA256(PIN+":"+userName)`，5 次失败锁定 5 分钟
 - **NesUserContext** — `AsyncLocal<string?>` 隐式传递 userName 给 Singleton 服务（NESRunner Tick/Dispose 设置，SupporterImpl 读取）
-- **配置跟随**: `IConfigurationService.LoadProfileConfig(userName)` — 读取 `data/users/{userName}/config.json`，**字段级原地复制**到 `_config`（不替换引用，Core 层自动感知）
+- **配置跟随**: `IConfigurationService.LoadUserConfig(userName)` — 读取 `data/users/{userName}/config.json`，**字段级原地复制**到 `_config`（不替换引用，Core 层自动感知）
 - **ROM 收藏/历史**: `IRomStorageService` 新增 `GetFavorites/AddFavorite/RemoveFavorite/IsFavorite` + `GetPlayHistory/AddPlayHistory`（`data/users/{userName}/rom_favorites.json`、`rom_history.json`）
 - **Cookie 自动登录**: `MainLayout.razor` 注入 `UserService` + `IHttpContextAccessor`，`OnInitialized` 中 `InitializeFromCookie("nes_user")` — HMAC 验证失败自动回退 Default
-- **用户切换配置热加载**: `Emulator.razor` 订阅 `UserService.OnProfileChanged` → `ConfigService.LoadProfileConfig(userName)`
-- **UserInfo** 模型 — `Models/Profile/UserInfo.cs`；**PlayHistoryEntry** — `Models/Storage/PlayHistoryEntry.cs`
+- **用户切换配置热加载**: `Emulator.razor` 订阅 `UserService.OnUserChanged` → `ConfigService.LoadUserConfig(userName)`
+- **UserInfo** 模型 — `Models/User/UserInfo.cs`；**PlayHistoryEntry** — `Models/Storage/PlayHistoryEntry.cs`
 
 ### 存档系统（v2.0 已实现）
 

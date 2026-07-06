@@ -24,18 +24,18 @@
                 {
                     case ViewMode.List:
                         @* ── 用户列表 ── *@
-                        foreach (var profile in _profiles)
+                        foreach (var user in _users)
                         {
-                            var locked = IsProfileLocked(profile);
-                            var current = IsCurrentUser(profile.Name);
+                            var locked = IsUserLocked(user);
+                            var current = IsCurrentUser(user.Name);
                             <div class="user-list-item @(current ? "current" : "") @(locked ? "locked" : "")"
-                                 @onclick="() => HandleSelectUser(profile)"
-                                 @key="profile.Name"
+                                 @onclick="() => HandleSelectUser(user)"
+                                 @key="user.Name"
                                  role="button" tabindex="0">
-                                <span class="user-item-icon">@GetProfileIcon(profile)</span>
+                                <span class="user-item-icon">@GetUserIcon(user)</span>
                                 <div class="user-item-info">
                                     <div>
-                                        <span class="user-item-name">@profile.Name</span>
+                                        <span class="user-item-name">@user.Name</span>
                                         @if (current)
                                         {
                                             <span class="user-item-badge current-badge">当前</span>
@@ -48,18 +48,18 @@
                                     <div class="user-item-meta">
                                         @if (locked)
                                         {
-                                            <span class="lockout-timer">@GetPinStatus(profile)</span>
+                                            <span class="lockout-timer">@GetPinStatus(user)</span>
                                         }
                                         else
                                         {
-                                            <span class="pin-status">@GetPinStatus(profile)</span>
+                                            <span class="pin-status">@GetPinStatus(user)</span>
                                         }
-                                        <span> · 创建于 @profile.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</span>
+                                        <span> · 创建于 @user.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</span>
                                     </div>
                                 </div>
                             </div>
                         }
-                        @if (_profiles.Count == 0)
+                        @if (_users.Count == 0)
                         {
                             <div style="text-align:center; padding:2rem; color:var(--nes-cream-muted);">
                                 暂无用户
@@ -212,7 +212,7 @@
 
     // ── 内部状态 ──
     private ViewMode _view = ViewMode.List;
-    private List<UserInfo> _profiles = new();
+    private List<UserInfo> _users = new();
     private string _selectedUserName = "";
 
     // 创建表单
@@ -244,13 +244,13 @@
             _newName = "";
             _newPin = "";
             _newPinConfirm = "";
-            LoadProfiles();
+            LoadUsers();
         }
     }
 
-    private void LoadProfiles()
+    private void LoadUsers()
     {
-        _profiles = UserService.GetAllProfiles();
+        _users = UserService.GetAllUsers();
     }
 
     // ── 关闭 ──
@@ -264,25 +264,25 @@
     private bool IsCurrentUser(string name) =>
         string.Equals(name, UserService.CurrentUserName, StringComparison.Ordinal);
 
-    private bool IsProfileLocked(UserInfo profile) =>
-        profile.LockedUntil.HasValue && profile.LockedUntil > DateTime.UtcNow;
+    private bool IsUserLocked(UserInfo user) =>
+        user.LockedUntil.HasValue && user.LockedUntil > DateTime.UtcNow;
 
-    private int GetLockoutSeconds(UserInfo profile)
+    private int GetLockoutSeconds(UserInfo user)
     {
-        if (profile.LockedUntil == null) return 0;
-        var remaining = (int)(profile.LockedUntil.Value - DateTime.UtcNow).TotalSeconds;
+        if (user.LockedUntil == null) return 0;
+        var remaining = (int)(user.LockedUntil.Value - DateTime.UtcNow).TotalSeconds;
         return remaining > 0 ? remaining : 0;
     }
 
-    private string GetProfileIcon(UserInfo p)
+    private string GetUserIcon(UserInfo p)
     {
-        if (IsProfileLocked(p)) return "⚠";
+        if (IsUserLocked(p)) return "⚠";
         return string.IsNullOrEmpty(p.PinHash) ? "👤" : "🔒";
     }
 
     private string GetPinStatus(UserInfo p)
     {
-        if (IsProfileLocked(p))
+        if (IsUserLocked(p))
         {
             var sec = GetLockoutSeconds(p);
             var ts = TimeSpan.FromSeconds(sec);
@@ -294,14 +294,14 @@
         return string.IsNullOrEmpty(p.PinHash) ? "无 PIN 保护" : "有 PIN 保护";
     }
 
-    private async Task HandleSelectUser(UserInfo profile)
+    private async Task HandleSelectUser(UserInfo user)
     {
-        if (IsProfileLocked(profile))
+        if (IsUserLocked(user))
             return;
 
-        if (string.IsNullOrEmpty(profile.PinHash))
+        if (string.IsNullOrEmpty(user.PinHash))
         {
-            var result = await UserService.SwitchTo(profile.Name);
+            var result = await UserService.SwitchTo(user.Name);
             if (result == UserResult.Success)
             {
                 await OnUserChanged.InvokeAsync();
@@ -310,7 +310,7 @@
         }
         else
         {
-            _selectedUserName = profile.Name;
+            _selectedUserName = user.Name;
             _pinInput = "";
             _pinError = null;
             _pinLocked = false;
@@ -333,7 +333,7 @@
     private void SwitchToList()
     {
         _view = ViewMode.List;
-        LoadProfiles();
+        LoadUsers();
     }
 
     private async Task HandleCreate()

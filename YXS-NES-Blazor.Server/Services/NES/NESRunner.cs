@@ -1,7 +1,7 @@
 using System.Reflection;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Models.Storage;
-using YXS_NES_Blazor.Server.Services.Profile;
+using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Server.Utilities;
 using NesCore = VirtualNes.Core.NES;
 

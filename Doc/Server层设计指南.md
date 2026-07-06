@@ -500,7 +500,7 @@ UploadRomAsync(fileName, stream):
 
 方法:
     EmulatorConfig GetConfig()                    → 返回 _config 引用（不替换，Core 层自动感知）
-    void LoadProfileConfig(string userName)    → ★ 从 用户专属文件加载，原地更新 _config 字段值
+    void LoadUserConfig(string userName)    → ★ 从 用户专属文件加载，原地更新 _config 字段值
     void SaveConfig()                             → JSON 序列化到 用户专属文件
     void LoadConfig()                             → 从全局默认文件反序列化（初始模板）
     void ResetToDefaults()                        → 重置为全局默认值
@@ -510,7 +510,7 @@ UploadRomAsync(fileName, stream):
 **多 Circuit 隔离策略：**
 - 每个 Circuit 持有独立的 `EmulatorConfig _config` 实例
 - `SupporterImpl.Config` getter 在 Circuit 初始化时通过 `Supporter.Setup` 指向本 Circuit 的 `_config`
-- 用户切换时 `LoadProfileConfig` 原地更新字段值，不影响其他 Circuit
+- 用户切换时 `LoadUserConfig` 原地更新字段值，不影响其他 Circuit
 - 全局默认 `emulator.json` 仅作为新 User 的初始模板
 
 **配置变更通知：** 修改 `_config` 的字段后，由于 SupporterImpl.Config 返回同一引用，Core 层在下一次 `SoundSetup()` 或帧循环中自动感知变更。音量等实时变更项需要额外调用 `apu.SoundSetup()`。
@@ -650,13 +650,13 @@ public interface ISaveStateService
 
 ### 3.11 UserService — 用户 用户服务
 
-**文件：** `Services/Profile/UserService.cs`
-**命名空间：** `YXS_NES_Blazor.Server.Services.Profile`
+**文件：** `Services/User/UserService.cs`
+**命名空间：** `YXS_NES_Blazor.Server.Services.User`
 **生命周期：** Scoped（每 Circuit 独立的 User 上下文）
 
 **核心职责：** 持有当前 Circuit 的 User 身份，提供 用户 CRUD、PIN 验证（含重试锁定制）、Cookie HMAC 签名管理。供 `SaveStateService`、`ConfigurationService`、`RomStorageService` 等组件使用。
 
-**关键方法：** `InitializeFromCookie`、`SwitchTo`、`Create`、`ChangePin`、`Delete`、`GetAllProfiles`，以及 `OnProfileChanged` 事件。
+**关键方法：** `InitializeFromCookie`、`SwitchTo`、`Create`、`ChangePin`、`Delete`、`GetAllUsers`，以及 `OnUserChanged` 事件。
 
 > 完整接口定义、认证流程、用户生命周期、与现有系统集成方案见 **[用户管理架构设计.md](用户管理架构设计.md)**。
 

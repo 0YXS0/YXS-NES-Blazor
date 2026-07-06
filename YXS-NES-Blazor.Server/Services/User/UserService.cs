@@ -1,11 +1,11 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
-using YXS_NES_Blazor.Server.Models.Profile;
+using YXS_NES_Blazor.Server.Models.User;
 using YXS_NES_Blazor.Server.Security;
 using YXS_NES_Blazor.Server.Utilities;
 
-namespace YXS_NES_Blazor.Server.Services.Profile;
+namespace YXS_NES_Blazor.Server.Services.User;
 
 /// <summary>
 /// 当前 Circuit 的用户管理服务（Scoped）。
@@ -33,8 +33,8 @@ public class UserService
     {
         get
         {
-            var profile = LoadProfile(CurrentUserName);
-            return profile != null && profile.PinHash != null;
+            var user = LoadUser(CurrentUserName);
+            return user != null && user.PinHash != null;
         }
     }
 
@@ -42,7 +42,7 @@ public class UserService
     public bool IsLoaded { get; private set; }
 
     /// <summary>用户切换时触发。订阅者重新加载配置/存档/收藏</summary>
-    public event Action<string>? OnProfileChanged;
+    public event Action<string>? OnUserChanged;
 
     public UserService(ILogger<UserService> logger, IWebHostEnvironment env)
     {
@@ -62,13 +62,13 @@ public class UserService
         if (!string.IsNullOrEmpty(cookieValue))
         {
             if (CookieSigner.Verify(cookieValue, out var userName) &&
-                ProfileExists(userName))
+                UserExists(userName))
             {
                 CurrentUserName = userName;
-                TouchProfile(userName);
+                TouchUser(userName);
                 IsLoaded = true;
                 _logger.LogDebug("从 Cookie 加载用户：{UserName}", userName);
-                OnProfileChanged?.Invoke(CurrentUserName);
+                OnUserChanged?.Invoke(CurrentUserName);
                 return;
             }
 
@@ -76,15 +76,22 @@ public class UserService
         }
 
         // Cookie 不存在或无效 → 使用 Default
+        var previousUser = CurrentUserName;
         CurrentUserName = DefaultUserName;
         IsLoaded = true;
         _logger.LogDebug("使用默认用户：{UserName}", CurrentUserName);
+
+        // 回退到 Default 时，若先前用户非 Default 则通知订阅者（确保 UI 同步）
+        if (previousUser != DefaultUserName)
+        {
+            OnUserChanged?.Invoke(CurrentUserName);
+        }
     }
 
     // === 用户管理 ===
 
     /// <summary>获取服务端所有用户列表</summary>
-    public List<UserInfo> GetAllProfiles()
+    public List<UserInfo> GetAllUsers()
     {
         var profiles = new List<UserInfo>();
 
@@ -99,9 +106,9 @@ public class UserService
 
             try
             {
-                var profile = LoadProfileFromFile(file);
-                if (profile != null)
-                    profiles.Add(profile);
+                var user = LoadUserFromFile(file);
+                if (user != null)
+                    profiles.Add(user);
             }
             catch (Exception ex)
             {
@@ -120,21 +127,21 @@ public class UserService
         if (string.IsNullOrEmpty(userName))
             return Task.FromResult(UserResult.InvalidName);
 
-        if (!ProfileExists(userName))
+        if (!UserExists(userName))
             return Task.FromResult(UserResult.NotFound);
 
-        var profile = LoadProfile(userName);
-        if (profile == null)
+        var user = LoadUser(userName);
+        if (user == null)
             return Task.FromResult(UserResult.NotFound);
 
         // 有 PIN 则验证
-        if (profile.PinHash != null)
+        if (user.PinHash != null)
         {
             if (string.IsNullOrEmpty(pin))
                 return Task.FromResult(UserResult.InvalidPin);
 
-            var (success, error) = UserPinHasher.VerifyWithLockout(pin, profile);
-            SaveProfile(profile); // 保存锁定状态变更
+            var (success, error) = UserPinHasher.VerifyWithLockout(pin, user);
+            SaveUser(user); // 保存锁定状态变更
 
             if (!success)
                 return Task.FromResult(error?.Contains("锁定") == true
@@ -144,11 +151,11 @@ public class UserService
 
         // 切换成功
         CurrentUserName = userName;
-        TouchProfile(userName);
+        TouchUser(userName);
         IsLoaded = true;
 
         _logger.LogInformation("已切换到用户：{UserName}", userName);
-        OnProfileChanged?.Invoke(CurrentUserName);
+        OnUserChanged?.Invoke(CurrentUserName);
         return Task.FromResult(UserResult.Success);
     }
 
@@ -173,7 +180,7 @@ public class UserService
             return Task.FromResult(UserResult.InvalidName);
 
         // 名称冲突
-        var profilePath = GetProfilePath(userName);
+        var profilePath = GetUserFilePath(userName);
         if (File.Exists(profilePath) || userName.Equals(DefaultUserName, StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(UserResult.NameTaken);
 
@@ -181,7 +188,7 @@ public class UserService
         if (userName == DefaultUserName && !string.IsNullOrEmpty(pin))
             return Task.FromResult(UserResult.IsDefault);
 
-        var profile = new UserInfo
+        var user = new UserInfo
         {
             Name = userName,
             PinHash = string.IsNullOrEmpty(pin) ? null : UserPinHasher.Hash(pin, userName),
@@ -189,10 +196,10 @@ public class UserService
             LastAccessedAt = DateTime.UtcNow
         };
 
-        SaveProfile(profile);
+        SaveUser(user);
         EnsureUserDirectory(userName);
 
-        _logger.LogInformation("已创建用户：{UserName}（PIN={HasPin}）", userName, profile.PinHash != null);
+        _logger.LogInformation("已创建用户：{UserName}（PIN={HasPin}）", userName, user.PinHash != null);
         return Task.FromResult(UserResult.Success);
     }
 
@@ -202,30 +209,30 @@ public class UserService
         if (CurrentUserName == DefaultUserName)
             return Task.FromResult(UserResult.IsDefault);
 
-        var profile = LoadProfile(CurrentUserName);
-        if (profile == null)
+        var user = LoadUser(CurrentUserName);
+        if (user == null)
             return Task.FromResult(UserResult.NotFound);
 
         // 如果已有 PIN，需旧 PIN 验证
-        if (profile.PinHash != null)
+        if (user.PinHash != null)
         {
             if (string.IsNullOrEmpty(currentPin))
                 return Task.FromResult(UserResult.InvalidPin);
 
-            var (success, _) = UserPinHasher.VerifyWithLockout(currentPin, profile);
-            SaveProfile(profile);
+            var (success, _) = UserPinHasher.VerifyWithLockout(currentPin, user);
+            SaveUser(user);
             if (!success)
                 return Task.FromResult(UserResult.InvalidPin);
         }
 
         // 更新 PIN
-        profile.PinHash = string.IsNullOrEmpty(newPin) ? null : UserPinHasher.Hash(newPin, CurrentUserName);
-        profile.FailedAttempts = 0;
-        profile.LockedUntil = null;
-        SaveProfile(profile);
+        user.PinHash = string.IsNullOrEmpty(newPin) ? null : UserPinHasher.Hash(newPin, CurrentUserName);
+        user.FailedAttempts = 0;
+        user.LockedUntil = null;
+        SaveUser(user);
 
         _logger.LogInformation("用户 {UserName} PIN 已更新（HasPin={HasPin}）",
-            CurrentUserName, profile.PinHash != null);
+            CurrentUserName, user.PinHash != null);
         return Task.FromResult(UserResult.Success);
     }
 
@@ -235,18 +242,18 @@ public class UserService
         if (CurrentUserName == DefaultUserName)
             return Task.FromResult(UserResult.IsDefault);
 
-        var profile = LoadProfile(CurrentUserName);
-        if (profile == null)
+        var user = LoadUser(CurrentUserName);
+        if (user == null)
             return Task.FromResult(UserResult.NotFound);
 
         // PIN 验证
-        if (profile.PinHash != null)
+        if (user.PinHash != null)
         {
             if (string.IsNullOrEmpty(pin))
                 return Task.FromResult(UserResult.InvalidPin);
 
-            var (success, _) = UserPinHasher.VerifyWithLockout(pin, profile);
-            SaveProfile(profile);
+            var (success, _) = UserPinHasher.VerifyWithLockout(pin, user);
+            SaveUser(user);
             if (!success)
                 return Task.FromResult(UserResult.InvalidPin);
         }
@@ -254,7 +261,7 @@ public class UserService
         // 删除用户文件和目录
         try
         {
-            var profilePath = GetProfilePath(CurrentUserName);
+            var profilePath = GetUserFilePath(CurrentUserName);
             if (File.Exists(profilePath))
                 File.Delete(profilePath);
 
@@ -271,7 +278,7 @@ public class UserService
 
         // 回退到 Default
         CurrentUserName = DefaultUserName;
-        OnProfileChanged?.Invoke(CurrentUserName);
+        OnUserChanged?.Invoke(CurrentUserName);
         return Task.FromResult(UserResult.Success);
     }
 
@@ -283,60 +290,60 @@ public class UserService
         if (!Directory.Exists(_usersDir))
             Directory.CreateDirectory(_usersDir);
 
-        var defaultPath = GetProfilePath(DefaultUserName);
+        var defaultPath = GetUserFilePath(DefaultUserName);
         if (!File.Exists(defaultPath))
         {
-            var defaultProfile = new UserInfo
+            var defaultUser = new UserInfo
             {
                 Name = DefaultUserName,
                 PinHash = null,
                 CreatedAt = DateTime.UtcNow,
                 LastAccessedAt = DateTime.UtcNow
             };
-            SaveProfile(defaultProfile);
+            SaveUser(defaultUser);
             _logger.LogInformation("已创建 Default 用户");
         }
     }
 
-    private string GetProfilePath(string userName) =>
+    private string GetUserFilePath(string userName) =>
         Path.Combine(_usersDir, $"{userName}.json");
 
     /// <summary>获取用户私有数据目录路径</summary>
     private string GetUserDir(string userName) =>
         Path.Combine(_usersDir, userName);
 
-    private bool ProfileExists(string userName)
+    private bool UserExists(string userName)
     {
-        return File.Exists(GetProfilePath(userName));
+        return File.Exists(GetUserFilePath(userName));
     }
 
-    private UserInfo? LoadProfile(string userName)
+    private UserInfo? LoadUser(string userName)
     {
-        var path = GetProfilePath(userName);
-        return File.Exists(path) ? LoadProfileFromFile(path) : null;
+        var path = GetUserFilePath(userName);
+        return File.Exists(path) ? LoadUserFromFile(path) : null;
     }
 
-    private static UserInfo? LoadProfileFromFile(string path)
+    private static UserInfo? LoadUserFromFile(string path)
     {
         var json = File.ReadAllText(path);
         return JsonSerializer.Deserialize<UserInfo>(json);
     }
 
-    private void SaveProfile(UserInfo profile)
+    private void SaveUser(UserInfo user)
     {
-        var path = GetProfilePath(profile.Name);
-        var json = JsonSerializer.Serialize(profile, new JsonSerializerOptions { WriteIndented = true });
+        var path = GetUserFilePath(user.Name);
+        var json = JsonSerializer.Serialize(user, new JsonSerializerOptions { WriteIndented = true });
         AtomicFileWriter.WriteAllText(path, json);
     }
 
     /// <summary>更新最后访问时间</summary>
-    private void TouchProfile(string userName)
+    private void TouchUser(string userName)
     {
-        var profile = LoadProfile(userName);
-        if (profile != null)
+        var user = LoadUser(userName);
+        if (user != null)
         {
-            profile.LastAccessedAt = DateTime.UtcNow;
-            SaveProfile(profile);
+            user.LastAccessedAt = DateTime.UtcNow;
+            SaveUser(user);
         }
     }
 

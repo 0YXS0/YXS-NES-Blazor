@@ -742,7 +742,7 @@ CRC校验:      [✓]
 下一槽位:     [未绑定      ▼]
 ```
 
-**用户设置 (Profile)：**
+**用户设置 (User)：**
 ```
 用户名称: YXS 🔒              创建于 2026-07-05
   [切换 User →]                    ← 弹出 UserSelector 弹窗 (→ 10.4)
@@ -831,7 +831,7 @@ Settings.razor
 │   ├── 模拟器
 │   ├── 控制器
 │   ├── 快捷键
-│   └── Profile            ← ★ 新增
+│   └── User            ← ★ 新增
 │
 ├── 右侧内容面板 (根据选中标签切换)
 │   ├── VideoConfigPanel.razor
@@ -1189,8 +1189,8 @@ UserSelector.razor (弹窗)
 
 | 操作 | 触发方式 | 效果 |
 |------|----------|------|
-| 打开弹窗 | 点击 NavMenu `[👤 {name} ▾]` | 弹出 UserSelector，加载用户列表 `UserService.GetAllProfiles()` |
-| 切换至无 PIN 用户 | 点击 👤 用户行 | `UserService.SwitchTo(userName)` → 切换成功 → 关闭弹窗 → `OnProfileChanged` 触发配置重载 |
+| 打开弹窗 | 点击 NavMenu `[👤 {name} ▾]` | 弹出 UserSelector，加载用户列表 `UserService.GetAllUsers()` |
+| 切换至无 PIN 用户 | 点击 👤 用户行 | `UserService.SwitchTo(userName)` → 切换成功 → 关闭弹窗 → `OnUserChanged` 触发配置重载 |
 | 切换至有 PIN 用户 | 点击 🔒 用户行 | 弹出 PIN 输入弹窗（→ 10.6 节）→ 验证通过后切换 |
 | 切换至锁定用户 | 点击已锁定用户行 | 无响应（按钮置灰），显示倒计时 |
 | 创建新 User | 点击 "+ 创建新 User" | 切换为创建 User 弹窗（→ 10.5 节） |
@@ -1269,7 +1269,7 @@ CreateUserModal.razor (弹窗，可内嵌于 UserSelector 或独立)
 |------|----------|------|
 | 输入名称 | 文本输入框 | 实时校验字符合法性，非法字符阻止输入或红色提示 |
 | 输入 PIN | 密码输入框 | 仅允许数字输入，显示为 `****` |
-| 创建 | 点击 [创建] 或 Enter | `UserService.Create(name, pin)` → 成功则自动切换 + 关闭弹窗 + `OnProfileChanged` 触发 |
+| 创建 | 点击 [创建] 或 Enter | `UserService.Create(name, pin)` → 成功则自动切换 + 关闭弹窗 + `OnUserChanged` 触发 |
 | 取消 | 点击 [取消] 或 ✕ | 回到 UserSelector 弹窗 |
 | 名称已存在 | 创建返回 `NameTaken` | 名称输入框红色边框 + 提示"该名称已被使用" |
 | 名称含非法字符 | 创建返回 `InvalidName` | 提示"仅允许字母、数字、中文、下划线、连字符" |
@@ -1459,10 +1459,10 @@ PinInputModal.razor (弹窗)
 | SaveManagerModal | (弹窗) | Emulator, Home |
 | RomDetailModal | (弹窗) | RomLibrary |
 | UserSelector | (弹窗) | 全局（NavMenu）、Settings |
-| UserSettingsPanel | `Controls/UserSettingsPanel.razor` | Settings（Profile Tab） |
+| UserSettingsPanel | `Controls/UserSettingsPanel.razor` | Settings（User Tab） |
 | CreateUserModal | (弹窗) | UserSelector, Settings |
 | PinInputModal | (弹窗) | UserSelector, Settings（修改 PIN 确认） |
-| DeleteUserConfirmModal | (弹窗) | Settings（Profile Tab） |
+| DeleteUserConfirmModal | (弹窗) | Settings（User Tab） |
 | ErrorToast | (通知) | 全局 |
 
 ### JavaScript 模块 (wwwroot/js/)

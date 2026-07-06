@@ -1,4 +1,4 @@
-namespace YXS_NES_Blazor.Server.Services.Profile;
+namespace YXS_NES_Blazor.Server.Services.User;
 
 /// <summary>
 /// 用户操作结果枚举。
