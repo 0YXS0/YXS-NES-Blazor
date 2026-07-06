@@ -1,5 +1,6 @@
 @inherits LayoutComponentBase
 @inject IConfigurationService ConfigService
+@inject UserService UserService
 
 <div class="app-shell">
     <NavMenu />
@@ -20,3 +21,19 @@
     <a href="." class="reload">Reload</a>
     <span class="dismiss">X</span>
 </div>
+
+@code {
+    [Inject] private IHttpContextAccessor HttpContextAccessor { get; set; } = default!;
+
+    private bool _initialized;
+
+    protected override void OnInitialized()
+    {
+        // SSR + 交互式接管各调用一次 OnInitialized，防重复初始化
+        if (_initialized) return;
+        _initialized = true;
+
+        var cookieValue = HttpContextAccessor.HttpContext?.Request.Cookies["nes_user"];
+        UserService.InitializeFromCookie(cookieValue);
+    }
+}

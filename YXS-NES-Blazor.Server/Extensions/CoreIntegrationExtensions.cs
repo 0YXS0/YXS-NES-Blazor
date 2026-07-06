@@ -6,6 +6,7 @@ using VirtualNes.Core;
 using VirtualNes.Core.Debug;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Services.Configuration;
+using YXS_NES_Blazor.Server.Services.SaveState;
 
 namespace YXS_NES_Blazor.Server.Extensions;
 
@@ -60,7 +61,20 @@ public static class CoreIntegrationExtensions
         Directory.CreateDirectory(Path.Combine(dataRoot, "state"));
         Directory.CreateDirectory(Path.Combine(dataRoot, "config"));
         Directory.CreateDirectory(Path.Combine(dataRoot, "bios"));
+        Directory.CreateDirectory(Path.Combine(dataRoot, "users"));
         logger.LogInformation("④ 数据目录已就绪：{DataRoot}", dataRoot);
+
+        // 5. 执行旧格式存档迁移（一次性操作，通过 .migrated_v2 标记文件控制）
+        try
+        {
+            var saveStateService = app.ApplicationServices.GetRequiredService<ISaveStateService>();
+            saveStateService.MigrateFromFlatFormat();
+            logger.LogInformation("⑤ 存档迁移检查完成");
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "⑤ 存档迁移失败（不影响正常使用）");
+        }
 
         logger.LogInformation("NES 核心初始化完成");
         return app;

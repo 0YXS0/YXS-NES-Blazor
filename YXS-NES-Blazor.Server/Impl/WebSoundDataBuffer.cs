@@ -10,10 +10,10 @@ namespace YXS_NES_Blazor.Server.Impl;
 /// </summary>
 public class WebSoundDataBuffer : VirtualNes.Core.ISoundDataBuffer
 {
-    private readonly ILogger<WebSoundDataBuffer> _logger;
+    private readonly ILogger<WebSoundDataBuffer>? _logger;
     private Channel<byte> _channel;
 
-    public WebSoundDataBuffer(ILogger<WebSoundDataBuffer> logger)
+    public WebSoundDataBuffer(ILogger<WebSoundDataBuffer>? logger = null)
     {
         _logger = logger;
         _channel = CreateChannel();
@@ -101,7 +101,7 @@ public class WebSoundDataBuffer : VirtualNes.Core.ISoundDataBuffer
     {
         var oldChannel = Interlocked.Exchange(ref _channel, CreateChannel());
         oldChannel.Writer.Complete();
-        _logger.LogDebug("音频缓冲区已重置");
+        _logger?.LogDebug("音频缓冲区已重置");
     }
 
     /// <summary>

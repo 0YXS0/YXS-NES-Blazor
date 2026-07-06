@@ -1,6 +1,9 @@
 @page "/settings"
 @rendermode InteractiveServer
 @inject IConfigurationService ConfigService
+@inject NavigationManager NavigationManager
+@inject UserService UserService
+@inject IJSRuntime JS
 
 <PageTitle>设置 - YXS-NES</PageTitle>
 
@@ -50,6 +53,10 @@
                         case "shortcut":
                             <ShortcutConfigPanel />
                             break;
+                        case "profile":
+                            <UserSettingsPanel OnSwitchUserRequested="OpenUserSelector"
+                                               OnUserChanged="HandleProfileChanged" />
+                            break;
                     }
                 </div>
                 @* 扫描线覆盖 *@
@@ -69,6 +76,11 @@
     </div>
 </div>
 
+@* ── 全局用户选择弹窗（由 Profile Tab 触发）── *@
+<UserSelector Visible="_showUserSelector"
+               OnClose="CloseUserSelector"
+               OnUserChanged="HandleProfileChanged" />
+
 @code {
     private string _activeTab = "video";
 
@@ -79,7 +91,24 @@
         ("emulator",  "模拟器", "⚡"),
         ("input",     "控制器", "🎮"),
         ("shortcut",  "快捷键", "⌨"),
+        ("profile",   "用户",   "👤"),
     };
+
+    private bool _showUserSelector;
+
+    private void OpenUserSelector() => _showUserSelector = true;
+    private void CloseUserSelector() => _showUserSelector = false;
+
+    private async Task HandleProfileChanged()
+    {
+        _showUserSelector = false;
+
+        // 写持久化 Cookie + 刷新 UI（不导航，由 OnProfileChanged 事件驱动刷新）
+        var cookie = UserService.GetSignedCookieValue();
+        await JS.InvokeVoidAsync("eval",
+            "document.cookie = 'nes_user=' + encodeURIComponent('" + cookie + "') + ';path=/;max-age=31536000;SameSite=Lax'");
+        StateHasChanged();
+    }
 
     private void SaveSettings() => ConfigService.SaveConfig();
     private void ResetDefaults() => ConfigService.ResetToDefaults();

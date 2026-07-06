@@ -1,0 +1,327 @@
+@* Settings 页面 — 用户 (Profile) 标签页内容 *@
+@inject UserService UserService
+
+<div class="user-settings-panel">
+    @* ── 用户信息头部 ── *@
+    <div class="user-settings-header">
+        <div class="user-settings-avatar">
+            <span>@(UserService.HasPin ? "🔒" : "👤")</span>
+        </div>
+        <div>
+            <div class="user-settings-name">@UserService.CurrentUserName</div>
+            <div class="user-settings-pin-status">
+                @(UserService.HasPin ? "PIN 保护已启用" : "无 PIN 保护")
+            </div>
+        </div>
+    </div>
+
+    @* ── Default 用户特殊提示 ── *@
+    @if (IsDefaultUser)
+    {
+        <div class="user-settings-default-notice">
+            ℹ Default 为系统默认用户，不可删除、不可设置 PIN。
+        </div>
+    }
+    else
+    {
+        @* ── 切换用户 ── *@
+        <div class="user-settings-section">
+            <h6>切换用户</h6>
+            <button class="nes-btn-user-secondary" @onclick="HandleSwitchUser">
+                <span>👤</span> <span>切换用户...</span>
+            </button>
+        </div>
+
+        @* ── 修改 PIN ── *@
+        <div class="user-settings-section">
+            <h6>修改 PIN</h6>
+            <div class="user-form-group">
+                <label class="user-form-label">当前 PIN</label>
+                <input class="user-form-input"
+                       type="password"
+                       inputmode="numeric"
+                       pattern="[0-9]*"
+                       @bind="_currentPin"
+                       @bind:event="oninput"
+                       placeholder="@(UserService.HasPin ? "输入当前 PIN" : "无 PIN 时留空")"
+                       maxlength="16"
+                       disabled="@_pinBusy" />
+            </div>
+            <div class="user-form-group">
+                <label class="user-form-label">新 PIN <span class="optional">(留空则移除 PIN)</span></label>
+                <input class="user-form-input @(_pinHasError ? "input-error" : "")"
+                       type="password"
+                       inputmode="numeric"
+                       pattern="[0-9]*"
+                       @bind="_newPin"
+                       @bind:event="oninput"
+                       placeholder="4-16 位数字"
+                       maxlength="16"
+                       disabled="@_pinBusy" />
+            </div>
+            <div class="user-form-group">
+                <label class="user-form-label">确认新 PIN</label>
+                <input class="user-form-input @(_pinHasError ? "input-error" : "")"
+                       type="password"
+                       inputmode="numeric"
+                       pattern="[0-9]*"
+                       @bind="_newPinConfirm"
+                       @bind:event="oninput"
+                       placeholder="再次输入新 PIN"
+                       maxlength="16"
+                       disabled="@_pinBusy" />
+            </div>
+
+            @if (!string.IsNullOrEmpty(_pinMessage))
+            {
+                <div class="@(_pinSuccess ? "user-form-success" : "user-form-error")">
+                    <span>@(_pinSuccess ? "✓" : "⚠")</span>
+                    <span>@_pinMessage</span>
+                </div>
+            }
+
+            <div class="user-form-actions">
+                <button class="nes-btn-user-primary" @onclick="HandleChangePin"
+                        disabled="@(_pinBusy || (!UserService.HasPin && string.IsNullOrWhiteSpace(_newPin)))">
+                    修改 PIN
+                </button>
+            </div>
+        </div>
+
+        @* ── 数据管理 ── *@
+        <div class="user-settings-section">
+            <h6>数据管理</h6>
+            <div class="user-settings-stat">
+                <span class="user-settings-stat-label">配置文件</span>
+                <span class="user-settings-stat-value">data/users/@(UserService.CurrentUserName)/config.json</span>
+            </div>
+            <div class="user-settings-stat">
+                <span class="user-settings-stat-label">即时存档目录</span>
+                <span class="user-settings-stat-value">data/state/@(UserService.CurrentUserName)/</span>
+            </div>
+            <div class="user-settings-stat">
+                <span class="user-settings-stat-label">SRAM 存档目录</span>
+                <span class="user-settings-stat-value">data/save/@(UserService.CurrentUserName)/</span>
+            </div>
+        </div>
+
+        @* ── 危险操作 ── *@
+        <div class="user-settings-section">
+            <div class="user-settings-danger">
+                <h6>⚠ 危险操作</h6>
+                <p>删除用户后将清除该用户的配置文件、ROM 收藏和最近游玩记录。存档文件需在弹窗中额外确认。</p>
+
+                @if (!_showDeleteConfirm)
+                {
+                    <button class="nes-btn-user-danger" @onclick="() => _showDeleteConfirm = true">
+                        🗑 删除此用户及所有数据...
+                    </button>
+                }
+                else
+                {
+                    <div class="user-delete-confirm">
+                        <p style="color:var(--nes-red); font-weight:700; margin-bottom:0.5rem;">
+                            确定要删除用户 "@UserService.CurrentUserName" 吗？此操作不可撤销！
+                        </p>
+
+                        @if (UserService.HasPin)
+                        {
+                            <div class="user-form-group">
+                                <label class="user-form-label">输入 PIN 以确认删除</label>
+                                <input class="user-form-input @(_deleteHasError ? "input-error" : "")"
+                                       type="password"
+                                       inputmode="numeric"
+                                       pattern="[0-9]*"
+                                       @bind="_deletePin"
+                                       @bind:event="oninput"
+                                       placeholder="输入 PIN 确认"
+                                       maxlength="16"
+                                       disabled="@_deleteBusy" />
+                            </div>
+                        }
+
+                        <div style="margin-bottom:0.5rem;">
+                            <label style="display:flex;align-items:center;gap:0.5rem;color:var(--nes-cream-muted);font-size:0.82rem;cursor:pointer;">
+                                <input type="checkbox" @bind="_deleteSaves" />
+                                同时删除即时存档 (data/state/@(UserService.CurrentUserName)/)
+                            </label>
+                            <label style="display:flex;align-items:center;gap:0.5rem;color:var(--nes-cream-muted);font-size:0.82rem;cursor:pointer;">
+                                <input type="checkbox" @bind="_deleteSram" />
+                                同时删除 SRAM 电池存档
+                            </label>
+                        </div>
+
+                        @if (!string.IsNullOrEmpty(_deleteError))
+                        {
+                            <div class="user-form-error">
+                                <span>⚠</span> <span>@_deleteError</span>
+                            </div>
+                        }
+
+                        <div class="user-form-actions" style="margin-top:0.75rem;">
+                            <button class="nes-btn-user-secondary" @onclick="CancelDelete"
+                                    disabled="@_deleteBusy">
+                                取消
+                            </button>
+                            <button class="nes-btn-user-primary" @onclick="HandleDelete"
+                                    style="background:var(--nes-red);"
+                                    disabled="@(_deleteBusy || (UserService.HasPin && string.IsNullOrWhiteSpace(_deletePin)))">
+                                确认删除
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    // ── 参数 ──
+    [Parameter] public EventCallback OnUserChanged { get; set; }
+
+    [Parameter] public EventCallback OnSwitchUserRequested { get; set; }
+
+    // ── PIN 修改状态 ──
+    private string _currentPin = "";
+    private string _newPin = "";
+    private string _newPinConfirm = "";
+    private bool _pinBusy;
+    private bool _pinHasError;
+    private bool _pinSuccess;
+    private string? _pinMessage;
+
+    // ── 删除状态 ──
+    private bool _showDeleteConfirm;
+    private string _deletePin = "";
+    private bool _deleteBusy;
+    private bool _deleteHasError;
+    private string? _deleteError;
+    private bool _deleteSaves;
+    private bool _deleteSram;
+
+    // ── 计算属性 ──
+    private bool IsDefaultUser =>
+        string.Equals(UserService.CurrentUserName, "Default", StringComparison.OrdinalIgnoreCase);
+
+    // ── 切换用户 ──
+    private async Task HandleSwitchUser()
+    {
+        await OnSwitchUserRequested.InvokeAsync();
+    }
+
+    // ── 修改 PIN ──
+    private async Task HandleChangePin()
+    {
+        _pinBusy = true;
+        _pinHasError = false;
+        _pinSuccess = false;
+        _pinMessage = null;
+
+        try
+        {
+            var newPin = string.IsNullOrWhiteSpace(_newPin) ? null : _newPin;
+
+            if (newPin != null && newPin != _newPinConfirm)
+            {
+                _pinHasError = true;
+                _pinMessage = "两次输入的新 PIN 不一致";
+                return;
+            }
+
+            if (newPin != null && newPin.Length < 4)
+            {
+                _pinHasError = true;
+                _pinMessage = "新 PIN 至少需要 4 位数字";
+                return;
+            }
+
+            // 注意：UserService.ChangePin 需要当前 PIN 和新 PIN
+            // 如果当前无 PIN，传入空字符串作为当前 PIN
+            var result = await UserService.ChangePin(_currentPin, newPin ?? "");
+
+            switch (result)
+            {
+                case UserResult.Success:
+                    _pinSuccess = true;
+                    _pinMessage = newPin == null ? "PIN 已移除" : "PIN 已更新";
+                    _currentPin = "";
+                    _newPin = "";
+                    _newPinConfirm = "";
+                    break;
+                case UserResult.InvalidPin:
+                    _pinHasError = true;
+                    _pinMessage = "当前 PIN 不正确";
+                    break;
+                case UserResult.PinLocked:
+                    _pinHasError = true;
+                    _pinMessage = "PIN 已锁定，请 5 分钟后重试";
+                    break;
+                case UserResult.IsDefault:
+                    _pinHasError = true;
+                    _pinMessage = "Default 用户不可修改 PIN";
+                    break;
+                default:
+                    _pinHasError = true;
+                    _pinMessage = "修改失败，请重试";
+                    break;
+            }
+        }
+        finally
+        {
+            _pinBusy = false;
+        }
+    }
+
+    // ── 删除用户 ──
+    private void CancelDelete()
+    {
+        _showDeleteConfirm = false;
+        _deletePin = "";
+        _deleteError = null;
+        _deleteHasError = false;
+    }
+
+    private async Task HandleDelete()
+    {
+        _deleteBusy = true;
+        _deleteHasError = false;
+        _deleteError = null;
+
+        try
+        {
+            var pin = UserService.HasPin ? _deletePin : "";
+            var result = await UserService.Delete(pin);
+
+            switch (result)
+            {
+                case UserResult.Success:
+                    // TODO(P2): 如果勾选了 _deleteSaves / _deleteSram，需要用 ISaveStateService 清理对应目录。
+                    // 当前 ISaveStateService 接口缺少 DeleteUserStates(userName) / DeleteUserSram(userName) 方法，
+                    // 需先在 Server 层添加这两个方法后再接线。
+                    await OnUserChanged.InvokeAsync();
+                    break;
+                case UserResult.InvalidPin:
+                    _deleteHasError = true;
+                    _deleteError = "PIN 不正确";
+                    break;
+                case UserResult.PinLocked:
+                    _deleteHasError = true;
+                    _deleteError = "PIN 已锁定，请 5 分钟后重试";
+                    break;
+                case UserResult.IsDefault:
+                    _deleteHasError = true;
+                    _deleteError = "Default 用户不可删除";
+                    break;
+                default:
+                    _deleteHasError = true;
+                    _deleteError = "删除失败，请重试";
+                    break;
+            }
+        }
+        finally
+        {
+            _deleteBusy = false;
+        }
+    }
+}

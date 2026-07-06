@@ -141,6 +141,7 @@
     [Inject] private AudioLoopService AudioLoop { get; set; } = default!;
     [Inject] private FrameTimerService FrameTimer { get; set; } = default!;
     [Inject] private AutoSaveService AutoSave { get; set; } = default!;
+    [Inject] private UserService UserService { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
     [SupplyParameterFromQuery] private string? rom { get; set; }
@@ -213,9 +214,47 @@
     [JSInvokable]
     public static string Ping() => "pong";
 
+    private bool _profileSubscribed;
+
     protected override void OnInitialized()
     {
         _currentInstance.Value = new WeakReference<Emulator>(this);
+
+        // 防 SSR+Interactive 双重订阅
+        if (!_profileSubscribed)
+        {
+            UserService.OnProfileChanged += OnProfileChanged;
+            _profileSubscribed = true;
+        }
+
+        // ★ SSR 预渲染可能已加载 ROM——同步状态到新组件实例
+        // 否则 _isRomLoaded=false 导致 Canvas 不渲染 → _canvasReady 永远不设为 true
+        if (NesHost.IsRomLoaded)
+        {
+            _isRomLoaded = true;
+            _lastLoadedRom = NesHost.CurrentRomId;
+            _romInfo = NesHost.CurrentRomInfo;
+        }
+    }
+
+    private string? _lastLoadedRom;
+    private string? _pendingRom;
+    protected override void OnParametersSet()
+    {
+        // 参数变化时标记待加载 ROM，延迟到 OnAfterRenderAsync（Canvas 就绪后）执行
+        if (!string.IsNullOrEmpty(rom) && rom != _lastLoadedRom && _lastLoadedRom != null)
+            _pendingRom = rom;
+    }
+
+    private void OnProfileChanged(string userName)
+    {
+        ConfigService.LoadProfileConfig(userName);
+        // 同步 NESRunner 用户名，确保 SRAM 保存到正确的用户目录
+        if (_isRomLoaded)
+            NesHost.UpdateUserContext();
+        // 切换用户后重载新用户的存档列表
+        if (_isRomLoaded && !string.IsNullOrEmpty(_lastLoadedRom))
+            LoadAllSaveSlots();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -232,7 +271,7 @@
                 _eventsSubscribed = true;
             }
 
-            // 启动本电路的帧循环、音频采集和自动存档（每标签页独立）
+            // 启动本电路的帧循环、音频采集和自动存档（每标签页独立，自带 _started 防重复）
             FrameTimer.Start();
             AudioLoop.Start();
             AutoSave.Start();
@@ -240,8 +279,9 @@
             // 加载所有 ROM 的存档元数据（默认存档管理界面使用）
             LoadAllSaveSlots();
 
-            // 从 URL 参数加载 ROM（电路已就绪，避免 SSR 预渲染时 Scoped 服务未就绪）
-            if (!string.IsNullOrEmpty(rom)) _ = LoadRom(rom);
+            // 从 URL 参数加载 ROM（无条件调用，LoadRomAsync 内部 UnloadRom+CreateAsync 安全幂等）
+            if (!string.IsNullOrEmpty(rom))
+                _ = LoadRom(rom);
 
             try
             {
@@ -258,10 +298,18 @@
             }
         }
 
-        // Canvas 已渲染到 DOM 中（_isRomLoaded 为 true 时 NESCanvas 组件才会输出 <canvas>）
-        if (!firstRender && _isRomLoaded && !_canvasReady)
+        // Canvas 已渲染到 DOM（_isRomLoaded 为 true 时 NESCanvas 组件输出 <canvas>）
+        if (_isRomLoaded && !_canvasReady)
         {
             _canvasReady = true;
+        }
+
+        // 处理参数变化触发的 ROM 切换（Canvas 已就绪）
+        if (!string.IsNullOrEmpty(_pendingRom))
+        {
+            var r = _pendingRom;
+            _pendingRom = null;
+            await LoadRom(r);
         }
     }
 
@@ -282,8 +330,9 @@
             }
 
             _romInfo = NesHost.CurrentRomInfo;
-            _saveSlots = SaveStateService.GetSlotsForRom(romId);
+            _saveSlots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, romId);
             _isRomLoaded = true;
+            _lastLoadedRom = romId;
             _isPaused = false;
             _frameCount = 0;
             _lastFpsTimestamp = Stopwatch.GetTimestamp();
@@ -506,7 +555,7 @@
         _allSaveRomSlots.Clear();
         foreach (var rom in RomStorage.GetRomList().Where(r => r.IsLoadable))
         {
-            var slots = SaveStateService.GetSlotsForRom(rom.RomId);
+            var slots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, rom.RomId);
             if (slots.Count > 0)
                 _allSaveRomSlots[rom.RomId] = slots;
         }
@@ -521,11 +570,12 @@
             // C# 下采样当前帧作为缩略图（256×224 RGBA → 64×56 base64，~3KB）
             string? thumb = GenerateThumbnail(_currentFrame);
 
-            SaveStateService.SaveToSlot(_romId, _currentSlot, data,
+            var userName = UserService.CurrentUserName;
+            SaveStateService.SaveToSlot(userName, _romId, _currentSlot, data,
                 gameName: _romInfo?.GameName ?? _romId,
                 thumbnailBase64: thumb,
                 frameCount: NesHost.FrameCount);
-            _saveSlots = SaveStateService.GetSlotsForRom(_romId);
+            _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
             LoadAllSaveSlots();
 
             CloseSaveManager();
@@ -561,7 +611,7 @@
     private void HandleLoadState()
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
-        var data = SaveStateService.LoadFromSlot(_romId, _currentSlot);
+        var data = SaveStateService.LoadFromSlot(UserService.CurrentUserName, _romId, _currentSlot);
         if (data != null)
         {
             NesHost.LoadSaveState(data);
@@ -572,8 +622,9 @@
     private async Task HandleDeleteSlot(int slotIndex)
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
-        SaveStateService.DeleteSlot(_romId, slotIndex);
-        _saveSlots = SaveStateService.GetSlotsForRom(_romId);
+        var userName = UserService.CurrentUserName;
+        SaveStateService.DeleteSlot(userName, _romId, slotIndex);
+        _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
         LoadAllSaveSlots();
         StateHasChanged();
         await InvokeAsync(StateHasChanged);
@@ -665,6 +716,7 @@
         // 取消订阅服务事件
         NesHost.OnFrameReady -= OnFrameFromService;
         AudioLoop.OnAudioData -= OnAudioFromService;
+        UserService.OnProfileChanged -= OnProfileChanged;
 
         // 停止 JS 端输入推送
         _ = JS.InvokeVoidAsync("stopInputPush");

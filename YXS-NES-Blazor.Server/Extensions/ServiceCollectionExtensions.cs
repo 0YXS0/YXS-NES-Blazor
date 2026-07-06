@@ -3,7 +3,9 @@ using YXS_NES_Blazor.Server.Services.Audio;
 using YXS_NES_Blazor.Server.Services.Background;
 using YXS_NES_Blazor.Server.Services.Configuration;
 using YXS_NES_Blazor.Server.Services.NES;
+using YXS_NES_Blazor.Server.Services.Profile;
 using YXS_NES_Blazor.Server.Services.RomStorage;
+using YXS_NES_Blazor.Server.Services.Room;
 using YXS_NES_Blazor.Server.Services.SaveState;
 
 namespace YXS_NES_Blazor.Server.Extensions;
@@ -13,7 +15,7 @@ namespace YXS_NES_Blazor.Server.Extensions;
 /// 按依赖顺序注册所有 Impl 桥接类、业务服务接口、后台托管服务。
 /// </summary>
 /// <remarks>
-/// <para>NES 管道服务（WebSoundDataBuffer / NESHostService / InputPolling / Audio / FrameTimer 等）
+/// <para>NES 管道服务（NESHostService / InputPolling / Audio / FrameTimer 等）
 /// 注册为 <b>Scoped</b>（每个 Blazor 电路/标签页独立实例），其他共享服务
 /// （Configuration / RomStorage / SaveState / Debuger）保持 Singleton。</para>
 /// </remarks>
@@ -31,19 +33,31 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRomStorageService, RomStorageService>();
         services.AddSingleton<ISaveStateService, SaveStateService>();
 
+        // === 联机服务（Singleton：跨房间共享） ===
+        services.AddSingleton<INESInstanceManager, NESInstanceManager>();
+        services.AddSingleton<IRoomService, RoomService>();
+
         // === NES 管道服务（Scoped：每个浏览器标签页独立实例） ===
-        services.AddScoped<WebSoundDataBuffer>();
-        services.AddScoped<IAudioService, AudioService>();
+        // WebSoundDataBuffer 不再注册 DI → 由 NESRunner 内部创建，通过 INESHostService.SoundBuffer 暴露
+
         services.AddScoped<IInputPollingService, InputPollingService>();
         services.AddScoped<INESHostService, NESHostService>();
+
+        // AudioService 从 INESHostService.SoundBuffer 获取音频缓冲引用
+        services.AddScoped<IAudioService>(sp =>
+        {
+            var logger = sp.GetRequiredService<ILogger<AudioService>>();
+            var nesHost = sp.GetRequiredService<INESHostService>();
+            return new AudioService(logger, nesHost);
+        });
+
+        // 用户服务（Scoped，每电路独立用户状态）
+        services.AddScoped<UserService>();
 
         // 帧循环/音频/自动存档（Scoped，由 Emulator.razor 组件生命周期管理）
         services.AddScoped<FrameTimerService>();
         services.AddScoped<AudioLoopService>();
         services.AddScoped<AutoSaveService>();
-
-        // TODO(阶段四)：IRoomService 尚未实现
-        // services.AddScoped<IRoomService, RoomService>();
 
         return services;
     }

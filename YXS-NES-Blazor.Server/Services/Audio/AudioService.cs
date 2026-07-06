@@ -1,4 +1,3 @@
-using System.Threading.Channels;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Services.NES;
 
@@ -18,11 +17,11 @@ public class AudioService : IAudioService
     /// <summary>声道音量值（0-200），默认 100</summary>
     private readonly int[] _volumes = new int[16];
 
-    public AudioService(ILogger<AudioService> logger, WebSoundDataBuffer soundBuffer, INESHostService nesHost)
+    public AudioService(ILogger<AudioService> logger, INESHostService nesHost)
     {
         _logger = logger;
-        _soundBuffer = soundBuffer;
         _nesHost = nesHost;
+        _soundBuffer = nesHost.SoundBuffer;
         Array.Fill(_volumes, 100);
     }
 

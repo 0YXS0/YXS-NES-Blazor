@@ -45,6 +45,7 @@ public class FrameTimerService : IDisposable
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
     private bool _disposed;
+    private bool _started;
 
     public FrameTimerService(ILogger<FrameTimerService> logger, INESHostService nesHost)
     {
@@ -57,6 +58,13 @@ public class FrameTimerService : IDisposable
     /// </summary>
     public void Start()
     {
+        if (_started)
+        {
+            _logger.LogWarning("FrameTimerService 已启动，忽略重复调用");
+            return;
+        }
+        _started = true;
+
         _logger.LogInformation(
             "FrameTimerService 启动，帧间隔 {Interval:F2}ms（~{Fps:F0}fps）",
             FrameInterval.TotalMilliseconds,

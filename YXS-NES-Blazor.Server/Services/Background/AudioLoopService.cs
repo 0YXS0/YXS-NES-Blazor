@@ -48,6 +48,7 @@ public class AudioLoopService : IDisposable
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
     private bool _disposed;
+    private bool _started;
 
     public AudioLoopService(
         ILogger<AudioLoopService> logger,
@@ -64,6 +65,13 @@ public class AudioLoopService : IDisposable
     /// </summary>
     public void Start()
     {
+        if (_started)
+        {
+            _logger.LogWarning("AudioLoopService 已启动，忽略重复调用");
+            return;
+        }
+        _started = true;
+
         var interval = CollectionInterval;
         _logger.LogInformation(
             "AudioLoopService 启动，采样率 {Rate}Hz，每次 {Count} 采样，间隔 {Interval:F2}ms",

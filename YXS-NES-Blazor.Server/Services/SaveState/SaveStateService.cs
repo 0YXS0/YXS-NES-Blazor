@@ -2,22 +2,24 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using YXS_NES_Blazor.Server.Models.Storage;
+using YXS_NES_Blazor.Server.Utilities;
 
 namespace YXS_NES_Blazor.Server.Services.SaveState;
 
 /// <summary>
-/// 存档管理服务。
-/// 管理即时存档（10 个槽位 0-9）、SRAM 电池存档的持久化读写，
-/// 以及槽位元数据索引的维护。
+/// 存档管理服务（v2.0 — 用户隔离）。
+/// 按用户目录隔离存储即时存档和 SRAM/DISK 存档。
+/// 使用 AtomicFileWriter 保证写入原子性。
 /// </summary>
 public class SaveStateService : ISaveStateService
 {
     private readonly ILogger<SaveStateService> _logger;
     private readonly string _stateDir;
     private readonly string _saveDir;
+    private readonly IWebHostEnvironment _env;
 
     /// <summary>
-    /// 槽位元数据缓存（romId → 槽位列表），应用运行期间的内存镜像。
+    /// 槽位元数据缓存（key = "{userName}|{romId}" → 槽位列表），应用运行期间的内存镜像。
     /// </summary>
     private readonly ConcurrentDictionary<string, List<SaveSlotInfo>> _slotMetaCache = new();
 
@@ -27,35 +29,32 @@ public class SaveStateService : ISaveStateService
         PropertyNameCaseInsensitive = true
     };
 
+    private const string MigrationMarker = ".migrated_v2";
+
     public SaveStateService(ILogger<SaveStateService> logger, IWebHostEnvironment env)
     {
         _logger = logger;
+        _env = env;
         _stateDir = Path.Combine(env.ContentRootPath, "data", "state");
         _saveDir = Path.Combine(env.ContentRootPath, "data", "save");
-
-        // 确保存储目录存在
-        EnsureDirectoryExists(_stateDir);
-        EnsureDirectoryExists(_saveDir);
     }
 
     // === 即时存档 ===
 
-    /// <summary>
-    /// 将状态数据保存到指定槽位。写入 .vns 文件并更新槽位元数据。
-    /// </summary>
-    public void SaveToSlot(string romId, int slotIndex, byte[] stateData, string? gameName = null, string? thumbnailBase64 = null, long frameCount = 0)
+    /// <inheritdoc />
+    public void SaveToSlot(string userName, string romId, int slotIndex, byte[] stateData,
+        string? gameName = null, string? thumbnailBase64 = null, long frameCount = 0)
     {
         if (slotIndex < 0 || slotIndex > 9)
             throw new ArgumentOutOfRangeException(nameof(slotIndex), "槽位索引必须在 0-9 之间。");
 
-        EnsureDirectoryExists(_stateDir);
+        var stateRomDir = GetStateRomDir(userName, romId);
+        EnsureDirectoryExists(stateRomDir);
 
-        // 写入 .vns 文件
-        var filePath = GetSlotFilePath(romId, slotIndex);
-        File.WriteAllBytes(filePath, stateData);
+        var filePath = Path.Combine(stateRomDir, $"slot_{slotIndex}.vns");
+        AtomicFileWriter.WriteAllBytes(filePath, stateData);
 
-        // 更新槽位元数据
-        UpdateSlotMeta(romId, slotIndex, new SaveSlotInfo
+        UpdateSlotMeta(userName, romId, slotIndex, new SaveSlotInfo
         {
             SlotIndex = slotIndex,
             SavedAt = DateTime.Now,
@@ -67,58 +66,50 @@ public class SaveStateService : ISaveStateService
         });
 
         _logger.LogDebug(
-            "存档已保存：{RomId} Slot#{Slot}（{Size}KB）→ {Path}",
-            romId, slotIndex, stateData.Length / 1024, filePath);
+            "存档已保存：{User}/{RomId} Slot#{Slot}（{Size}KB）",
+            userName, romId, slotIndex, stateData.Length / 1024);
     }
 
-    /// <summary>
-    /// 从指定槽位加载状态数据。若文件不存在则返回 null。
-    /// </summary>
-    /// <param name="romId">ROM 标识符</param>
-    /// <param name="slotIndex">槽位编号（0-9）</param>
-    /// <returns>状态数据字节数组，不存在时返回 null</returns>
-    public byte[]? LoadFromSlot(string romId, int slotIndex)
+    /// <inheritdoc />
+    public byte[]? LoadFromSlot(string userName, string romId, int slotIndex)
     {
         if (slotIndex < 0 || slotIndex > 9)
             return null;
 
-        var filePath = GetSlotFilePath(romId, slotIndex);
+        var filePath = GetSlotFilePath(userName, romId, slotIndex);
         if (!File.Exists(filePath))
         {
-            _logger.LogDebug("读档失败：{RomId} Slot#{Slot} 文件不存在", romId, slotIndex);
+            _logger.LogDebug("读档失败：{User}/{RomId} Slot#{Slot} 文件不存在", userName, romId, slotIndex);
             return null;
         }
 
         try
         {
             var data = File.ReadAllBytes(filePath);
-            _logger.LogDebug("读档成功：{RomId} Slot#{Slot}（{Size}KB）", romId, slotIndex, data.Length / 1024);
+            _logger.LogDebug("读档成功：{User}/{RomId} Slot#{Slot}（{Size}KB）",
+                userName, romId, slotIndex, data.Length / 1024);
             return data;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "读档失败：{RomId} Slot#{Slot}", romId, slotIndex);
+            _logger.LogWarning(ex, "读档失败：{User}/{RomId} Slot#{Slot}", userName, romId, slotIndex);
             return null;
         }
     }
 
-    /// <summary>
-    /// 删除指定槽位的存档文件，并更新元数据。
-    /// </summary>
-    /// <param name="romId">ROM 标识符</param>
-    /// <param name="slotIndex">槽位编号（0-9）</param>
-    public void DeleteSlot(string romId, int slotIndex)
+    /// <inheritdoc />
+    public void DeleteSlot(string userName, string romId, int slotIndex)
     {
         if (slotIndex < 0 || slotIndex > 9)
             return;
 
-        var filePath = GetSlotFilePath(romId, slotIndex);
+        var filePath = GetSlotFilePath(userName, romId, slotIndex);
         try
         {
             if (File.Exists(filePath))
             {
                 File.Delete(filePath);
-                _logger.LogDebug("存档已删除：{RomId} Slot#{Slot}", romId, slotIndex);
+                _logger.LogDebug("存档已删除：{User}/{RomId} Slot#{Slot}", userName, romId, slotIndex);
             }
         }
         catch (Exception ex)
@@ -126,27 +117,19 @@ public class SaveStateService : ISaveStateService
             _logger.LogWarning(ex, "删除存档文件失败：{Path}", filePath);
         }
 
-        // 从元数据中移除该槽位记录
-        RemoveSlotFromMeta(romId, slotIndex);
+        RemoveSlotFromMeta(userName, romId, slotIndex);
     }
 
-    /// <summary>
-    /// 获取指定 ROM 的所有槽位信息。
-    /// </summary>
-    /// <param name="romId">ROM 标识符</param>
-    /// <returns>槽位信息列表（仅包含已有存档的槽位）</returns>
-    public List<SaveSlotInfo> GetSlotsForRom(string romId)
+    /// <inheritdoc />
+    public List<SaveSlotInfo> GetSlotsForRom(string userName, string romId)
     {
-        // 确保元数据反映了磁盘上的实际文件状态
-        var slots = LoadSlotMeta(romId);
+        var slots = LoadSlotMeta(userName, romId);
 
-        // 过滤：只保留文件实际存在的槽位
         return slots
             .Where(s =>
             {
-                var filePath = GetSlotFilePath(romId, s.SlotIndex);
+                var filePath = GetSlotFilePath(userName, romId, s.SlotIndex);
                 var exists = File.Exists(filePath);
-                // 更新实际文件大小
                 if (exists)
                 {
                     try { s.FileSize = (int)new FileInfo(filePath).Length; }
@@ -158,65 +141,43 @@ public class SaveStateService : ISaveStateService
             .ToList();
     }
 
-    // === 导出 / 导入 ===
+    /// <inheritdoc />
+    public byte[]? ExportSlot(string userName, string romId, int slotIndex)
+        => LoadFromSlot(userName, romId, slotIndex);
 
-    /// <summary>
-    /// 导出指定槽位的完整 .vns 文件字节。若文件不存在则返回 null。
-    /// </summary>
-    /// <param name="romId">ROM 标识符</param>
-    /// <param name="slotIndex">槽位编号（0-9）</param>
-    /// <returns>.vns 文件完整字节，不存在时返回 null</returns>
-    public byte[]? ExportSlot(string romId, int slotIndex)
-    {
-        return LoadFromSlot(romId, slotIndex);
-    }
-
-    /// <summary>
-    /// 将外部存档数据导入到指定槽位，覆盖已有存档。
-    /// </summary>
-    /// <param name="romId">ROM 标识符</param>
-    /// <param name="slotIndex">槽位编号（0-9）</param>
-    /// <param name="data">外部 .vns 文件字节</param>
-    public void ImportSlot(string romId, int slotIndex, byte[] data)
-    {
-        SaveToSlot(romId, slotIndex, data);
-    }
+    /// <inheritdoc />
+    public void ImportSlot(string userName, string romId, int slotIndex, byte[] data)
+        => SaveToSlot(userName, romId, slotIndex, data);
 
     // === SRAM 电池存档 ===
 
-    /// <summary>
-    /// 保存 SRAM 电池存档到 data/save/{romName}.sav。
-    /// </summary>
-    /// <param name="romName">ROM 名称（用作文件名）</param>
-    /// <param name="sramData">SRAM 数据</param>
-    public void SaveSRAM(string romName, byte[] sramData)
+    /// <inheritdoc />
+    public void SaveSRAM(string userName, string romName, byte[] sramData)
     {
-        EnsureDirectoryExists(_saveDir);
+        var userSaveDir = GetUserSaveDir(userName);
+        EnsureDirectoryExists(userSaveDir);
 
-        // 清理 ROM 名称中的非法文件名字符
         var safeName = SanitizeFileName(romName);
-        var filePath = Path.Combine(_saveDir, $"{safeName}.sav");
+        var filePath = Path.Combine(userSaveDir, $"{safeName}.sav");
 
         try
         {
-            File.WriteAllBytes(filePath, sramData);
-            _logger.LogDebug("SRAM 存档已保存：{RomName}（{Size} 字节）→ {Path}", romName, sramData.Length, filePath);
+            AtomicFileWriter.WriteAllBytes(filePath, sramData);
+            _logger.LogDebug("SRAM 存档已保存：{User}/{RomName}（{Size} 字节）",
+                userName, romName, sramData.Length);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "SRAM 存档保存失败：{RomName}", romName);
+            _logger.LogWarning(ex, "SRAM 存档保存失败：{User}/{RomName}", userName, romName);
         }
     }
 
-    /// <summary>
-    /// 加载 SRAM 电池存档。若文件不存在则返回 null。
-    /// </summary>
-    /// <param name="romName">ROM 名称</param>
-    /// <returns>SRAM 数据字节数组，不存在时返回 null</returns>
-    public byte[]? LoadSRAM(string romName)
+    /// <inheritdoc />
+    public byte[]? LoadSRAM(string userName, string romName)
     {
+        var userSaveDir = GetUserSaveDir(userName);
         var safeName = SanitizeFileName(romName);
-        var filePath = Path.Combine(_saveDir, $"{safeName}.sav");
+        var filePath = Path.Combine(userSaveDir, $"{safeName}.sav");
 
         if (!File.Exists(filePath))
             return null;
@@ -224,43 +185,158 @@ public class SaveStateService : ISaveStateService
         try
         {
             var data = File.ReadAllBytes(filePath);
-            _logger.LogDebug("SRAM 存档已加载：{RomName}（{Size} 字节）", romName, data.Length);
+            _logger.LogDebug("SRAM 存档已加载：{User}/{RomName}（{Size} 字节）",
+                userName, romName, data.Length);
             return data;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "SRAM 存档加载失败：{RomName}", romName);
+            _logger.LogWarning(ex, "SRAM 存档加载失败：{User}/{RomName}", userName, romName);
             return null;
         }
     }
 
-    // === 私有方法 ===
+    // === FDS 磁盘存档 ===
 
-    /// <summary>
-    /// 获取指定 ROM 和槽位的 .vns 文件完整路径。
-    /// </summary>
-    private string GetSlotFilePath(string romId, int slotIndex)
+    /// <inheritdoc />
+    public void SaveDISK(string userName, string romName, byte[] diskData)
     {
-        return Path.Combine(_stateDir, $"{romId}_slot{slotIndex}.vns");
+        var userSaveDir = GetUserSaveDir(userName);
+        EnsureDirectoryExists(userSaveDir);
+
+        var safeName = SanitizeFileName(romName);
+        var filePath = Path.Combine(userSaveDir, $"{safeName}.dsk");
+
+        try
+        {
+            AtomicFileWriter.WriteAllBytes(filePath, diskData);
+            _logger.LogDebug("FDS 磁盘存档已保存：{User}/{RomName}（{Size} 字节）",
+                userName, romName, diskData.Length);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "FDS 磁盘存档保存失败：{User}/{RomName}", userName, romName);
+        }
     }
 
-    /// <summary>
-    /// 获取指定 ROM 的槽位元数据文件路径。
-    /// </summary>
-    private string GetMetaFilePath(string romId)
+    // === 旧格式迁移 ===
+
+    /// <inheritdoc />
+    public void MigrateFromFlatFormat()
     {
-        return Path.Combine(_stateDir, $"{romId}_meta.json");
+        var markerPath = Path.Combine(_stateDir, MigrationMarker);
+        if (File.Exists(markerPath))
+        {
+            _logger.LogDebug("存档迁移标记已存在，跳过迁移");
+            return;
+        }
+
+        if (!Directory.Exists(_stateDir))
+        {
+            // 无存档目录，直接标记
+            File.WriteAllText(markerPath, DateTime.UtcNow.ToString("O"));
+            return;
+        }
+
+        try
+        {
+            var flatFiles = Directory.GetFiles(_stateDir, "*_slot*.vns");
+            if (flatFiles.Length == 0)
+            {
+                File.WriteAllText(markerPath, DateTime.UtcNow.ToString("O"));
+                return;
+            }
+
+            _logger.LogInformation("开始迁移 {Count} 个旧格式存档文件...", flatFiles.Length);
+
+            foreach (var flatFile in flatFiles)
+            {
+                try
+                {
+                    // 文件名格式：{romId}_slot{n}.vns
+                    var fileName = Path.GetFileNameWithoutExtension(flatFile); // {romId}_slot{n}
+                    var lastUnderscore = fileName.LastIndexOf("_slot");
+                    if (lastUnderscore < 0) continue;
+
+                    var romId = fileName[..lastUnderscore];
+                    var slotStr = fileName[(lastUnderscore + "_slot".Length)..];
+
+                    if (!int.TryParse(slotStr, out var slotIndex)) continue;
+
+                    // 目标路径：data/state/Default/{romId}/slot_{n}.vns
+                    var destDir = GetStateRomDir("Default", romId);
+                    EnsureDirectoryExists(destDir);
+                    var destPath = Path.Combine(destDir, $"slot_{slotIndex}.vns");
+
+                    if (!File.Exists(destPath))
+                    {
+                        File.Move(flatFile, destPath);
+                        _logger.LogDebug("已迁移：{Src} → {Dest}", flatFile, destPath);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "迁移文件失败：{File}", flatFile);
+                }
+            }
+
+            // 迁移 meta.json 文件
+            var metaFiles = Directory.GetFiles(_stateDir, "*_meta.json");
+            foreach (var metaFile in metaFiles)
+            {
+                try
+                {
+                    var fileName = Path.GetFileNameWithoutExtension(metaFile); // {romId}_meta
+                    var romId = fileName[..^5]; // 去掉 "_meta"
+
+                    var destDir = GetStateRomDir("Default", romId);
+                    EnsureDirectoryExists(destDir);
+                    var destPath = Path.Combine(destDir, "meta.json");
+
+                    if (!File.Exists(destPath))
+                    {
+                        File.Move(metaFile, destPath);
+                        _logger.LogDebug("已迁移 meta：{Src} → {Dest}", metaFile, destPath);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "迁移 meta 文件失败：{File}", metaFile);
+                }
+            }
+
+            File.WriteAllText(markerPath, DateTime.UtcNow.ToString("O"));
+            _logger.LogInformation("旧格式存档迁移完成");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "存档迁移失败");
+        }
     }
 
-    /// <summary>
-    /// 更新指定槽位的元数据：先从内存缓存/磁盘加载现有元数据，
-    /// 然后覆盖或新增目标槽位记录，最后持久化到磁盘。
-    /// </summary>
-    private void UpdateSlotMeta(string romId, int slotIndex, SaveSlotInfo info)
-    {
-        var slots = LoadSlotMeta(romId);
+    // === 路径方法 ===
 
-        // 对单个 romId 的列表加锁（多线程可能同时操作同一 ROM 的不同槽位）
+    private string GetStateRomDir(string userName, string romId)
+        => Path.Combine(_stateDir, userName, romId);
+
+    private string GetSlotFilePath(string userName, string romId, int slotIndex)
+        => Path.Combine(GetStateRomDir(userName, romId), $"slot_{slotIndex}.vns");
+
+    private string GetMetaFilePath(string userName, string romId)
+        => Path.Combine(GetStateRomDir(userName, romId), "meta.json");
+
+    private string GetUserSaveDir(string userName)
+        => Path.Combine(_saveDir, userName);
+
+    private string GetMetaCacheKey(string userName, string romId)
+        => $"{userName}|{romId}";
+
+    // === 元数据管理 ===
+
+    private void UpdateSlotMeta(string userName, string romId, int slotIndex, SaveSlotInfo info)
+    {
+        var slots = LoadSlotMeta(userName, romId);
+
         lock (slots)
         {
             var existing = slots.Find(s => s.SlotIndex == slotIndex);
@@ -279,85 +355,178 @@ public class SaveStateService : ISaveStateService
             }
         }
 
-        SaveSlotMeta(romId, slots);
+        SaveSlotMeta(userName, romId, slots);
     }
 
-    /// <summary>
-    /// 从元数据中移除指定槽位的记录。
-    /// </summary>
-    private void RemoveSlotFromMeta(string romId, int slotIndex)
+    private void RemoveSlotFromMeta(string userName, string romId, int slotIndex)
     {
-        var slots = LoadSlotMeta(romId);
+        var slots = LoadSlotMeta(userName, romId);
         lock (slots)
         {
             slots.RemoveAll(s => s.SlotIndex == slotIndex);
         }
-        SaveSlotMeta(romId, slots);
+        SaveSlotMeta(userName, romId, slots);
     }
 
-    /// <summary>
-    /// 加载指定 ROM 的槽位元数据。优先从内存缓存获取，
-    /// 缓存未命中时从磁盘 JSON 文件读取。
-    /// </summary>
-    private List<SaveSlotInfo> LoadSlotMeta(string romId)
+    private List<SaveSlotInfo> LoadSlotMeta(string userName, string romId)
     {
-        // 优先内存缓存
-        if (_slotMetaCache.TryGetValue(romId, out var cached))
+        var key = GetMetaCacheKey(userName, romId);
+
+        if (_slotMetaCache.TryGetValue(key, out var cached))
             return cached;
 
-        // 从磁盘加载
-        var metaPath = GetMetaFilePath(romId);
+        var metaPath = GetMetaFilePath(userName, romId);
         if (!File.Exists(metaPath))
         {
-            return _slotMetaCache.GetOrAdd(romId, _ => new List<SaveSlotInfo>());
+            return _slotMetaCache.GetOrAdd(key, _ => new List<SaveSlotInfo>());
         }
 
         try
         {
             var json = File.ReadAllText(metaPath);
-            var slots = JsonSerializer.Deserialize<List<SaveSlotInfo>>(json, s_jsonOptions) ?? new List<SaveSlotInfo>();
-            return _slotMetaCache.GetOrAdd(romId, slots);
+            var slots = JsonSerializer.Deserialize<List<SaveSlotInfo>>(json, s_jsonOptions)
+                        ?? new List<SaveSlotInfo>();
+            return _slotMetaCache.GetOrAdd(key, slots);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "加载槽位元数据失败：{RomId}", romId);
-            return _slotMetaCache.GetOrAdd(romId, _ => new List<SaveSlotInfo>());
+            _logger.LogWarning(ex, "加载槽位元数据失败：{User}/{RomId}", userName, romId);
+            return _slotMetaCache.GetOrAdd(key, _ => new List<SaveSlotInfo>());
         }
     }
 
-    /// <summary>
-    /// 将指定 ROM 的槽位元数据持久化到磁盘 JSON 文件。
-    /// </summary>
-    private void SaveSlotMeta(string romId, List<SaveSlotInfo> slots)
+    private void SaveSlotMeta(string userName, string romId, List<SaveSlotInfo> slots)
     {
-        // 更新内存缓存（ConcurrentDictionary 索引器线程安全）
-        _slotMetaCache[romId] = slots;
+        var key = GetMetaCacheKey(userName, romId);
+        _slotMetaCache[key] = slots;
 
-        var metaPath = GetMetaFilePath(romId);
+        var stateRomDir = GetStateRomDir(userName, romId);
+        EnsureDirectoryExists(stateRomDir);
+
+        var metaPath = GetMetaFilePath(userName, romId);
         try
         {
             var json = JsonSerializer.Serialize(slots, s_jsonOptions);
-            File.WriteAllText(metaPath, json);
+            AtomicFileWriter.WriteAllText(metaPath, json);
         }
         catch (Exception ex)
         {
-            // 尽力而为——内存缓存仍然有效
-            _logger.LogWarning(ex, "保存槽位元数据失败：{RomId}", romId);
+            _logger.LogWarning(ex, "保存槽位元数据失败：{User}/{RomId}", userName, romId);
         }
     }
 
-    /// <summary>
-    /// 确保目标目录存在。
-    /// </summary>
+    // === 联机房间存档 ===
+
+    /// <inheritdoc />
+    public void SaveRoomState(string roomId, string romId, byte[] stateData)
+    {
+        var roomDir = GetRoomStateDir(roomId, romId);
+        EnsureDirectoryExists(roomDir);
+        var filePath = Path.Combine(roomDir, "state.vns");
+
+        try
+        {
+            AtomicFileWriter.WriteAllBytes(filePath, stateData);
+            _logger.LogDebug("房间存档已保存：Room={RoomId}, RomId={RomId}（{Size} 字节）",
+                roomId, romId, stateData.Length);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "房间存档保存失败：Room={RoomId}", roomId);
+        }
+    }
+
+    /// <inheritdoc />
+    public byte[]? LoadRoomState(string roomId, string romId)
+    {
+        var filePath = Path.Combine(GetRoomStateDir(roomId, romId), "state.vns");
+        if (!File.Exists(filePath))
+            return null;
+
+        try
+        {
+            var data = File.ReadAllBytes(filePath);
+            _logger.LogDebug("房间存档已加载：Room={RoomId}（{Size} 字节）", roomId, data.Length);
+            return data;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "房间存档加载失败：Room={RoomId}", roomId);
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public void DeleteRoomState(string roomId)
+    {
+        var roomDir = GetRoomDir(roomId);
+        if (!Directory.Exists(roomDir))
+            return;
+
+        try
+        {
+            Directory.Delete(roomDir, recursive: true);
+            _logger.LogInformation("房间存档目录已删除：Room={RoomId}", roomId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "删除房间存档目录失败：Room={RoomId}", roomId);
+        }
+    }
+
+    /// <inheritdoc />
+    public void MigrateRoomSavesToUser(string roomId, string romId, string userName)
+    {
+        var roomStateDir = GetRoomStateDir(roomId, romId);
+        if (!Directory.Exists(roomStateDir))
+        {
+            _logger.LogDebug("无房间存档需要迁移：Room={RoomId}", roomId);
+            return;
+        }
+
+        try
+        {
+            var userStateDir = GetStateRomDir(userName, romId);
+            EnsureDirectoryExists(userStateDir);
+
+            // 将房间存档文件复制到用户目录（找到空闲槽位）
+            var roomStatePath = Path.Combine(roomStateDir, "state.vns");
+            if (!File.Exists(roomStatePath))
+                return;
+
+            // 使用槽位 9（自动存档槽位）作为迁移目标，避免覆盖手动存档
+            var destPath = Path.Combine(userStateDir, "slot_9.vns");
+            File.Copy(roomStatePath, destPath, overwrite: true);
+
+            _logger.LogInformation(
+                "房间存档已迁移至用户：Room={RoomId} → User={UserName}/{RomId} Slot#9",
+                roomId, userName, romId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "迁移房间存档失败：Room={RoomId} → User={UserName}", roomId, userName);
+        }
+
+        // 迁移后清理房间存档
+        DeleteRoomState(roomId);
+    }
+
+    // === 房间路径 ===
+
+    private string GetRoomDir(string roomId)
+        => Path.Combine(_env.ContentRootPath, "data", "rooms", roomId);
+
+    private string GetRoomStateDir(string roomId, string romId)
+        => Path.Combine(GetRoomDir(roomId), "state", romId);
+
+    // === 工具方法 ===
+
     private static void EnsureDirectoryExists(string path)
     {
         if (!Directory.Exists(path))
             Directory.CreateDirectory(path);
     }
 
-    /// <summary>
-    /// 清理文件名中的非法路径字符。
-    /// </summary>
     private static string SanitizeFileName(string name)
     {
         var invalid = Path.GetInvalidFileNameChars();

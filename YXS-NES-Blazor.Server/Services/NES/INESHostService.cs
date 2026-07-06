@@ -1,5 +1,6 @@
 using VirtualNes.Core;
 using VirtualNes.Core.Debug;
+using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Models.Storage;
 
 namespace YXS_NES_Blazor.Server.Services.NES;
@@ -12,6 +13,7 @@ public interface INESHostService
     // 生命周期
     Task<bool> LoadRomAsync(string romId);
     void UnloadRom();
+    void UpdateUserContext();
     void Pause();
     void Resume();
     void Reset();
@@ -24,6 +26,12 @@ public interface INESHostService
     uint FrameCount { get; }
     RomHeaderInfo? CurrentRomInfo { get; }
     double SpeedMultiplier { get; }
+
+    /// <summary>音频数据缓冲，供 <see cref="AudioLoopService"/> 定时采集</summary>
+    WebSoundDataBuffer SoundBuffer { get; }
+
+    /// <summary>当前加载的 ROM ID。由 Scoped NESHostService 管理，供存档操作定位 ROM</summary>
+    string? CurrentRomId { get; }
 
     // 帧数据
     byte[]? GetCurrentFramePixels();

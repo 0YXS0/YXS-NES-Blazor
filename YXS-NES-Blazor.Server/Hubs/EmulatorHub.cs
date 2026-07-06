@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.SignalR;
-using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Storage;
 using YXS_NES_Blazor.Server.Services.Background;
 using YXS_NES_Blazor.Server.Services.Configuration;
 using YXS_NES_Blazor.Server.Services.NES;
+using YXS_NES_Blazor.Server.Services.Profile;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.SaveState;
 
@@ -26,7 +26,7 @@ public class EmulatorHub : Hub<IEmulatorClient>
     private readonly ISaveStateService _saveStateService;
     private readonly IConfigurationService _configService;
     private readonly IInputPollingService _inputPolling;
-    private readonly SupporterImpl _supporter;
+    private readonly UserService _userService;
     private readonly ILogger<EmulatorHub> _logger;
 
     public EmulatorHub(
@@ -35,7 +35,7 @@ public class EmulatorHub : Hub<IEmulatorClient>
         ISaveStateService saveStateService,
         IConfigurationService configService,
         IInputPollingService inputPolling,
-        SupporterImpl supporter,
+        UserService userService,
         ILogger<EmulatorHub> logger)
     {
         _nesHost = nesHost;
@@ -43,7 +43,7 @@ public class EmulatorHub : Hub<IEmulatorClient>
         _saveStateService = saveStateService;
         _configService = configService;
         _inputPolling = inputPolling;
-        _supporter = supporter;
+        _userService = userService;
         _logger = logger;
     }
 
@@ -108,7 +108,7 @@ public class EmulatorHub : Hub<IEmulatorClient>
     /// <summary>请求即时存档。获取当前 NES 状态并持久化到指定槽位。</summary>
     public async Task RequestSaveState(int slot)
     {
-        var romId = _supporter.CurrentRomId;
+        var romId = _nesHost.CurrentRomId;
         if (string.IsNullOrEmpty(romId))
         {
             await Clients.Caller.Error("无法获取当前 ROM ID").ConfigureAwait(false);
@@ -122,25 +122,27 @@ public class EmulatorHub : Hub<IEmulatorClient>
             return;
         }
 
-        _saveStateService.SaveToSlot(romId, slot, stateData, frameCount: _nesHost.FrameCount);
+        var userName = _userService.CurrentUserName;
+        _saveStateService.SaveToSlot(userName, romId, slot, stateData, frameCount: _nesHost.FrameCount);
         await Clients.Caller.StateLoaded(stateData).ConfigureAwait(false);
 
         _logger.LogDebug(
-            "即时存档完成 Slot#{Slot}：RomId={RomId}，Size={Size}KB",
-            slot, romId, stateData.Length / 1024);
+            "即时存档完成 Slot#{Slot}：User={User}，RomId={RomId}，Size={Size}KB",
+            slot, userName, romId, stateData.Length / 1024);
     }
 
     /// <summary>请求加载即时存档。从指定槽位读取状态并恢复到 NES 实例。</summary>
     public async Task LoadSaveState(int slot)
     {
-        var romId = _supporter.CurrentRomId;
+        var romId = _nesHost.CurrentRomId;
         if (string.IsNullOrEmpty(romId))
         {
             await Clients.Caller.Error("无法获取当前 ROM ID").ConfigureAwait(false);
             return;
         }
 
-        var stateData = _saveStateService.LoadFromSlot(romId, slot);
+        var userName = _userService.CurrentUserName;
+        var stateData = _saveStateService.LoadFromSlot(userName, romId, slot);
         if (stateData == null || stateData.Length == 0)
         {
             await Clients.Caller.Error($"槽位 {slot} 没有存档数据").ConfigureAwait(false);
@@ -151,8 +153,8 @@ public class EmulatorHub : Hub<IEmulatorClient>
         await Clients.Caller.StateLoaded(stateData).ConfigureAwait(false);
 
         _logger.LogDebug(
-            "即时读档完成 Slot#{Slot}：RomId={RomId}，Size={Size}KB",
-            slot, romId, stateData.Length / 1024);
+            "即时读档完成 Slot#{Slot}：User={User}，RomId={RomId}，Size={Size}KB",
+            slot, userName, romId, stateData.Length / 1024);
     }
 
     /// <summary>设置模拟速度倍率</summary>

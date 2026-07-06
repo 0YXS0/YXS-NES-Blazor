@@ -12,4 +12,14 @@ public interface IRomStorageService
     void MarkAsFailed(string romId);
     RomHeaderInfo? ParseRomHeader(string romId);
     byte[]? GetRomBytes(string romId);
+
+    // === 用户收藏 ===
+    List<string> GetFavorites(string userName);
+    void AddFavorite(string userName, string romId);
+    void RemoveFavorite(string userName, string romId);
+    bool IsFavorite(string userName, string romId);
+
+    // === 游玩历史 ===
+    List<PlayHistoryEntry> GetPlayHistory(string userName);
+    void AddPlayHistory(string userName, string romId, int durationSeconds);
 }

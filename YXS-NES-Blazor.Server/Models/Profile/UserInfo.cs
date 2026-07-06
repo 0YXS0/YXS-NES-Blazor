@@ -1,0 +1,26 @@
+namespace YXS_NES_Blazor.Server.Models.Profile;
+
+/// <summary>
+/// 用户元信息。存储名称、PIN 哈希、时间戳及锁定状态。
+/// 序列化为 JSON 文件存储于 data/users/{Name}.json。
+/// </summary>
+public class UserInfo
+{
+    /// <summary>用户名称（唯一标识，大小写敏感）</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>PIN 哈希：SHA256(PIN + ":" + Name)。null 表示无 PIN 保护</summary>
+    public string? PinHash { get; set; }
+
+    /// <summary>创建时间（UTC）</summary>
+    public DateTime CreatedAt { get; set; }
+
+    /// <summary>最后访问时间（UTC）</summary>
+    public DateTime LastAccessedAt { get; set; }
+
+    /// <summary>连续 PIN 验证失败次数（成功登录后归零）</summary>
+    public int FailedAttempts { get; set; }
+
+    /// <summary>PIN 锁定到期时间（UTC）。null 表示未锁定</summary>
+    public DateTime? LockedUntil { get; set; }
+}

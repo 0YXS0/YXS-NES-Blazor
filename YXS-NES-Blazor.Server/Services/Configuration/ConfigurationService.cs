@@ -99,6 +99,86 @@ public class ConfigurationService : IConfigurationService
         _logger.LogInformation("配置已重置为默认值");
     }
 
+    /// <inheritdoc />
+    public void LoadProfileConfig(string userName)
+    {
+        var profileConfigPath = Path.Combine(
+            Path.GetDirectoryName(_configFilePath)!, "..", "users", userName, "config.json");
+
+        if (File.Exists(profileConfigPath))
+        {
+            try
+            {
+                var json = File.ReadAllText(profileConfigPath);
+                var newConfig = JsonSerializer.Deserialize<EmulatorConfig>(json, s_jsonOptions);
+                if (newConfig != null)
+                {
+                    // ★ 原地更新字段值，保持 _config 引用不变（Core 层 Supporter.S.Config 持有此引用）
+                    CopyConfigFields(newConfig, _config);
+                    _logger.LogInformation("已加载用户配置：{User} → {Path}", userName, profileConfigPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "加载用户配置失败：{Path}", profileConfigPath);
+            }
+        }
+        else
+        {
+            // 用户首次配置：保存当前默认配置为用户的初始配置
+            _logger.LogInformation("用户首次配置：{User}，使用全局默认", userName);
+            SaveProfileConfig(userName);
+        }
+    }
+
+    /// <summary>保存当前配置到用户专属文件</summary>
+    private void SaveProfileConfig(string userName)
+    {
+        var profileConfigPath = Path.Combine(
+            Path.GetDirectoryName(_configFilePath)!, "..", "users", userName, "config.json");
+        var dir = Path.GetDirectoryName(profileConfigPath);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+
+        try
+        {
+            var json = JsonSerializer.Serialize(_config, s_jsonOptions);
+            File.WriteAllText(profileConfigPath, json);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "保存用户配置失败：{Path}", profileConfigPath);
+        }
+    }
+
+    /// <summary>将 src 的配置字段原地复制到 dst（不替换 dst 引用）</summary>
+    private static void CopyConfigFields(EmulatorConfig src, EmulatorConfig dst)
+    {
+        // Emulator
+        dst.emulator.bAutoFrameSkip = src.emulator.bAutoFrameSkip;
+        dst.emulator.bFourPlayer = src.emulator.bFourPlayer;
+        dst.emulator.bThrottle = src.emulator.bThrottle;
+        dst.emulator.nThrottleFPS = src.emulator.nThrottleFPS;
+        dst.emulator.bCrcCheck = src.emulator.bCrcCheck;
+        dst.emulator.bDiskThrottle = src.emulator.bDiskThrottle;
+
+        // Sound
+        dst.sound.bEnable = src.sound.bEnable;
+        dst.sound.nRate = src.sound.nRate;
+        dst.sound.nBits = src.sound.nBits;
+        dst.sound.nBufferSize = src.sound.nBufferSize;
+        dst.sound.nFilterType = src.sound.nFilterType;
+        Array.Copy(src.sound.nVolume, dst.sound.nVolume, Math.Min(src.sound.nVolume.Length, dst.sound.nVolume.Length));
+
+        // Graphics
+        dst.graphics.bAspect = src.graphics.bAspect;
+        dst.graphics.bScanline = src.graphics.bScanline;
+        dst.graphics.bDoubleSize = src.graphics.bDoubleSize;
+        dst.graphics.nGraphicsFilter = src.graphics.nGraphicsFilter;
+        dst.graphics.dwDisplayWidth = src.graphics.dwDisplayWidth;
+        dst.graphics.dwDisplayHeight = src.graphics.dwDisplayHeight;
+    }
+
     /// <summary>
     /// 批量更新配置并自动持久化。
     /// </summary>

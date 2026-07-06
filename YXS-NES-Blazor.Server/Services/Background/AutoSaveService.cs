@@ -1,5 +1,5 @@
-using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Services.NES;
+using YXS_NES_Blazor.Server.Services.Profile;
 using YXS_NES_Blazor.Server.Services.SaveState;
 
 namespace YXS_NES_Blazor.Server.Services.Background;
@@ -12,7 +12,7 @@ public class AutoSaveService : IDisposable
     private readonly ILogger<AutoSaveService> _logger;
     private readonly INESHostService _nesHost;
     private readonly ISaveStateService _saveStateService;
-    private readonly SupporterImpl _supporter;
+    private readonly UserService _userService;
 
     /// <summary>默认自动存档间隔（秒）</summary>
     public const int DefaultIntervalSeconds = 180;
@@ -55,12 +55,12 @@ public class AutoSaveService : IDisposable
         ILogger<AutoSaveService> logger,
         INESHostService nesHost,
         ISaveStateService saveStateService,
-        SupporterImpl supporter)
+        UserService userService)
     {
         _logger = logger;
         _nesHost = nesHost;
         _saveStateService = saveStateService;
-        _supporter = supporter;
+        _userService = userService;
     }
 
     /// <summary>
@@ -149,7 +149,7 @@ public class AutoSaveService : IDisposable
             return;
 
         // ROM 切换自检测：发现切换时重置帧计数基准
-        var currentRomId = _supporter.CurrentRomId;
+        var currentRomId = _nesHost.CurrentRomId;
         if (currentRomId != _lastRomId)
         {
             _lastSavedFrameCount = 0;
@@ -163,8 +163,8 @@ public class AutoSaveService : IDisposable
 
         try
         {
-            // 获取当前 ROM ID
-            var romId = _supporter.CurrentRomId;
+            // 获取当前 ROM ID（Scoped，线程安全）
+            var romId = _nesHost.CurrentRomId;
             if (string.IsNullOrEmpty(romId))
             {
                 _logger.LogDebug("跳过自动存档：无法获取 ROM ID");
@@ -179,8 +179,9 @@ public class AutoSaveService : IDisposable
                 return;
             }
 
-            // 写入自动存档槽位
-            _saveStateService.SaveToSlot(romId, _autoSaveSlot, stateData, frameCount: currentFrame);
+            // 写入自动存档槽位（带用户名隔离）
+            var userName = _userService.CurrentUserName;
+            _saveStateService.SaveToSlot(userName, romId, _autoSaveSlot, stateData, frameCount: currentFrame);
             _lastSavedFrameCount = currentFrame;
 
             _logger.LogDebug(

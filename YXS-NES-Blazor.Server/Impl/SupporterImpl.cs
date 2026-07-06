@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using VirtualNes.Core;
 using YXS_NES_Blazor.Server.Services.Configuration;
+using YXS_NES_Blazor.Server.Services.Profile;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.SaveState;
 
@@ -96,31 +97,29 @@ public class SupporterImpl : ISupporterImpl
     }
 
     /// <summary>
-    /// 保存 SRAM 电池存档，委托给 <see cref="ISaveStateService"/>。
+    /// 保存 SRAM 电池存档。通过 <see cref="NesUserContext"/> 获取当前用户名，
+    /// 委托给 <see cref="ISaveStateService.SaveSRAM"/> 写入用户隔离路径。
     /// </summary>
     /// <param name="sramContent">SRAM 数据</param>
     /// <param name="romName">ROM 名称</param>
     public void SaveSRAMToFile(byte[] sramContent, string romName)
     {
-        _logger.LogDebug("SRAM 存档：{RomName}（{Size} 字节）", romName, sramContent.Length);
-        _saveStateService.SaveSRAM(romName, sramContent);
+        var userName = NesUserContext.Current.Value ?? "Default";
+        _logger.LogDebug("SRAM 存档：{User}/{RomName}（{Size} 字节）", userName, romName, sramContent.Length);
+        _saveStateService.SaveSRAM(userName, romName, sramContent);
     }
 
     /// <summary>
-    /// 保存 FDS 磁盘差异数据。
-    /// 因 ISaveStateService 尚未包含 SaveDISK 方法，直接写入 data/save/{romName}.dsk。
+    /// 保存 FDS 磁盘差异数据。通过 <see cref="NesUserContext"/> 获取当前用户名，
+    /// 委托给 <see cref="ISaveStateService.SaveDISK"/> 写入用户隔离路径。
     /// </summary>
     /// <param name="diskFileContent">磁盘差异数据</param>
     /// <param name="romName">ROM 名称</param>
     public void SaveDISKToFile(byte[] diskFileContent, string romName)
     {
-        var saveDir = Path.Combine(_env.ContentRootPath, "data", "save");
-        if (!Directory.Exists(saveDir))
-            Directory.CreateDirectory(saveDir);
-
-        var filePath = Path.Combine(saveDir, $"{romName}.dsk");
-        File.WriteAllBytes(filePath, diskFileContent);
-        _logger.LogDebug("FDS 磁盘存档：{RomName} → {Path}（{Size} 字节）", romName, filePath, diskFileContent.Length);
+        var userName = NesUserContext.Current.Value ?? "Default";
+        _logger.LogDebug("FDS 磁盘存档：{User}/{RomName}（{Size} 字节）", userName, romName, diskFileContent.Length);
+        _saveStateService.SaveDISK(userName, romName, diskFileContent);
     }
 
     /// <summary>

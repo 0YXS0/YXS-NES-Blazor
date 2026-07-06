@@ -1,0 +1,69 @@
+@* 导航栏用户按钮 + UserSelector 弹窗 — 交互式孤岛组件 *@
+@rendermode InteractiveServer
+@inject UserService UserService
+@inject IConfigurationService ConfigService
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JS
+
+@* ── 用户按钮 ── *@
+<div class="navbar-user-area">
+    <button class="nav-user-btn" @onclick="OpenSelector" title="切换用户">
+        <span class="nav-user-icon">@(UserService.HasPin ? "🔒" : "👤")</span>
+        <span class="nav-user-name">@UserService.CurrentUserName</span>
+        <span class="nav-user-arrow">▾</span>
+    </button>
+</div>
+
+@* ── UserSelector 弹窗 ── *@
+<UserSelector Visible="_showSelector"
+               OnClose="CloseSelector"
+               OnUserChanged="HandleUserChanged" />
+
+@code {
+    private bool _showSelector;
+    private bool _profileSubscribed;
+
+    protected override void OnInitialized()
+    {
+        // 防 SSR+Interactive 双重订阅
+        if (!_profileSubscribed)
+        {
+            UserService.OnProfileChanged += OnProfileChanged;
+            _profileSubscribed = true;
+        }
+    }
+
+    private void OpenSelector()
+    {
+        _showSelector = true;
+        StateHasChanged();
+    }
+
+    private void CloseSelector()
+    {
+        _showSelector = false;
+        StateHasChanged();
+    }
+
+    private async Task HandleUserChanged()
+    {
+        _showSelector = false;
+
+        // 写持久化 Cookie（下次页面刷新时自动登录，不影响当前会话）
+        var cookie = UserService.GetSignedCookieValue();
+        await JS.InvokeVoidAsync("eval",
+            "document.cookie = 'nes_user=' + encodeURIComponent('" + cookie + "') + ';path=/;max-age=31536000;SameSite=Lax'");
+        StateHasChanged();
+    }
+
+    private void OnProfileChanged(string userName)
+    {
+        ConfigService.LoadProfileConfig(userName);
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        UserService.OnProfileChanged -= OnProfileChanged;
+    }
+}

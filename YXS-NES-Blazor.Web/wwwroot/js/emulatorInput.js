@@ -42,6 +42,12 @@ window.initNesInput = function (dotNetObjectRef) {
 
     // 键盘按下
     document.addEventListener('keydown', function (e) {
+        // 如果焦点在输入框中，跳过游戏按键处理（允许正常文字输入）
+        var active = document.activeElement;
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) {
+            return;
+        }
+
         const key = e.code;
 
         // 先检查是否是快捷键
@@ -73,6 +79,12 @@ window.initNesInput = function (dotNetObjectRef) {
 
     // 键盘释放
     document.addEventListener('keyup', function (e) {
+        // 如果焦点在输入框中，跳过游戏按键处理
+        var active = document.activeElement;
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) {
+            return;
+        }
+
         const key = e.code;
         const btn = defaultKeyMap[key];
         if (btn && NES_BUTTONS[btn]) {

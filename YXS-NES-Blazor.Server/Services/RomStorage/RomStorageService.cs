@@ -16,6 +16,7 @@ public class RomStorageService : IRomStorageService
     private readonly ILogger<RomStorageService> _logger;
     private readonly string _romsDir;
     private readonly string _metadataPath;
+    private readonly string _rootPath;
 
     /// <summary>ROM 字节内存缓存（romId → 字节数组），避免每次访问读取磁盘</summary>
     private readonly ConcurrentDictionary<string, byte[]> _romCache = new();
@@ -38,7 +39,8 @@ public class RomStorageService : IRomStorageService
     public RomStorageService(ILogger<RomStorageService> logger, IWebHostEnvironment env)
     {
         _logger = logger;
-        _romsDir = Path.Combine(env.ContentRootPath, "data", "roms");
+        _rootPath = env.ContentRootPath;
+        _romsDir = Path.Combine(_rootPath, "data", "roms");
         _metadataPath = Path.Combine(_romsDir, "roms_metadata.json");
 
         // 确保 ROM 存储目录存在
@@ -320,5 +322,104 @@ public class RomStorageService : IRomStorageService
             }
             else break; // 安全防护：无法移除任何条目时退出
         }
+    }
+
+    // === 用户收藏 ===
+
+    private static readonly JsonSerializerOptions s_favJsonOptions = new() { WriteIndented = true };
+
+    private string GetFavoritesPath(string userName)
+        => Path.Combine(_rootPath, "data", "users", userName, "rom_favorites.json");
+
+    public List<string> GetFavorites(string userName)
+    {
+        var path = GetFavoritesPath(userName);
+        if (!File.Exists(path)) return [];
+
+        try
+        {
+            var json = File.ReadAllText(path);
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void AddFavorite(string userName, string romId)
+    {
+        var favs = GetFavorites(userName);
+        if (!favs.Contains(romId))
+        {
+            favs.Add(romId);
+            WriteFavorites(userName, favs);
+        }
+    }
+
+    public void RemoveFavorite(string userName, string romId)
+    {
+        var favs = GetFavorites(userName);
+        if (favs.Remove(romId))
+            WriteFavorites(userName, favs);
+    }
+
+    public bool IsFavorite(string userName, string romId)
+        => GetFavorites(userName).Contains(romId);
+
+    private void WriteFavorites(string userName, List<string> favs)
+    {
+        var path = GetFavoritesPath(userName);
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+        var json = JsonSerializer.Serialize(favs, s_favJsonOptions);
+        File.WriteAllText(path, json);
+    }
+
+    // === 游玩历史 ===
+
+    private string GetHistoryPath(string userName)
+        => Path.Combine(_rootPath, "data", "users", userName, "rom_history.json");
+
+    public List<PlayHistoryEntry> GetPlayHistory(string userName)
+    {
+        var path = GetHistoryPath(userName);
+        if (!File.Exists(path)) return [];
+
+        try
+        {
+            var json = File.ReadAllText(path);
+            return JsonSerializer.Deserialize<List<PlayHistoryEntry>>(json) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    public void AddPlayHistory(string userName, string romId, int durationSeconds)
+    {
+        var history = GetPlayHistory(userName);
+
+        // 去重：同一 romId 只保留最新一条
+        history.RemoveAll(h => h.RomId == romId);
+        history.Insert(0, new PlayHistoryEntry
+        {
+            RomId = romId,
+            PlayedAt = DateTime.UtcNow,
+            DurationSeconds = durationSeconds
+        });
+
+        // 上限 20 条
+        if (history.Count > 20)
+            history = history.Take(20).ToList();
+
+        var path = GetHistoryPath(userName);
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+        var json = JsonSerializer.Serialize(history, s_favJsonOptions);
+        File.WriteAllText(path, json);
     }
 }
