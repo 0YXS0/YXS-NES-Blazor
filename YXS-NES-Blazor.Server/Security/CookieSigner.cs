@@ -10,7 +10,8 @@ namespace YXS_NES_Blazor.Server.Security;
 /// </summary>
 public static class CookieSigner
 {
-    private static readonly byte[] _secret = RandomNumberGenerator.GetBytes(32);
+    /// <summary>固定 HMAC 密钥，确保 Cookie 签名在应用重启/热重载后保持一致</summary>
+    private static readonly byte[] _secret = Encoding.UTF8.GetBytes("YXS-NES-Blazor-CookieSigner-2026");
 
     /// <summary>计算 HMACSHA256(userName, serverSecret)，取前 16 字符</summary>
     public static string Sign(string userName)

@@ -1,5 +1,7 @@
 @* Settings 页面 — 用户 (User) 标签页内容 *@
 @inject UserService UserService
+@inject ISaveStateService SaveStateService
+@implements IDisposable
 
 <div class="user-settings-panel">
     @* ── 用户信息头部 ── *@
@@ -24,14 +26,6 @@
     }
     else
     {
-        @* ── 切换用户 ── *@
-        <div class="user-settings-section">
-            <h6>切换用户</h6>
-            <button class="nes-btn-user-secondary" @onclick="HandleSwitchUser">
-                <span>👤</span> <span>切换用户...</span>
-            </button>
-        </div>
-
         @* ── 修改 PIN ── *@
         <div class="user-settings-section">
             <h6>修改 PIN</h6>
@@ -85,23 +79,6 @@
                         disabled="@(_pinBusy || (!UserService.HasPin && string.IsNullOrWhiteSpace(_newPin)))">
                     修改 PIN
                 </button>
-            </div>
-        </div>
-
-        @* ── 数据管理 ── *@
-        <div class="user-settings-section">
-            <h6>数据管理</h6>
-            <div class="user-settings-stat">
-                <span class="user-settings-stat-label">配置文件</span>
-                <span class="user-settings-stat-value">data/users/@(UserService.CurrentUserName)/config.json</span>
-            </div>
-            <div class="user-settings-stat">
-                <span class="user-settings-stat-label">即时存档目录</span>
-                <span class="user-settings-stat-value">data/state/@(UserService.CurrentUserName)/</span>
-            </div>
-            <div class="user-settings-stat">
-                <span class="user-settings-stat-label">SRAM 存档目录</span>
-                <span class="user-settings-stat-value">data/save/@(UserService.CurrentUserName)/</span>
             </div>
         </div>
 
@@ -182,6 +159,18 @@
 
     [Parameter] public EventCallback OnSwitchUserRequested { get; set; }
 
+    protected override void OnInitialized()
+    {
+        UserService.OnUserChanged += OnUserServiceChanged;
+    }
+
+    private void OnUserServiceChanged(string userName) => InvokeAsync(StateHasChanged);
+
+    void IDisposable.Dispose()
+    {
+        UserService.OnUserChanged -= OnUserServiceChanged;
+    }
+
     // ── PIN 修改状态 ──
     private string _currentPin = "";
     private string _newPin = "";
@@ -203,12 +192,6 @@
     // ── 计算属性 ──
     private bool IsDefaultUser =>
         string.Equals(UserService.CurrentUserName, "Default", StringComparison.OrdinalIgnoreCase);
-
-    // ── 切换用户 ──
-    private async Task HandleSwitchUser()
-    {
-        await OnSwitchUserRequested.InvokeAsync();
-    }
 
     // ── 修改 PIN ──
     private async Task HandleChangePin()
@@ -290,17 +273,27 @@
 
         try
         {
+            var deletedUser = UserService.CurrentUserName; // 保存删除前的用户名（Delete 成功后会改为 Default）
             var pin = UserService.HasPin ? _deletePin : "";
             var result = await UserService.Delete(pin);
 
             switch (result)
             {
                 case UserResult.Success:
-                    // TODO(P2): 如果勾选了 _deleteSaves / _deleteSram，需要用 ISaveStateService 清理对应目录。
-                    // 当前 ISaveStateService 接口缺少 DeleteUserStates(userName) / DeleteUserSram(userName) 方法，
-                    // 需先在 Server 层添加这两个方法后再接线。
+                {
+                    if (_deleteSaves)
+                    {
+                        try { SaveStateService.DeleteUserStates(deletedUser); }
+                        catch (Exception ex) { _deleteError = $"删除即时存档失败：{ex.Message}"; _deleteHasError = true; return; }
+                    }
+                    if (_deleteSram)
+                    {
+                        try { SaveStateService.DeleteUserSram(deletedUser); }
+                        catch (Exception ex) { _deleteError = $"删除 SRAM 存档失败：{ex.Message}"; _deleteHasError = true; return; }
+                    }
                     await OnUserChanged.InvokeAsync();
                     break;
+                }
                 case UserResult.InvalidPin:
                     _deleteHasError = true;
                     _deleteError = "PIN 不正确";

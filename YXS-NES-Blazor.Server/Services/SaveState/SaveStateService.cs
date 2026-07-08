@@ -511,6 +511,44 @@ public class SaveStateService : ISaveStateService
         DeleteRoomState(roomId);
     }
 
+    // === 用户数据清理 ===
+
+    public void DeleteUserStates(string userName)
+    {
+        var userStateDir = Path.Combine(_stateDir, userName);
+        if (Directory.Exists(userStateDir))
+        {
+            try
+            {
+                Directory.Delete(userStateDir, recursive: true);
+                _logger.LogInformation("已删除用户即时存档目录：{Dir}", userStateDir);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "删除用户即时存档目录失败：{Dir}", userStateDir);
+                throw;
+            }
+        }
+    }
+
+    public void DeleteUserSram(string userName)
+    {
+        var userSaveDir = Path.Combine(_saveDir, userName);
+        if (Directory.Exists(userSaveDir))
+        {
+            try
+            {
+                Directory.Delete(userSaveDir, recursive: true);
+                _logger.LogInformation("已删除用户 SRAM 存档目录：{Dir}", userSaveDir);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "删除用户 SRAM 存档目录失败：{Dir}", userSaveDir);
+                throw;
+            }
+        }
+    }
+
     // === 房间路径 ===
 
     private string GetRoomDir(string roomId)

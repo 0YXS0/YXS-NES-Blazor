@@ -9,6 +9,20 @@ namespace YXS_NES_Blazor.Server.Services.Room;
 /// </summary>
 public interface IRoomService
 {
+    // === 服务端事件（供 Blazor 页面订阅，替代 SignalR 广播） ===
+    event Action<RoomInfo>? OnRoomUpdated;
+    event Action<List<RoomListItem>>? OnRoomListUpdated;
+    event Action<string, PlayerSlot>? OnPlayerJoined;
+    event Action<string, int>? OnPlayerLeft;
+    event Action<string, string>? OnHostChanged;
+    event Action<string, string>? OnRoomClosed;
+    event Action<string>? OnGameStarted;
+    event Action<string>? OnGamePaused;
+    event Action<string>? OnGameResumed;
+    event Action<string>? OnGameReset;
+    event Action<string, byte[], byte[]?>? OnFrameReady;
+    event Action<string, string, string>? OnChatMessage;
+
     // === 房间生命周期 ===
     Task<RoomInfo> CreateRoomAsync(string connectionId, CreateRoomRequest request, string hostUserName);
     Task<RoomInfo> JoinRoomAsync(string connectionId, JoinRoomRequest request);
@@ -33,6 +47,9 @@ public interface IRoomService
 
     // === 延迟 ===
     Task UpdateLatency(string roomId, string connectionId, int latencyMs);
+
+    // === 聊天 ===
+    void SendChatMessage(string roomId, string sender, string text);
 
     // === 存档 ===
     byte[]? GetRoomSaveState(string roomId);

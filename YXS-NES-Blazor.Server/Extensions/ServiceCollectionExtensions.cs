@@ -67,7 +67,10 @@ public static class ServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddNesSignalR(this IServiceCollection services)
     {
-        services.AddSignalR();
+        services.AddSignalR(options =>
+        {
+            options.MaximumReceiveMessageSize = 64 * 1024; // 64KB（JPEG 帧 + 元数据）
+        });
         return services;
     }
 }

@@ -252,6 +252,8 @@
 @code {
     [Inject] private IRoomService RoomService { get; set; } = default!;
     [Inject] private IRomStorageService RomStorage { get; set; } = default!;
+    [Inject] private UserService UserService { get; set; } = default!;
+    [Inject] private ILogger<Lobby> Logger { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
 
     private bool _showCreateModal;
@@ -304,8 +306,29 @@
 
     private async Task CreateRoom()
     {
-        // TODO: 阶段三实现 — var room = await RoomService.CreateRoomAsync(ConnectionId, new CreateRoomRequest { ... })
-        _showCreateModal = false;
+        try
+        {
+            var request = new CreateRoomRequest
+            {
+                RoomName = _newRoomName.Trim(),
+                MaxPlayers = _newMaxPlayers,
+                IsPrivate = _isPrivateRoom,
+                Password = _isPrivateRoom ? _newPassword : null,
+                RomId = string.IsNullOrEmpty(_newRomId) ? null : _newRomId
+            };
+
+            // 使用临时连接 ID（Lobby 页面没有 MultiplayerHub SignalR 连接）
+            // 房主进入 Room 页面后通过 Hub JoinRoom 回连，RoomService 会自动更新为真实连接
+            var tempConnId = $"lobby_{Guid.NewGuid():N}";
+            var info = await RoomService.CreateRoomAsync(tempConnId, request, UserService.CurrentUserName);
+
+            _showCreateModal = false;
+            Nav.NavigateTo($"/room/{info.RoomId}");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "创建房间失败");
+        }
     }
 
     private void JoinRoom(string roomId)

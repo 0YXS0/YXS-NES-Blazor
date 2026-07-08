@@ -174,14 +174,52 @@
             <ChatPanel Messages="@_messages" OnSendMessage="HandleSendMessage" />
         </aside>
     </div>
+
+    @* ─── ROM 选择弹窗 ─── *@
+    @if (_showRomSelector)
+    {
+        <div class="modal-backdrop-custom" @onclick="() => _showRomSelector = false">
+            <div class="modal-custom lobby-create-modal" @onclick:stopPropagation="true">
+                <div class="modal-custom-header">
+                    <h6 class="lobby-modal-title">🔄 选择游戏</h6>
+                    <button class="lobby-modal-close" @onclick="() => _showRomSelector = false">&times;</button>
+                </div>
+                <div class="modal-custom-body">
+                    @if (!_romList.Any())
+                    {
+                        <p style="color:var(--nes-cream-muted)">暂无可用 ROM，请先上传。</p>
+                    }
+                    else
+                    {
+                        <div style="max-height:300px;overflow-y:auto">
+                            @foreach (var rom in _romList)
+                            {
+                                <button class="lobby-room-item"
+                                        @onclick="() => SelectGame(rom.RomId)"
+                                        style="width:100%;text-align:left">
+                                    <div class="lobby-room-name">@(rom.GameName ?? rom.FileName)</div>
+                                    <div class="lobby-room-meta">
+                                        <span>@(rom.FileSize > 0 ? $"{rom.FileSize / 1024}KB" : "")</span>
+                                    </div>
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
 </div>
 
 @code {
     [Parameter] public string RoomId { get; set; } = "";
 
     [Inject] private IRoomService RoomService { get; set; } = default!;
+    [Inject] private IRomStorageService RomStorage { get; set; } = default!;
+    [Inject] private UserService UserService { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
+    [Inject] private INESInstanceManager NESInstanceManager { get; set; } = default!;
 
     private bool _isHost;
     private bool _isPlaying;
@@ -189,6 +227,7 @@
     private bool _isPrivate;
     private bool _isMobile;
     private bool _showKickMenu;
+    private bool _showRomSelector;
     private string _roomName = "Tuning...";
     private string _roomState = "Waiting";
     private int _maxPlayers = 4;
@@ -196,9 +235,24 @@
     private byte[]? _currentFrame;
     private List<PlayerSlot> _players = new();
     private List<ChatMessage> _messages = new();
+    private List<RomFileInfo> _romList = new();
+    private string _myConnectionId = "";
+
+    // 帧渲染/FPS
+    private DotNetObjectReference<Room>? _dotNetRef;
+    private bool _canvasReady;
+    private bool _audioResumed;
+    private int _frameCount;
+    private int _currentFps;
+    private long _lastFpsTimestamp;
+    private int _framePending;
+    private readonly ConcurrentQueue<byte[]> _pendingAudioChunks = new();
 
     protected override void OnInitialized()
     {
+        _myConnectionId = $"room_{Guid.NewGuid():N}";
+        _lastFpsTimestamp = Stopwatch.GetTimestamp();
+
         var info = RoomService.GetRoomInfo(RoomId);
         if (info is not null)
         {
@@ -208,8 +262,28 @@
             _isPrivate = info.IsPrivate;
             _roomState = info.State.ToString();
             _activePlayerCount = _players.Count(p => p.Role != PlayerRole.Spectator);
-            _isHost = info.HostConnectionId == "";
+            _isHost = string.Equals(info.HostConnectionId, _myConnectionId, StringComparison.Ordinal)
+                      || string.IsNullOrEmpty(info.HostConnectionId)
+                      || info.HostConnectionId.StartsWith("lobby_");
         }
+
+        _romList = RomStorage.GetRomList();
+
+        // 订阅 RoomService 服务端事件（替代 SignalR 广播）
+        RoomService.OnRoomUpdated += OnRoomUpdated;
+        RoomService.OnPlayerJoined += OnPlayerJoined;
+        RoomService.OnPlayerLeft += OnPlayerLeft;
+        RoomService.OnHostChanged += OnHostChanged;
+        RoomService.OnRoomClosed += OnRoomClosed;
+        RoomService.OnGameStarted += OnGameStarted;
+        RoomService.OnGamePaused += OnGamePaused;
+        RoomService.OnGameResumed += OnGameResumed;
+        RoomService.OnGameReset += OnGameReset;
+        RoomService.OnFrameReady += OnFrameReceived;
+        RoomService.OnChatMessage += OnChatMessageReceived;
+
+        // 以持久连接 ID 加入房间（自动处理房主回连）
+        _ = JoinRoomInternal();
 
         _messages.Add(new ChatMessage
         {
@@ -219,67 +293,360 @@
         });
     }
 
+    private void OnRoomUpdated(RoomInfo info)
+    {
+        if (info.RoomId != RoomId) return;
+        _roomName = info.RoomName;
+        _players = info.Slots ?? new();
+        _maxPlayers = info.MaxPlayers;
+        _roomState = info.State.ToString();
+        _activePlayerCount = _players.Count(p => p.Role != PlayerRole.Spectator);
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnPlayerJoined(string roomId, PlayerSlot player)
+    {
+        if (roomId != RoomId) return;
+        _messages.Add(new ChatMessage { Time = DateTime.Now.ToString("HH:mm"), Sender = "SYS", Text = $"{player.Nickname} 加入了房间" });
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnPlayerLeft(string roomId, int slotIndex)
+    {
+        if (roomId != RoomId) return;
+        _messages.Add(new ChatMessage { Time = DateTime.Now.ToString("HH:mm"), Sender = "SYS", Text = $"玩家离开了 (槽位 {slotIndex + 1})" });
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnHostChanged(string roomId, string newHostId)
+    {
+        if (roomId != RoomId) return;
+        _isHost = newHostId == _myConnectionId;
+        _messages.Add(new ChatMessage { Time = DateTime.Now.ToString("HH:mm"), Sender = "SYS", Text = "房主已变更" });
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnRoomClosed(string roomId, string reason)
+    {
+        if (roomId != RoomId) return;
+        _messages.Add(new ChatMessage { Time = DateTime.Now.ToString("HH:mm"), Sender = "SYS", Text = $"房间已关闭：{reason}" });
+        InvokeAsync(() => Nav.NavigateTo("/lobby"));
+    }
+
+    private void OnGameStarted(string roomId)
+    {
+        if (roomId != RoomId) return;
+        _isPlaying = true; _roomState = "Playing";
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnGamePaused(string roomId) { if (roomId == RoomId) { _isPaused = true; InvokeAsync(StateHasChanged); } }
+    private void OnGameResumed(string roomId) { if (roomId == RoomId) { _isPaused = false; InvokeAsync(StateHasChanged); } }
+    private void OnGameReset(string roomId) { if (roomId == RoomId) { _isPlaying = false; _isPaused = false; _roomState = "Waiting"; InvokeAsync(StateHasChanged); } }
+
+    private void OnChatMessageReceived(string roomId, string sender, string text)
+    {
+        if (roomId != RoomId) return;
+        _messages.Add(new ChatMessage
+        {
+            Time = DateTime.Now.ToString("HH:mm"),
+            Sender = sender,
+            Text = text
+        });
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnFrameReceived(string roomId, byte[] jpeg, byte[]? audio)
+    {
+        if (roomId != RoomId) return;
+        if (!_canvasReady) return;
+        if (_framePending > 2) return;
+
+        // 从 NESInstanceManager 获取 RGBA 帧数据
+        var runner = NESInstanceManager.Get(roomId);
+        if (runner == null) return;
+        var rgba = runner.GetFramePixels();
+        if (rgba == null) return;
+
+        _currentFrame = rgba;
+        _frameCount++;
+
+        // FPS 计算
+        var now = Stopwatch.GetTimestamp();
+        var elapsed = (now - _lastFpsTimestamp) / (double)Stopwatch.Frequency;
+        if (elapsed >= 1.0)
+        {
+            _currentFps = (int)(_frameCount / elapsed);
+            _frameCount = 0;
+            _lastFpsTimestamp = now;
+        }
+
+        // 暂存音频数据
+        if (audio != null && audio.Length > 0)
+        {
+            _pendingAudioChunks.Enqueue(audio);
+            while (_pendingAudioChunks.Count > 8)
+                _pendingAudioChunks.TryDequeue(out _);
+        }
+
+        // 推送帧到 Canvas（单次 InvokeAsync）
+        Interlocked.Increment(ref _framePending);
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", rgba, 256, 224);
+
+                // 合并积压的音频块推送
+                var audioChunks = new List<byte[]>();
+                while (_pendingAudioChunks.TryDequeue(out var chunk))
+                    audioChunks.Add(chunk);
+
+                int totalAudio = audioChunks.Sum(c => c.Length);
+                if (totalAudio > 0)
+                {
+                    var merged = new byte[totalAudio];
+                    int offset = 0;
+                    foreach (var chunk in audioChunks)
+                    {
+                        Array.Copy(chunk, 0, merged, offset, chunk.Length);
+                        offset += chunk.Length;
+                    }
+                    try { await JS.InvokeVoidAsync("pushAudioData", merged); }
+                    catch (JSDisconnectedException) { }
+                }
+            }
+            catch (JSDisconnectedException)
+            {
+                _canvasReady = false;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"renderNesFrame failed: {ex.Message}");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _framePending);
+            }
+        });
+    }
+
+    private async Task JoinRoomInternal()
+    {
+        try
+        {
+            await RoomService.JoinRoomAsync(_myConnectionId, new JoinRoomRequest
+            {
+                RoomId = RoomId,
+                UserName = UserService.CurrentUserName
+            });
+        }
+        catch { /* 加入失败不阻塞页面 */ }
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
             _isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth < 768");
+
+            _dotNetRef = DotNetObjectReference.Create(this);
+            try
+            {
+                await JS.InvokeVoidAsync("initNesInput", _dotNetRef);
+                await JS.InvokeVoidAsync("startInputPush");
+                await JS.InvokeVoidAsync("startGamepadPolling");
+                await JS.InvokeVoidAsync("initAudio", 48000);
+            }
+            catch (JSException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"JS init failed: {ex.Message}");
+            }
+
             StateHasChanged();
+        }
+
+        // Canvas 已渲染到 DOM（_isPlaying 时 NESCanvas 输出 <canvas>）
+        if (_isPlaying && !_canvasReady)
+        {
+            _canvasReady = true;
         }
     }
 
     // ===== 房间操作 =====
 
+    /// <summary>获取当前操作者的有效连接 ID（房主操作用 HostConnectionId）</summary>
+    private string HostConnId => RoomService.GetRoomInfo(RoomId)?.HostConnectionId ?? _myConnectionId;
+
     private async Task LeaveRoom()
     {
+        try { await RoomService.LeaveRoomAsync(_myConnectionId); } catch { }
         Nav.NavigateTo("/lobby");
     }
 
-    private void StartGame()
+    private async Task StartGame()
     {
-        _isPlaying = true;
-        _roomState = "Playing";
-        _messages.Add(new ChatMessage
+        try
         {
-            Time = DateTime.Now.ToString("HH:mm"),
-            Sender = "SYS",
-            Text = "游戏开始!"
-        });
+            await RoomService.StartGameAsync(RoomId, HostConnId);
+            _isPlaying = true;
+            _roomState = "Playing";
+            _messages.Add(new ChatMessage
+            {
+                Time = DateTime.Now.ToString("HH:mm"),
+                Sender = "SYS",
+                Text = "游戏开始!"
+            });
+        }
+        catch (Exception ex)
+        {
+            _messages.Add(new ChatMessage { Time = DateTime.Now.ToString("HH:mm"), Sender = "SYS", Text = $"启动失败：{ex.Message}" });
+        }
     }
 
-    private void TogglePauseGame()
+    private async Task TogglePauseGame()
     {
-        _isPaused = !_isPaused;
-        _roomState = _isPaused ? "Paused" : "Playing";
+        try
+        {
+            if (_isPaused)
+                await RoomService.ResumeGameAsync(RoomId, HostConnId);
+            else
+                await RoomService.PauseGameAsync(RoomId, HostConnId);
+            _isPaused = !_isPaused;
+            _roomState = _isPaused ? "Paused" : "Playing";
+        }
+        catch (Exception ex)
+        {
+            _messages.Add(new ChatMessage { Time = DateTime.Now.ToString("HH:mm"), Sender = "SYS", Text = $"操作失败：{ex.Message}" });
+        }
     }
 
-    private void ResetGame() { }
+    private async Task ResetGame()
+    {
+        try
+        {
+            await RoomService.ResetGameAsync(RoomId, HostConnId);
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _messages.Add(new ChatMessage { Time = DateTime.Now.ToString("HH:mm"), Sender = "SYS", Text = $"复位失败：{ex.Message}" });
+        }
+    }
 
-    private void ChangeGame() { }
+    private void ChangeGame()
+    {
+        _showRomSelector = !_showRomSelector;
+        _showKickMenu = false;
+    }
+
+    private async Task SelectGame(string romId)
+    {
+        _showRomSelector = false;
+        try
+        {
+            var info = RoomService.GetRoomInfo(RoomId);
+            var connId = info?.HostConnectionId ?? "";
+            await RoomService.ChangeGameAsync(RoomId, connId, romId);
+            _roomState = "Waiting";
+            _isPlaying = false;
+            _isPaused = false;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _messages.Add(new ChatMessage
+            {
+                Time = DateTime.Now.ToString("HH:mm"),
+                Sender = "SYS",
+                Text = $"更换游戏失败：{ex.Message}"
+            });
+        }
+    }
 
     private void ToggleKickMenu() => _showKickMenu = !_showKickMenu;
 
-    private void KickPlayer(string? connectionId)
+    private async Task KickPlayer(string? connectionId)
     {
         if (connectionId is null) return;
         _showKickMenu = false;
+        try
+        {
+            await RoomService.KickPlayerAsync(RoomId, connectionId, HostConnId);
+        }
+        catch (Exception ex)
+        {
+            _messages.Add(new ChatMessage { Time = DateTime.Now.ToString("HH:mm"), Sender = "SYS", Text = $"踢人失败：{ex.Message}" });
+        }
     }
 
     // ===== 聊天 =====
 
     private void HandleSendMessage(string text)
     {
-        _messages.Add(new ChatMessage
-        {
-            Time = DateTime.Now.ToString("HH:mm"),
-            Sender = "我",
-            Text = text
-        });
+        RoomService.SendChatMessage(RoomId, UserService.CurrentUserName, text);
     }
 
     // ===== 输入 =====
 
-    private void HandleVirtualButton(uint flags) { }
+    /// <summary>
+    /// 从 JS 接收键盘和手柄聚合后的按钮标志。
+    /// </summary>
+    [JSInvokable]
+    public void OnInputChange(uint buttonFlags)
+    {
+        // 首次用户输入时恢复 AudioContext
+        if (!_audioResumed && buttonFlags != 0)
+        {
+            _audioResumed = true;
+            _ = JS.InvokeVoidAsync("resumeAudio");
+        }
 
-    public void Dispose() { }
+        _ = RoomService.ProcessPlayerInput(RoomId, _myConnectionId, new GameInputPayload
+        {
+            PlayerIndex = 0,
+            ButtonFlags = buttonFlags
+        });
+    }
+
+    private void HandleVirtualButton(uint flags)
+    {
+        if (flags != 0)
+        {
+            if (!_audioResumed)
+            {
+                _audioResumed = true;
+                _ = JS.InvokeVoidAsync("resumeAudio");
+            }
+        }
+
+        _ = RoomService.ProcessPlayerInput(RoomId, _myConnectionId, new GameInputPayload
+        {
+            PlayerIndex = 0,
+            ButtonFlags = flags
+        });
+    }
+
+    public void Dispose()
+    {
+        RoomService.OnRoomUpdated -= OnRoomUpdated;
+        RoomService.OnPlayerJoined -= OnPlayerJoined;
+        RoomService.OnPlayerLeft -= OnPlayerLeft;
+        RoomService.OnHostChanged -= OnHostChanged;
+        RoomService.OnRoomClosed -= OnRoomClosed;
+        RoomService.OnGameStarted -= OnGameStarted;
+        RoomService.OnGamePaused -= OnGamePaused;
+        RoomService.OnGameResumed -= OnGameResumed;
+        RoomService.OnGameReset -= OnGameReset;
+        RoomService.OnFrameReady -= OnFrameReceived;
+        RoomService.OnChatMessage -= OnChatMessageReceived;
+
+        // 停止 JS 端输入推送
+        _ = JS.InvokeVoidAsync("stopInputPush");
+        _ = JS.InvokeVoidAsync("stopGamepadPolling");
+
+        _dotNetRef?.Dispose();
+
+        try { _ = RoomService.LeaveRoomAsync(_myConnectionId); } catch { }
+    }
 }

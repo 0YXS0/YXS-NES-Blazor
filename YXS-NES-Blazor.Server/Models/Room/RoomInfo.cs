@@ -7,6 +7,7 @@ public class RoomInfo
     public int MaxPlayers { get; set; }
     public int CurrentPlayers { get; set; }
     public bool IsPrivate { get; set; }
+    public string? PasswordHash { get; set; }
     public string? GameName { get; set; }
     public string? RomId { get; set; }
     public string HostConnectionId { get; set; } = "";

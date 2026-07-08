@@ -44,6 +44,7 @@ public class MultiplayerHub : Hub<IMultiplayerClient>
 
     public async Task<RoomInfo> JoinRoom(JoinRoomRequest request)
     {
+        request.UserName ??= _userService.CurrentUserName;
         var info = await _roomService.JoinRoomAsync(Context.ConnectionId, request);
         await Groups.AddToGroupAsync(Context.ConnectionId, $"room_{info.RoomId}");
         return info;
@@ -138,6 +139,13 @@ public class MultiplayerHub : Hub<IMultiplayerClient>
         var room = _roomService.GetRoomInfo(roomId);
         if (room == null) return null;
 
+        // 仅房主可存档
+        if (Context.ConnectionId != room.HostConnectionId)
+        {
+            await Clients.Caller.Error("仅房主可存档");
+            return null;
+        }
+
         var data = _roomService.GetRoomSaveState(roomId);
         if (data != null && !string.IsNullOrEmpty(room.RomId))
         {
@@ -156,6 +164,13 @@ public class MultiplayerHub : Hub<IMultiplayerClient>
         var room = _roomService.GetRoomInfo(roomId);
         if (room == null || string.IsNullOrEmpty(room.RomId)) return;
 
+        // 仅房主可读档
+        if (Context.ConnectionId != room.HostConnectionId)
+        {
+            await Clients.Caller.Error("仅房主可读档");
+            return;
+        }
+
         var data = _saveStateService.LoadRoomState(roomId, room.RomId);
         if (data != null)
         {
@@ -169,6 +184,29 @@ public class MultiplayerHub : Hub<IMultiplayerClient>
         {
             await Clients.Caller.Error($"槽位 {slot} 没有房间存档数据");
         }
+    }
+
+    // === 断线重连 ===
+
+    public async Task<RoomInfo?> Reconnect(string oldConnectionId)
+    {
+        var roomId = _roomService.FindRoomIdByConnection(oldConnectionId);
+        if (roomId == null)
+        {
+            _logger.LogInformation("Reconnect 失败：旧连接无房间，ConnId={OldConnId}", oldConnectionId);
+            return null;
+        }
+
+        var room = _roomService.GetRoomInfo(roomId);
+        if (room == null || room.State == Models.Room.RoomState.Closing)
+            return null;
+
+        // 新连接接管旧槽位
+        var info = await _roomService.JoinRoomAsync(Context.ConnectionId,
+            new JoinRoomRequest { RoomId = roomId, UserName = _userService.CurrentUserName });
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"room_{roomId}");
+        _logger.LogInformation("Reconnect 成功：{ConnId} 重连到 {RoomId}", Context.ConnectionId, roomId);
+        return info;
     }
 
     // === 连接生命周期 ===

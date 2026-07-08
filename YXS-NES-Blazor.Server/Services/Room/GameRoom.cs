@@ -45,6 +45,10 @@ public class GameRoom
     // === 计时 ===
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? GameStartedAt { get; set; }
+    /// <summary>进入 Closing 状态的时间（用于超时强制销毁计时）</summary>
+    public DateTime? ClosingAt { get; set; }
+    /// <summary>房主断线时间（用于重连宽限期计时）</summary>
+    public DateTime? HostDisconnectedAt { get; set; }
 
     public GameRoom(RoomInfo info)
     {

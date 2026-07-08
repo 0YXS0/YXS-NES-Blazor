@@ -36,4 +36,10 @@ public interface ISaveStateService
     void DeleteRoomState(string roomId);
     /// <summary>将房间存档迁移到房主用户目录（房间关闭时调用）</summary>
     void MigrateRoomSavesToUser(string roomId, string romId, string userName);
+
+    // === 用户数据清理 ===
+    /// <summary>删除指定用户的所有即时存档目录</summary>
+    void DeleteUserStates(string userName);
+    /// <summary>删除指定用户的所有 SRAM 电池存档目录</summary>
+    void DeleteUserSram(string userName);
 }

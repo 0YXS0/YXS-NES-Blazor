@@ -37,10 +37,11 @@
     <div class="chat-quick">
         @for (int i = 0; i < QuickPhrases.Length; i++)
         {
-            <button class="chat-fn-btn" @onclick="() => SendMessage(QuickPhrases[i])"
-                    title="F@(i + 1)">
-                <span class="fn-key">F@(i + 1)</span>
-                <span class="fn-text">@QuickPhrases[i]</span>
+            var idx = i; // ★ 必须在 lambda 外捕获 i 的值，避免闭包引用导致 IndexOutOfRangeException
+            <button class="chat-fn-btn" @onclick="() => SendMessage(QuickPhrases[idx])"
+                    title="F@(idx + 1)">
+                <span class="fn-key">F@(idx + 1)</span>
+                <span class="fn-text">@QuickPhrases[idx]</span>
             </button>
         }
     </div>
