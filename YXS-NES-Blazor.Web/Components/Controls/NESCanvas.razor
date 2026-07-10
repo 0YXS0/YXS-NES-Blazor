@@ -43,7 +43,7 @@
         // 进入适应模式时（首次渲染或从固定倍率切回），调用 JS 重新适配
         if (_fitMode && (firstRender || !_prevFitMode))
         {
-            await JS.InvokeVoidAsync("fitCanvasToContainer", "nes-canvas", ".emulator-canvas-area");
+            await JS.InvokeVoidAsync("fitCanvasToContainer", "nes-canvas", "#emulator-canvas-area");
         }
     }
 

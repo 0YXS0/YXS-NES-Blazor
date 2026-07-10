@@ -1,0 +1,69 @@
+@using YXS_NES_Blazor.Server.Models.Room
+@using YXS_NES_Blazor.Server.Models.Storage
+
+<div class="right-panel">
+    @if (Mode == EmulatorMode.Multiplayer)
+    {
+        @* ═══ 联机模式：双标签切换（玩家列表 | 聊天） ═══ *@
+        <div class="right-panel-tabs">
+            <button class="right-panel-tab @(_activeTab == "players" ? "active" : "")"
+                    @onclick="() => _activeTab = PlayersTab">
+                👥 玩家
+            </button>
+            <button class="right-panel-tab @(_activeTab == "chat" ? "active" : "")"
+                    @onclick="() => _activeTab = ChatTab">
+                💬 聊天
+            </button>
+        </div>
+
+        <div class="right-panel-content">
+            @if (_activeTab == PlayersTab)
+            {
+                <PlayerList Players="@Players" IsHost="@IsHost" />
+            }
+            else
+            {
+                <ChatPanel Messages="@ChatMessages" OnSendMessage="OnSendMessage" />
+            }
+        </div>
+    }
+    else
+    {
+        @* ═══ 单机模式：存档管理 ═══ *@
+        <div class="right-panel-header">
+            <span class="right-panel-title">💾 存档管理</span>
+        </div>
+        <div class="right-panel-content">
+            <SaveStatePanel RomId="@RomId"
+                            CurrentSlot="@CurrentSlot"
+                            Slots="@SaveSlots"
+                            OnSave="OnSave"
+                            OnLoad="OnLoad"
+                            OnSlotChange="OnSlotChange"
+                            OnDelete="OnDeleteSlot" />
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public EmulatorMode Mode { get; set; } = EmulatorMode.Single;
+
+    // === 单机模式：存档参数 ===
+    [Parameter] public string RomId { get; set; } = "";
+    [Parameter] public int CurrentSlot { get; set; }
+    [Parameter] public List<SaveSlotInfo> SaveSlots { get; set; } = new();
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnLoad { get; set; }
+    [Parameter] public EventCallback<int> OnSlotChange { get; set; }
+    [Parameter] public EventCallback<int> OnDeleteSlot { get; set; }
+
+    // === 联机模式：玩家列表 + 聊天 ===
+    [Parameter] public List<PlayerSlot> Players { get; set; } = new();
+    [Parameter] public bool IsHost { get; set; }
+    [Parameter] public List<ChatMessage> ChatMessages { get; set; } = new();
+    [Parameter] public EventCallback<string> OnSendMessage { get; set; }
+
+    private const string PlayersTab = "players";
+    private const string ChatTab = "chat";
+    private string _activeTab = PlayersTab;
+}

@@ -612,21 +612,21 @@ h1:focus { outline: none; }
    模拟器页面 — NES CRT 游戏体验
    ============================================ */
 
-.emulator-layout {
+.emulator-shell {
     display: flex;
     flex-direction: column;
     height: calc(100vh - 56px - 38px);
 }
 
-.emulator-main {
-    display: flex;
+.emulator-upper {
     flex: 1;
+    display: flex;
     overflow: hidden;
-    background: var(--nes-darkest);
+    min-height: 0;
 }
 
 /* === Canvas 区域 — CRT 电视机效果 === */
-.emulator-canvas-area {
+.canvas-wrapper {
     flex: 1;
     display: flex;
     align-items: center;
@@ -637,7 +637,7 @@ h1:focus { outline: none; }
 }
 
 /* CRT 屏幕框 */
-.emulator-canvas-area::before {
+.canvas-wrapper::before {
     content: '';
     position: absolute;
     inset: 8px;
@@ -651,7 +651,7 @@ h1:focus { outline: none; }
 }
 
 /* 扫描线覆盖 */
-.emulator-canvas-area::after {
+.canvas-wrapper::after {
     content: '';
     position: absolute;
     inset: 11px;
@@ -667,67 +667,39 @@ h1:focus { outline: none; }
     border-radius: 5px;
 }
 
-.emulator-canvas-area canvas {
+.canvas-wrapper canvas {
     image-rendering: pixelated;
     position: relative;
     z-index: 0;
 }
 
 /* 适应模式：canvas 由 JS 精确计算尺寸（fitCanvasToContainer），此处仅确保平滑缩放 */
-.emulator-canvas-area canvas.nes-canvas-fit {
+.canvas-wrapper canvas.nes-canvas-fit {
     transition: width 0.1s ease, height 0.1s ease;
 }
 
-/* === 右侧面板 === */
-.emulator-side-panel {
-    width: 260px;
-    border-left: 1px solid var(--nes-border);
-    overflow-y: auto;
-    background: #141414;
-    padding: 1rem 0.75rem;
-    color: var(--nes-cream-muted);
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
+/* === Canvas 占位（未加载 ROM） === */
+.canvas-placeholder {
+    text-align: center;
+    color: #555;
+    position: relative;
+    z-index: 1;
 }
 
-.emulator-side-panel.collapsed {
-    width: 0;
-    padding: 0;
-    overflow: hidden;
-    border-left: none;
-}
-
-/* 面板标题 */
-.emulator-panel-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid var(--nes-border);
+.canvas-placeholder .placeholder-icon {
+    font-size: 3rem;
     margin-bottom: 0.5rem;
 }
 
-.emulator-panel-title {
-    font-family: var(--nes-font-display);
-    font-size: 0.5rem;
-    color: var(--nes-cream);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+.canvas-placeholder p {
+    font-size: 0.8rem;
+    margin-bottom: 1rem;
 }
 
-.emulator-panel-close {
-    background: none;
-    border: none;
-    color: #555;
-    font-size: 1.1rem;
-    cursor: pointer;
-    padding: 0;
-    line-height: 1;
-    transition: color 0.15s;
+/* === 下层: ControlBar 容器 === */
+.emulator-lower {
+    flex-shrink: 0;
 }
-
-.emulator-panel-close:hover { color: var(--nes-red); }
 
 /* === 底部控制栏 — NES 控制台面板 === */
 .control-bar {
@@ -2599,56 +2571,150 @@ h1:focus { outline: none; }
 
 .save-state-panel { width: 100%; display: flex; flex-direction: column; }
 
-/* 翻页区域 */
-.save-state-pages { display: flex; align-items: center; gap: 0.4rem; }
-.save-page-btn {
-    flex-shrink: 0; width: 28px; height: 60px;
-    background: #1a1a1a; border: 1px solid #333; border-radius: 4px;
-    color: #666; font-size: 0.9rem; cursor: pointer; display: flex;
-    align-items: center; justify-content: center; transition: color 0.15s, background 0.15s;
+/* 竖排槽位列表 */
+.save-slots-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    overflow-y: auto;
+    max-height: calc(100vh - 170px);
 }
-.save-page-btn:hover:not(.disabled) { color: var(--nes-cream); background: #222; }
-.save-page-btn.disabled { opacity: 0.2; cursor: default; }
 
-/* 存档卡片 — 单排 */
-.save-card {
-    flex: 1; background: #1a1a1a; border: 2px solid #2a2a2a;
-    border-radius: 6px; overflow: hidden; cursor: pointer;
-    transition: border-color 0.2s;
+/* 单个槽位项 */
+.save-slot-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.35rem;
+    min-height: 72px;
+    background: #1a1a1a;
+    border: 2px solid #2a2a2a;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: border-color 0.15s;
 }
-.save-card:hover { border-color: var(--nes-red); }
-.save-card.has-data { border-color: #3a3a3a; }
-.save-card.empty { opacity: 0.45; }
 
-/* 缩略图 */
-.save-card-thumb {
-    position: relative; width: 100%; aspect-ratio: 256/224;
-    background: #0a0a0a; display: flex; align-items: center; justify-content: center; overflow: hidden;
+.save-slot-item:hover {
+    border-color: #444;
 }
-.save-thumb-img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
-.save-thumb-placeholder { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
-.save-thumb-icon { font-size: 1.5rem; opacity: 0.25; }
-.save-card-index {
-    position: absolute; top: 2px; left: 4px; background: rgba(0,0,0,0.75);
-    color: #888; font-size: 0.6rem; font-weight: bold; padding: 1px 5px; border-radius: 2px;
+
+.save-slot-item.selected {
+    border-color: var(--nes-red);
+    background: #1f1a1a;
+}
+
+.save-slot-item.empty {
+    opacity: 0.4;
+}
+
+/* 缩略图区 */
+.save-slot-thumb {
+    position: relative;
+    width: 64px;
+    height: 56px;
+    flex-shrink: 0;
+    background: #0a0a0a;
+    border-radius: 2px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.save-slot-thumb canvas {
+    image-rendering: pixelated;
+}
+
+.save-slot-thumb-empty {
+    font-size: 0.8rem;
+    opacity: 0.4;
+}
+
+.save-slot-badge {
+    position: absolute;
+    top: 0;
+    left: 0;
+    background: rgba(0,0,0,0.8);
+    color: #888;
+    font-size: 0.5rem;
+    padding: 0 2px;
+    border-radius: 0 0 2px 0;
+    font-family: 'Courier New', monospace;
 }
 
 /* 信息区 */
-.save-card-info { padding: 0.35rem 0.5rem; }
-.save-card-name { font-size: 0.7rem; color: #ccc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.save-card-time { font-size: 0.6rem; color: #666; margin-top: 1px; font-family: 'Courier New', monospace; }
-.save-card .empty-text { color: #444; font-size: 0.7rem; text-align: center; padding: 0.6rem 0; }
-.save-empty-hint { color: #444; font-size: 0.7rem; text-align: center; padding: 1rem; }
-
-/* 槽位指示器 */
-.save-page-dots { display: flex; justify-content: center; gap: 6px; padding: 0.5rem 0; }
-.save-page-dot {
-    width: 8px; height: 8px; border-radius: 50%; background: #2a2a2a;
-    cursor: pointer; transition: background 0.15s;
+.save-slot-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
 }
-.save-page-dot.active { background: var(--nes-red); }
-.save-page-dot.has-data { background: #555; }
-.save-page-dot.has-data.active { background: var(--nes-red); }
+
+.save-slot-name {
+    font-size: 0.62rem;
+    color: #ccc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.save-slot-name.empty-text {
+    color: #444;
+    font-size: 0.6rem;
+}
+
+.save-slot-time {
+    font-size: 0.55rem;
+    color: #555;
+    font-family: 'Courier New', monospace;
+}
+
+/* 操作按钮（选中时显示） */
+.save-slot-actions {
+    display: flex;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.save-slot-btn {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 0.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.1s;
+}
+
+.save-slot-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+.save-slot-btn.save-btn-save {
+    background: var(--nes-red);
+    color: var(--nes-cream);
+}
+
+.save-slot-btn.save-btn-save:hover:not(:disabled) {
+    background: #ff3025;
+}
+
+.save-slot-btn.save-btn-load {
+    background: #2a6b2a;
+    color: var(--nes-cream);
+}
+
+.save-slot-btn.save-btn-load:hover:not(:disabled) {
+    background: #3a8b3a;
+}
+
+.save-empty-hint { color: #444; font-size: 0.7rem; text-align: center; padding: 1rem; }
 
 /* 默认存档面板（未加载 ROM 时） */
 .default-save-panel { padding: 1rem 1.5rem; overflow: hidden; }
@@ -2671,54 +2737,6 @@ h1:focus { outline: none; }
 .default-save-info { padding: 0.5rem 0.6rem; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
 .default-save-name { font-size: 0.75rem; color: #bbb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .default-save-time { font-size: 0.62rem; color: #555; margin-top: 3px; }
-
-/* 存档操作按钮 */
-.save-actions {
-    display: flex;
-    gap: 0.35rem;
-    flex-wrap: wrap;
-}
-
-.save-action-btn {
-    font-size: 0.65rem;
-    padding: 0.35rem 0.65rem;
-    border: none;
-    border-radius: 3px;
-    cursor: pointer;
-    font-family: inherit;
-    transition: transform 0.04s, box-shadow 0.04s;
-    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
-}
-
-.save-action-btn:active {
-    transform: translateY(2px);
-    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
-}
-
-.save-action-btn.save-btn-save {
-    background: var(--nes-red);
-    color: var(--nes-cream);
-    box-shadow: 0 2px 0 var(--nes-red-dark);
-}
-
-.save-action-btn.save-btn-load {
-    background: #2a6b2a;
-    color: var(--nes-cream);
-    box-shadow: 0 2px 0 #1a4a1a;
-}
-
-.save-action-btn.save-btn-export,
-.save-action-btn.save-btn-import {
-    background: #1a1a1a;
-    color: #666;
-    border: 1px solid #2a2a2a;
-}
-
-.save-action-btn.save-btn-export:hover,
-.save-action-btn.save-btn-import:hover {
-    color: var(--nes-cream-muted);
-    border-color: #444;
-}
 
 /* ============================================
    存档管理弹窗 — 卡片网格 5×2
@@ -3720,13 +3738,21 @@ h1:focus { outline: none; }
         padding: 0.5rem 1rem;
     }
 
-    .emulator-side-panel {
+    .right-panel {
         position: fixed;
         right: 0;
         top: 0;
         bottom: 0;
         z-index: 100;
         width: 280px;
+    }
+    .left-panel {
+        position: fixed;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        z-index: 100;
+        width: 240px;
     }
 
     .settings-layout {

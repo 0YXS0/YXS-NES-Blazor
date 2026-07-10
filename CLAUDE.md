@@ -16,6 +16,39 @@ VirtualNes.Core  ←  YXS-NES-Blazor.Server  ←  YXS-NES-Blazor.Web
 * **YXS-NES-Blazor.Web** — Blazor Server 前端，纯 UI 层，DI 调用 Server 层
 
 > 目录名用连字符（`YXS-NES-Blazor.Server`），C# 命名空间用下划线（`YXS_NES_Blazor.Server`）。
+> **许可证**: GPL v3（VirtuaNES C++ 移植项目）
+
+**目录结构：**
+
+```
+YXS-NES-Blazor/
+├── VirtualNes.Core/          # 模拟器核心 (netstandard2.0)
+│   ├── CPU.cs, PPU.cs, APU.cs, NES.cs, MMU.cs, ROM.cs, PAD.cs
+│   ├── Mapper/               # 150+ 映射器 (Mapper000-Mapper255)
+│   ├── ApuEX/                # 外部音频芯片 (FDS, MMC5, VRC6, VRC7, N106)
+│   ├── PadEX/                # 扩展输入设备 (Zapper, 光枪等)
+│   ├── State/                # 存档序列化
+│   ├── Supporter/            # 平台抽象层 (静态服务定位器)
+│   └── CoreLibs/             # CRC, ROMClasses, NesConfig 等工具
+├── YXS-NES-Blazor.Server/    # 业务逻辑层 (net10.0)
+│   ├── Services/             # NES/Audio/Background/Room/RomStorage/SaveState/Configuration/User
+│   ├── Hubs/                 # EmulatorHub + MultiplayerHub + 客户端接口
+│   ├── Models/               # Game/Room/Storage/User DTO
+│   ├── Impl/                 # DebugerImpl, SupporterImpl, WebSoundDataBuffer
+│   ├── Extensions/           # DI 注册 + Core 初始化
+│   ├── Security/             # CookieSigner, UserPinHasher
+│   ├── Logging/              # LogCleanupHostedService, ShortSourceContextEnricher
+│   └── Utilities/            # AtomicFileWriter, FrameBufferEncoder, NESPalette 等
+├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
+│   ├── Components/
+│   │   ├── Pages/            # 10 页面 (Home, Emulator, RomLibrary, Lobby, Room...)
+│   │   ├── Controls/         # 24 控件 (NESCanvas, VirtualGamepad, SaveStatePanel...)
+│   │   └── Layout/           # MainLayout, NavMenu, ReconnectModal
+│   ├── wwwroot/              # 静态资源 (CSS, JS, fonts, Bootstrap)
+│   └── Program.cs            # 启动入口
+├── Doc/                      # 13 份设计文档
+└── NesFile/                  # 测试用 ROM
+```
 
 设计文档（13 份，详见 `Doc/`）：
 
@@ -43,7 +76,7 @@ dotnet watch --project YXS-NES-Blazor.Web          # 开发热重载
 dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 ```
 
-`.slnx` 格式（需 VS 2022 17.9+ / dotnet CLI 9.0+）。无测试项目。
+`.slnx` 格式（需 VS 2022 17.9+ / .NET 10.0 SDK / dotnet CLI 9.0+）。无测试项目。
 
 ## 技术栈
 
@@ -63,10 +96,10 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 | 页面 | 路由 | 功能 |
 |------|------|------|
 | Home | `/` | 首页/模拟器入口 |
-| Emulator | `/emulator/{romId}` | 模拟器主页面，管理 FrameTimer/AudioLoop/AutoSave 生命周期 |
+| Emulator | `/emulator` `/emulator/{romId}` `?room={roomId}` | **统一**模拟器页面：单机模式（本地 NESHostService）+ 联机模式（RoomService 帧循环），上下两层布局 + 三栏面板 |
 | RomLibrary | `/library` | ROM 库管理（上传/收藏/历史） |
-| Lobby | `/lobby` | 联机大厅（房间列表/创建/加入） |
-| Room | `/room/{roomId}` | 联机房间（玩家列表/聊天/游戏） |
+| Lobby | `/lobby` | 联机大厅（房间列表/创建/加入，点击跳转 `/emulator?room=xxx`） |
+| Room | `/room/{roomId}` | **兼容重定向** → `/emulator?room={roomId}` |
 | Settings | `/settings` | 全局快捷键/输入配置 |
 | About | `/about` | 关于页面 |
 
@@ -74,10 +107,13 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 
 | 控件 | 功能 |
 |------|------|
-| `NESCanvas` | 渲染 NES 帧画面（Bootstrap 4 Canvas，JS 互操作） |
+| `NESCanvas` | 渲染 NES 帧画面（Canvas 2D，JS 互操作） |
 | `VirtualGamepad` | 虚拟手柄触控/点击输入 |
-| `SaveStatePanel` / `SaveManagerModal` / `SaveThumbnail` | 存档快速存取 / 弹窗管理 / 缩略图预览 |
-| `ControlBar` | 模拟器控制栏（播放/暂停/重置/倍速等） |
+| `SaveStatePanel` / `SaveManagerModal` / `SaveThumbnail` | 存档竖排槽位列表（10 项）/ 弹窗管理 / 缩略图 Canvas 渲染 |
+| `ControlBar` | 模拟器控制栏（播放/暂停/重置/倍速等，联机非房主隐藏敏感按钮） |
+| `LeftPanel` [新] | 左侧面板：单机=ROM列表，联机=房间信息+ROM列表 |
+| `RightPanel` [新] | 右侧面板：单机=存档管理，联机=玩家列表+聊天（标签切换） |
+| `RomList` [新] | ROM 列表组件（全部/收藏/最近标签 + 搜索过滤） |
 | `RomUploader` | ROM 文件拖拽上传 |
 | `InputConfigPanel` / `VideoConfigPanel` / `AudioConfigPanel` | 输入/视频/音频配置面板 |
 | `ShortcutConfigPanel` / `ShortcutReferenceModal` | 快捷键配置与参考表 |
@@ -88,6 +124,32 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 
 **布局 (Layout/):** `MainLayout`（含 `NavMenu` 导航栏、`nes_user` Cookie 自动登录）、`ReconnectModal`（SignalR 断线重连提示）
 
+**ControlBar 权限控制**：`IsHost`（默认 true）控制播放/复位/变速按钮可见性；`ShowRomInfo`（默认 true）控制 ROM 信息条显隐。联机非房主仅保留缩放/比例/全屏/截图。
+
+### 静态资源 (wwwroot/)
+
+| 路径 | 用途 |
+|------|------|
+| `js/emulatorCanvas.js` | Canvas 像素渲染 JS 互操作 |
+| `js/emulatorAudio.js` | Web Audio API 音频流 JS 互操作 |
+| `js/emulatorInput.js` | 键盘/手柄输入捕获 JS 互操作 |
+| `js/fullscreen.js` | 全屏 API |
+| `css/app.css` | NES 复古主题（CRT 暗色背景、NES 红/金配色） |
+| `fonts/press-start-2p.woff2` | 自托管像素字体（无 Google Fonts CDN 依赖） |
+| `lib/bootstrap/dist/css/` | Bootstrap 5 CSS（仅 CSS，不加载 JS bundle） |
+
+## 全局导入
+
+**Server/GlobalUsings.cs**: `Serilog`, `Serilog.Context`, `VirtualNes.Core`, `VirtualNes.Core.Debug`, `Microsoft.Extensions.DependencyInjection`, `Microsoft.Extensions.Logging`, `Microsoft.AspNetCore.SignalR`, `Microsoft.AspNetCore.Builder`
+
+**Web/GlobalUsings.cs**: `Serilog`, `Serilog.Context`, `Serilog.Events`
+
+**Web/Components/_Imports.razor**（Razor 组件自动导入）:
+- 标准 Blazor: `Forms`, `Routing`, `Web`, `Virtualization`, `JSInterop`
+- Server 层服务: `Services.Background`, `Services.NES`, `Services.Room`, `Services.RomStorage`, `Services.Configuration`, `Services.User`, `Services.SaveState`, `Services.Audio`
+- Server 层模型: `Models.User`, `Models.Room`, `Models.Game`, `Models.Storage`
+- `VirtualNes.Core`
+
 ## 服务生命周期
 
 | 生命周期 | 服务 | 原因 |
@@ -95,9 +157,9 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 | **Singleton** | DebugerImpl, SupporterImpl, ConfigurationService, RomStorageService, SaveStateService, NESInstanceManager, RoomService（7 项） | 静态 Core 依赖或全局共享 |
 | **Scoped** | NESHostService, AudioService, InputPollingService, FrameTimerService, AudioLoopService, AutoSaveService, UserService（7 项） | 每个浏览器标签页独立 NES 实例和配置 |
 
-> WebSoundDataBuffer 已从 DI 移除——由 NESRunner 内部创建，通过 `INESHostService.SoundBuffer` 暴露。
-> AudioService 通过工厂方法注册，从 `INESHostService.SoundBuffer` 获取音频缓冲引用。
-> ConfigurationService 仍为 Singleton（改为 Scoped 需 SupporterImpl 架构重构：Singleton 不能依赖 Scoped）。
+- **WebSoundDataBuffer**: 已从 DI 移除——由 NESRunner 内部创建，通过 `INESHostService.SoundBuffer` 暴露。
+- **AudioService**: 通过工厂方法注册，从 `INESHostService.SoundBuffer` 获取音频缓冲引用。
+- **ConfigurationService**: 仍为 Singleton（改为 Scoped 需 SupporterImpl 架构重构：Singleton 不能依赖 Scoped）。
 
 **FrameTimerService / AudioLoopService / AutoSaveService** 由 `Emulator.razor` 管理生命周期（`OnAfterRenderAsync(firstRender)` 调用 `Start()`，`DisposeAsync()` 调用 `StopAsync()`）。三者均有 `_started` 防重复调用和 `_disposed` 守卫。
 
@@ -116,11 +178,25 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 
 NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，构造时调用 `_runner.SetUserName()`，负责输入聚合和 CurrentRomId 管理。
 
-### 联机架构（Phase 4，7/9 完成）
+### Emulator 统一页面（单机+联机共用）
+
+`Emulator.razor` 同时支持单机（`/emulator`）和联机（`/emulator?room=xxx`）模式，由 `EmulatorMode` 枚举驱动。`Room.razor` 退化为重定向。
+
+- **上下两层布局**：`emulator-shell` → `emulator-upper`（LeftPanel + Canvas + RightPanel）+ `emulator-lower`（ControlBar）
+- **左侧面板**（LeftPanel）：单机=RomList（可切 ROM），联机=房间信息卡片+RomList（非房主只读）
+- **右侧面板**（RightPanel）：单机=SaveStatePanel（竖排 10 槽位），联机=PlayerList+ChatPanel（标签切换）
+- **模式检测**：`?room=` 参数 → Multiplayer；`NesHost.IsRomLoaded` → Single
+- **输入路由**：单机→`NesHost.SetControllerState`，联机→`RoomService.ProcessPlayerInput`
+- **帧来源**：单机→`NesHost.OnFrameReady`（本地 NESRunner），联机→`RoomService.OnFrameReady`→`NESInstanceManager.GetRunner().GetFramePixels()`
+- **切页暂停/恢复**：`Dispose`→`NesHost.Pause()`；`OnInit`→恢复 `_romId`/`_isPaused`；`OnAfterRender`→暂停时推送最后一帧防黑屏
+- **联机切页保留**：`Dispose` 不退出房间（仅取消事件订阅），`_myConnectionId` 稳定不重置
+- `SaveThumbnail` 缩略图：Uint8Array 方式传递（C# 端 `Convert.FromBase64String`，JS `imgData.data.set()`），`SaveStatePanel` 每项加 `@key`
+
+### 联机架构（Phase 4，8/9 完成）
 
 - **INESInstanceManager / NESInstanceManager** (Singleton) — `ConcurrentDictionary<string, NESRunner>` 管理房间级 NESRunner
 - **GameRoom** — 内部类，持有 `NESRunner Runner`、`PlayerInputState[4]`、`ManualResetEventSlim PauseEvent`、`HostUserName`。无独立 NesLock/AudioCollector
-- **IRoomService / RoomService** (Singleton) — 房间 CRUD + `RunFrameLoop`（PeriodicTimer + 帧债务补偿 double + try-catch + OCE）。含观战支持、房主验证、房间限制(20)/清理(30min/3min)、`_connToRoom` 字典、`RoomListUpdated` 广播
+- **IRoomService / RoomService** (Singleton) — 房间 CRUD + `RunFrameLoop`（PeriodicTimer + 帧债务补偿 double + try-catch + OCE）。含观战支持、房主验证、房间限制(20)、`_connToRoom` 字典、`RoomListUpdated` 广播。**关键保护**：`JoinRoomAsync` 防止重复加入、`LeaveRoomAsync` 空房间立即销毁 + 清理离线条目、后台清理循环(5min)
 - **IMultiplayerClient** — 联机客户端回调（13 方法：RoomUpdated/RoomListUpdated/PlayerJoined/PlayerLeft/ReceiveFrame/HostChanged/Kicked/RoomClosed/GameStarted/Paused/Resumed/Reset/Error）
 - **IEmulatorClient** — 单机客户端回调（帧推送/音频推送/状态变更等）
 - **MultiplayerHub** (`/hubs/multiplayer`) — 15 Hub 方法 + OnDisconnectedAsync 自动 LeaveRoom。注入 UserService + ISaveStateService
@@ -138,7 +214,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **ROM 收藏/历史**: `IRomStorageService` 新增 `GetFavorites/AddFavorite/RemoveFavorite/IsFavorite` + `GetPlayHistory/AddPlayHistory`（`data/users/{userName}/rom_favorites.json`、`rom_history.json`）
 - **Cookie 自动登录**: `MainLayout.razor` 注入 `UserService` + `IHttpContextAccessor`，`OnInitialized` 中 `InitializeFromCookie("nes_user")` — HMAC 验证失败自动回退 Default
 - **用户切换配置热加载**: `Emulator.razor` 订阅 `UserService.OnUserChanged` → `ConfigService.LoadUserConfig(userName)`
-- **UserInfo** 模型 — `Models/User/UserInfo.cs`；**PlayHistoryEntry** — `Models/Storage/PlayHistoryEntry.cs`
+- **UserInfo** 模型 — `Models/User/UserInfo.cs`；**PlayHistoryEntry** — `Models/Storage/PlayHistoryEntry.cs`；**EmulatorMode** — `Web/Models/EmulatorMode.cs`（None/Single/Multiplayer）
 
 ### 存档系统（v2.0 已实现）
 
@@ -147,6 +223,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **旧格式迁移**: `data/state/{romId}_slot{n}.vns` → `data/state/Default/{romId}/`，启动时一次性执行（`.migrated_v2` 标记）
 - **原子写入**: `Utilities/AtomicFileWriter.cs` 应用于所有存档操作（写 .tmp + File.Move）
 - `ISaveStateService` 所有方法含 `userName` 参数。SaveStateService 为 Singleton——调用方传 userName，不注入 Scoped 依赖
+- **SaveStatePanel**: 竖排 10 槽位列表（含缩略图+删除按钮），缩略图由 `GenerateThumbnail`（128×112 RGBA→base64）→`SaveThumbnail`（Uint8Array 方式渲染）
 
 ### 工具类（Server/Utilities/）
 
@@ -214,6 +291,14 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 
 **帧预算补偿：** 单机 FrameTimerService（int 债务）和联机 RunFrameLoop（double 债务）均实现，上限 10 帧。
 
-**联机 Hub 路由：** `/hubs/emulator`（EmulatorHub，单机）+ `/hubs/multiplayer`（MultiplayerHub，联机）。均在 `Program.cs` 中 `MapHub`。
-
 **Cookie 认证：** `Program.cs` 注册 `AddHttpContextAccessor()`。`MainLayout.razor` 在 `OnInitialized` 中读取 `nes_user` Cookie → `UserService.InitializeFromCookie()`。Cookie 值格式 `{userName}:{HMACSHA256}`。服务重启后密钥变化自动回退 Default。
+
+## 项目阶段状态
+
+| 维度 | 状态 |
+|------|------|
+| 单机/联机统一界面 | ✅ 已完成：`Emulator.razor` 支持双模式，`Room.razor` 退化为重定向 |
+| Phase 5 剩余任务 | Rewind/retro、速度模式(50%/200%)、PAL/NTSC 切换、4P 适配器、FDS/NSF 支持、录像回放、观战模式、房主迁移（4/11 完成） |
+| 测试项目 | `Doc/测试策略.md` 设计了 xUnit+Moq 框架，但未实现（无测试项目） |
+| CI/CD | `.github/workflows/` 目录存在但为空 |
+| 代码风格 | 无 `.editorconfig`（不强制编码风格规范） |

@@ -323,7 +323,7 @@
             var info = await RoomService.CreateRoomAsync(tempConnId, request, UserService.CurrentUserName);
 
             _showCreateModal = false;
-            Nav.NavigateTo($"/room/{info.RoomId}");
+            Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(info.RoomId)}");
         }
         catch (Exception ex)
         {
@@ -334,7 +334,7 @@
     private void JoinRoom(string roomId)
     {
         if (!string.IsNullOrWhiteSpace(roomId))
-            Nav.NavigateTo($"/room/{roomId}");
+            Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(roomId)}");
     }
 
     private async Task OnRoomCodeKeyDown(KeyboardEventArgs e)
@@ -345,7 +345,7 @@
     private void QuickJoin()
     {
         var room = _filteredRooms.FirstOrDefault();
-        if (room is not null) Nav.NavigateTo($"/room/{room.RoomId}");
+        if (room is not null) Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(room.RoomId)}");
     }
 
     private void ShowCreateRoom() => _showCreateModal = true;

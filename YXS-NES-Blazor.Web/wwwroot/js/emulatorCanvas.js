@@ -64,16 +64,13 @@ window.stopFitObserver = function () {
     }
 };
 
-// 从 base64 RGBA 数据渲染缩略图到 canvas
-window.renderSaveThumbnail = function (canvasRef, base64Rgba, w, h) {
+// 从 RGBA Uint8Array 渲染缩略图到 canvas
+window.renderSaveThumbnail = function (canvasRef, pixelData, w, h) {
     const canvas = canvasRef;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     const imgData = ctx.createImageData(w, h);
-    const bytes = atob(base64Rgba);
-    for (let i = 0; i < bytes.length && i < imgData.data.length; i++) {
-        imgData.data[i] = bytes.charCodeAt(i);
-    }
+    imgData.data.set(pixelData.slice(0, imgData.data.length));
     ctx.putImageData(imgData, 0, 0);
 };
 

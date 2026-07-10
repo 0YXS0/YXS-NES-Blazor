@@ -125,6 +125,13 @@ public class RoomService : IRoomService, IDisposable
 
     public async Task<RoomInfo> JoinRoomAsync(string connectionId, JoinRoomRequest request)
     {
+        // ★ 防止重复加入：已在任何房间中则返回当前房间信息
+        if (_connToRoom.TryGetValue(connectionId, out var currentRoomId))
+        {
+            if (_rooms.TryGetValue(currentRoomId, out var currentRoom))
+                return currentRoom.Info;
+        }
+
         if (!_rooms.TryGetValue(request.RoomId, out var room))
             throw new InvalidOperationException("房间不存在");
 
@@ -276,8 +283,20 @@ public class RoomService : IRoomService, IDisposable
 
         await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
         _ = BroadcastRoomListUpdated();
-            NotifyRoomUpdated(room);
-            info.Slots = room.Players.Values.ToList();
+        NotifyRoomUpdated(room);
+        info.Slots = room.Players.Values.ToList();
+
+        // ★ 清理已断开连接的残留条目
+        var disconnected = room.Players.Where(p => !p.Value.IsConnected).Select(p => p.Key).ToList();
+        foreach (var dc in disconnected)
+            room.Players.Remove(dc);
+
+        // 如果房间已无玩家，立即销毁
+        if (!room.HasPlayers)
+        {
+            _logger.LogInformation("所有玩家已离开，自动销毁房间：Room={RoomId}", roomId);
+            _ = DestroyRoom(roomId, "所有玩家已离开");
+        }
     }
 
     public List<RoomListItem> GetRoomList()
@@ -427,6 +446,11 @@ public class RoomService : IRoomService, IDisposable
         room.FrameLoopTask = Task.Run(() => RunFrameLoop(roomId, room.FrameCts.Token));
 
         _logger.LogInformation("更换游戏：Room={RoomId}，ROM={RomId}", roomId, romId);
+
+        // 通知客户端游戏已开始
+        room.Info.State = RoomState.Playing;
+        OnGameStarted?.Invoke(roomId);
+        OnRoomUpdated?.Invoke(room.Info);
     }
 
     // === 输入 ===

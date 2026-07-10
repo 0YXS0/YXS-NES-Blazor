@@ -1,0 +1,71 @@
+@using YXS_NES_Blazor.Server.Models.Room
+
+<div class="left-panel">
+    @if (Mode == EmulatorMode.Multiplayer && RoomInfo != null)
+    {
+        @* ═══ 联机模式：房间信息卡片 ═══ *@
+        <div class="room-info-card">
+            <div class="room-info-header">
+                <span class="room-info-label">CH.</span>
+                <span class="room-info-name" title="@RoomInfo.RoomName">@RoomInfo.RoomName</span>
+            </div>
+
+            <div class="room-info-status">
+                <span class="room-status-led @(RoomInfo.State switch {
+                    RoomState.Playing => "led-playing",
+                    RoomState.Paused => "led-paused",
+                    _ => "led-waiting"
+                })"></span>
+                <span class="room-state-text">
+                    @(RoomInfo.State switch { RoomState.Playing => "ON AIR", RoomState.Paused => "PAUSE", _ => "TUNING" })
+                </span>
+            </div>
+
+            <div class="room-info-details">
+                <span class="room-info-players" title="@RoomInfo.CurrentPlayers / @RoomInfo.MaxPlayers 人在线">
+                    👥 @RoomInfo.CurrentPlayers<span class="room-info-max">/@RoomInfo.MaxPlayers</span>
+                </span>
+                @if (RoomInfo.IsPrivate)
+                {
+                    <span class="room-info-lock">🔒</span>
+                }
+                @if (!string.IsNullOrEmpty(RoomInfo.GameName))
+                {
+                    <span class="room-info-game" title="@RoomInfo.GameName">🎮 @RoomInfo.GameName</span>
+                }
+            </div>
+
+            <button class="room-leave-btn" @onclick="OnLeaveRoom" title="离开房间">
+                离开房间
+            </button>
+        </div>
+
+        @* ROM 列表（可折叠，联机时当前游戏高亮，非房主只读） *@
+        <div class="room-rom-section">
+            <button class="room-rom-toggle" @onclick="() => _romListOpen = !_romListOpen">
+                📁 ROM 列表
+                <span class="room-rom-arrow @(_romListOpen ? "open" : "")">▶</span>
+            </button>
+            @if (_romListOpen)
+            {
+                <RomList CurrentRomId="@CurrentRomId" ReadOnly="@(!IsHost)" OnRomSelected="OnRomSelected" />
+            }
+        </div>
+    }
+    else
+    {
+        @* ═══ 单机模式：ROM 列表 ═══ *@
+        <RomList CurrentRomId="@CurrentRomId" OnRomSelected="OnRomSelected" />
+    }
+</div>
+
+@code {
+    [Parameter] public EmulatorMode Mode { get; set; } = EmulatorMode.Single;
+    [Parameter] public string CurrentRomId { get; set; } = "";
+    [Parameter] public RoomInfo? RoomInfo { get; set; }
+    [Parameter] public bool IsHost { get; set; }
+    [Parameter] public EventCallback<string> OnRomSelected { get; set; }
+    [Parameter] public EventCallback OnLeaveRoom { get; set; }
+
+    private bool _romListOpen = true;
+}

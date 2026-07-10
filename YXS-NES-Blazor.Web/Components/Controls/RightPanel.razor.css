@@ -1,0 +1,90 @@
+/* ============================================
+   RightPanel — 右侧面板容器
+   单机: 存档管理
+   联机: 玩家列表 + 聊天 (标签切换)
+   ============================================ */
+
+.right-panel {
+    width: 280px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: #0d0d0d;
+    border-left: 2px solid #1a1a1a;
+    overflow: hidden;
+}
+
+/* === 标签栏 (联机模式) === */
+.right-panel-tabs {
+    display: flex;
+    flex-shrink: 0;
+    border-bottom: 2px solid #1a1a1a;
+}
+
+.right-panel-tab {
+    flex: 1;
+    padding: 0.35rem 0;
+    font-family: var(--nes-font-display);
+    font-size: 0.35rem;
+    color: #555;
+    background: #111;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+.right-panel-tab:hover {
+    color: #999;
+}
+
+.right-panel-tab.active {
+    color: var(--nes-gold, #f7d44a);
+    border-bottom-color: var(--nes-gold, #f7d44a);
+    background: #141414;
+}
+
+/* === 标题栏 (单机模式) === */
+.right-panel-header {
+    flex-shrink: 0;
+    padding: 0.35rem 0.5rem;
+    background: #111;
+    border-bottom: 2px solid #1a1a1a;
+}
+
+.right-panel-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.4rem;
+    color: #ccc;
+    letter-spacing: 0.05em;
+}
+
+/* === 内容区 === */
+.right-panel-content {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+}
+
+.right-panel-content::-webkit-scrollbar {
+    width: 4px;
+}
+
+.right-panel-content::-webkit-scrollbar-thumb {
+    background: #2a2a2a;
+    border-radius: 2px;
+}
+
+/* === 嵌入组件适配 === */
+.right-panel .player-list {
+    height: 100%;
+}
+
+.right-panel .chat-panel {
+    height: 100%;
+}
+
+.right-panel .savestate-panel {
+    height: 100%;
+}

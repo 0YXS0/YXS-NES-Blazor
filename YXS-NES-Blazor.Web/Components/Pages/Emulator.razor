@@ -1,20 +1,31 @@
 @page "/emulator"
 @rendermode InteractiveServer
 @implements IDisposable
+@using YXS_NES_Blazor.Web.Models
 
-<PageTitle>@(_romInfo?.GameName ?? "模拟器") - NES</PageTitle>
+<PageTitle>@GetPageTitle() - NES</PageTitle>
 
-<div class="emulator-layout">
-    <div class="emulator-main">
-        @* 游戏画面区 *@
-        <div class="emulator-canvas-area" id="emulator-canvas-area">
+<div class="emulator-shell">
+    @* ════════════════════════════════════════════════
+       上层: Canvas + 左右面板（三栏并列）
+       ════════════════════════════════════════════════ *@
+    <div class="emulator-upper">
+        @* 左侧面板 — ROM 列表 或 房间信息 *@
+        <LeftPanel Mode="@_mode"
+                   CurrentRomId="@_romId"
+                   RoomInfo="@_roomInfo"
+                   IsHost="@_isHost"
+                   OnRomSelected="HandleRomSelected"
+                   OnLeaveRoom="LeaveRoom" />
+
+        @* Canvas 区域 *@
+        <div class="canvas-wrapper" id="emulator-canvas-area">
             @if (_isRomLoaded)
             {
                 <NESCanvas FrameData="_currentFrame" Scale="_canvasScale"
                            AspectRatio="_aspectRatio" OnFullscreen="ToggleFullscreen" />
                 <FpsOverlay Fps="_currentFps" Visible="_showFps" />
 
-                @* 触屏虚拟手柄 (移动端) *@
                 @if (_isMobile)
                 {
                     <VirtualGamepad OnButtonChange="HandleVirtualButton" />
@@ -22,94 +33,58 @@
             }
             else
             {
-                @* 未加载 ROM 时默认显示存档管理 *@
-                <div class="default-save-panel">
-                    <div class="default-save-header">
-                        <span class="default-save-title">存档管理</span>
-                        <span class="default-save-subtitle">选择一个存档继续游戏</span>
-                    </div>
-                    <div class="default-save-grid">
-                        @foreach (var rom in _allSaveRomSlots)
-                        {
-                            var latest = rom.Value.OrderByDescending(s => s.SavedAt).First();
-                            <div class="default-save-card @(!string.IsNullOrEmpty(latest.ThumbnailData) ? "has-thumb" : "")"
-                                 @onclick="() => LoadRom(rom.Key)"
-                                 title="@(latest.GameName ?? rom.Key) — @latest.SavedAt:yyyy-MM-dd HH:mm">
-                                <div class="default-save-thumb-wrap">
-                                    @if (!string.IsNullOrEmpty(latest.ThumbnailData))
-                                    {
-                                        <SaveThumbnail Base64Rgba="latest.ThumbnailData" />
-                                    }
-                                    else
-                                    {
-                                        <div class="default-save-thumb-placeholder">💾</div>
-                                    }
-                                </div>
-                                <div class="default-save-info">
-                                    <div class="default-save-name">@(latest.GameName ?? "未知")</div>
-                                    <div class="default-save-time">@latest.SavedAt.ToString("yyyy-MM-dd HH:mm")</div>
-                                </div>
-                            </div>
-                        }
-                        @if (!_allSaveRomSlots.Any())
-                        {
-                            <div class="rom-placeholder" style="grid-column: 1/-1;">
-                                <div class="placeholder-icon">🎮</div>
-                                <p>还没有存档记录</p>
-                                <RomUploader OnUploaded="OnRomUploaded" />
-                            </div>
-                        }
-                    </div>
+                <div class="canvas-placeholder">
+                    <div class="placeholder-icon">🎮</div>
+                    <p>@(_mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "从左侧列表选择 ROM 或上传 ROM 开始游戏")</p>
+                    @if (_mode != EmulatorMode.Multiplayer)
+                    {
+                        <RomUploader OnUploaded="OnRomUploaded" />
+                    }
                 </div>
             }
         </div>
 
-        @* 右侧面板 *@
-        @if (_isRomLoaded)
-        {
-            <div class="emulator-side-panel @(_sidePanelCollapsed ? "collapsed" : "")">
-                <div class="emulator-panel-header">
-                    <span class="emulator-panel-title">
-                        @(_activePanel switch { "savestate" => "存档管理", _ => "面板" })
-                    </span>
-                    <button class="emulator-panel-close" @onclick="CloseSidePanel" aria-label="关闭面板">✕</button>
-                </div>
-                @switch (_activePanel)
-                {
-                    case "savestate":
-                        <SaveStatePanel RomId="@_romId"
-                                        CurrentSlot="@_currentSlot"
-                                        Slots="@_saveSlots"
-                                        OnSave="HandleSaveState"
-                                        OnLoad="HandleLoadState"
-                                        OnSlotChange="s => { _currentSlot = s; StateHasChanged(); }" />
-                        break;
-
-                }
-            </div>
-        }
+        @* 右侧面板 — 存档管理 或 玩家列表+聊天 *@
+        <RightPanel Mode="@_mode"
+                    RomId="@_romId"
+                    CurrentSlot="@_currentSlot"
+                    SaveSlots="@_saveSlots"
+                    OnSave="HandleSaveState"
+                    OnLoad="HandleLoadState"
+                    OnSlotChange="s => { _currentSlot = s; StateHasChanged(); }"
+                    OnDeleteSlot="HandleDeleteSlot"
+                    Players="@_players"
+                    IsHost="@_isHost"
+                    ChatMessages="@_chatMessages"
+                    OnSendMessage="SendChat" />
     </div>
 
-    @* 底部控制栏 *@
-    @if (_isRomLoaded)
-    {
-        <ControlBar IsPaused="@_isPaused"
-                    SpeedMultiplier="@_speedMultiplier"
-                    Scale="@(_canvasScale.ToString())"
-                    AspectRatio="@_aspectRatio"
-                    RomName="@(_romInfo?.GameName ?? "")"
-                    MapperNo="@(_romInfo?.MapperNo ?? 0)"
-                    Region="@(_romInfo?.Region ?? "")"
-                    OnTogglePause="TogglePause"
-                    OnSoftReset="HandleSoftReset"
-                    OnHardReset="HandleHardReset"
-                    OnFullscreen="ToggleFullscreen"
-                    OnScreenshot="TakeScreenshot"
-                    OnToggleSavePanel="ToggleSavePanel"
-                    SpeedMultiplierChanged="OnSpeedMultiplierChanged"
-                    ScaleChanged="OnScaleChanged"
-                    AspectRatioChanged="OnAspectRatioChanged" />
-    }
+    @* ════════════════════════════════════════════════
+       下层: ControlBar（全宽）
+       ════════════════════════════════════════════════ *@
+    <div class="emulator-lower">
+        @if (_isRomLoaded)
+        {
+            <ControlBar IsPaused="@_isPaused"
+                        SpeedMultiplier="@_speedMultiplier"
+                        Scale="@(_canvasScale.ToString())"
+                        AspectRatio="@_aspectRatio"
+                        RomName="@(_romInfo?.GameName ?? "")"
+                        MapperNo="@(_romInfo?.MapperNo ?? 0)"
+                        Region="@(_romInfo?.Region ?? "")"
+                        IsHost="@(_mode != EmulatorMode.Multiplayer || _isHost)"
+                        ShowRomInfo="@(_mode == EmulatorMode.Single)"
+                        OnTogglePause="TogglePause"
+                        OnSoftReset="HandleSoftReset"
+                        OnHardReset="HandleHardReset"
+                        OnFullscreen="ToggleFullscreen"
+                        OnScreenshot="TakeScreenshot"
+                        OnToggleSavePanel="ToggleSavePanel"
+                        SpeedMultiplierChanged="OnSpeedMultiplierChanged"
+                        ScaleChanged="OnScaleChanged"
+                        AspectRatioChanged="OnAspectRatioChanged" />
+        }
+    </div>
 
     @* 快捷键参考弹窗 *@
     @if (_showShortcuts)
@@ -134,6 +109,7 @@
 </div>
 
 @code {
+    // === 服务注入 ===
     [Inject] private INESHostService NesHost { get; set; } = default!;
     [Inject] private IConfigurationService ConfigService { get; set; } = default!;
     [Inject] private ISaveStateService SaveStateService { get; set; } = default!;
@@ -143,19 +119,23 @@
     [Inject] private AutoSaveService AutoSave { get; set; } = default!;
     [Inject] private UserService UserService { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
+    [Inject] private IRoomService RoomService { get; set; } = default!;
+    [Inject] private INESInstanceManager NESInstanceManager { get; set; } = default!;
 
     [SupplyParameterFromQuery] private string? rom { get; set; }
+    [SupplyParameterFromQuery] private string? room { get; set; }
 
-    // 状态
+    // === 模式 ===
+    private EmulatorMode _mode = EmulatorMode.None;
+
+    // === 单机状态 ===
     private bool _isRomLoaded;
     private bool _isPaused;
     private bool _showFps = true;
-    private bool _sidePanelCollapsed = true;
     private bool _isMobile;
     private bool _showShortcuts;
     private bool _showSaveManager;
     private bool _modalAutoPaused;
-    private string _activePanel = "";
     private string _romId = "";
     private int _canvasScale = 0;
     private string _aspectRatio = "8:7";
@@ -167,6 +147,14 @@
     private List<SaveSlotInfo> _saveSlots = new();
     private Dictionary<string, List<SaveSlotInfo>> _allSaveRomSlots = new();
 
+    // === 联机状态 ===
+    private string _myConnectionId = "";
+    private RoomInfo? _roomInfo;
+    private bool _isHost;
+    private List<PlayerSlot> _players = new();
+    private string _roomId = "";
+    private List<ChatMessage> _chatMessages = new();
+
     private DotNetObjectReference<Emulator>? _dotNetRef;
     private ErrorToast _errorToast = default!;
 
@@ -174,29 +162,17 @@
     private int _frameCount;
     private long _lastFpsTimestamp = Stopwatch.GetTimestamp();
 
-    // Canvas 就绪标志（DOM 中存在 <canvas> 元素后才推送帧）
+    // Canvas 就绪标志
     private bool _canvasReady;
-    // 事件订阅是否已完成
     private bool _eventsSubscribed;
-    // AudioContext 是否已恢复（首次用户交互时触发）
+    private bool _multiplayerEventsSubscribed;
     private bool _audioResumed;
-    // 帧传输进行中计数（>2 时丢弃新帧，防止 InvokeAsync 积压导致延迟雪崩）
     private int _framePending;
-    // 音频数据暂存队列（在帧发送时合并推送，减少 Blazor 同步上下文竞争）
     private readonly ConcurrentQueue<byte[]> _pendingAudioChunks = new();
 
     // === Blazor 电路重连恢复 ===
-
-    /// <summary>
-    /// 按电路持有当前 Emulator 实例的弱引用，
-    /// 供静态 <see cref="GetFreshInputRef"/> 获取以恢复输入管线。
-    /// </summary>
     private static readonly AsyncLocal<WeakReference<Emulator>> _currentInstance = new();
 
-    /// <summary>
-    /// 获取当前 Emulator 组件的 DotNetObjectReference。
-    /// Blazor 电路重连后由 JS 端调用，用于恢复输入管线引用。
-    /// </summary>
     [JSInvokable]
     public static DotNetObjectReference<Emulator>? GetFreshInputRef()
     {
@@ -208,9 +184,6 @@
         return null;
     }
 
-    /// <summary>
-    /// 连通性检测（供 JS 端验证 .NET 引用是否有效）。
-    /// </summary>
     [JSInvokable]
     public static string Ping() => "pong";
 
@@ -220,39 +193,73 @@
     {
         _currentInstance.Value = new WeakReference<Emulator>(this);
 
-        // 防 SSR+Interactive 双重订阅
         if (!_userChangedSubscribed)
         {
             UserService.OnUserChanged += OnUserChanged;
             _userChangedSubscribed = true;
         }
 
-        // ★ SSR 预渲染可能已加载 ROM——同步状态到新组件实例
-        // 否则 _isRomLoaded=false 导致 Canvas 不渲染 → _canvasReady 永远不设为 true
+        // ★ 稳定联机连接 ID（同一 Circuit 内不变）
+        if (string.IsNullOrEmpty(_myConnectionId))
+            _myConnectionId = $"emu_{Guid.NewGuid():N}"[..16];
+
+        // ★ 模式判断：URL 参数或检测已加入的房间
+        if (!string.IsNullOrEmpty(room))
+        {
+            _mode = EmulatorMode.Multiplayer;
+        }
+        else if (_mode != EmulatorMode.Multiplayer)
+        {
+            // 检测是否仍在联机房间中（跨导航返回）
+            var existingRoom = RoomService.FindRoomIdByConnection(_myConnectionId);
+            if (!string.IsNullOrEmpty(existingRoom))
+            {
+                _mode = EmulatorMode.Multiplayer;
+                _roomId = existingRoom;
+                room = existingRoom; // 用于后续 InitMultiplayer 查找
+            }
+        }
+
+        // SSR 预渲染已加载 ROM → 同步状态
         if (NesHost.IsRomLoaded)
         {
             _isRomLoaded = true;
             _lastLoadedRom = NesHost.CurrentRomId;
+            _romId = NesHost.CurrentRomId;       // ★ 恢复 ROM ID
             _romInfo = NesHost.CurrentRomInfo;
+            _isPaused = NesHost.IsPaused;        // ★ 同步暂停状态
+            if (_mode == EmulatorMode.None)
+                _mode = EmulatorMode.Single;
         }
     }
 
     private string? _lastLoadedRom;
     private string? _pendingRom;
+
     protected override void OnParametersSet()
     {
-        // 参数变化时标记待加载 ROM，延迟到 OnAfterRenderAsync（Canvas 就绪后）执行
         if (!string.IsNullOrEmpty(rom) && rom != _lastLoadedRom && _lastLoadedRom != null)
             _pendingRom = rom;
+
+        // URL 参数 room 变化时切换模式
+        if (!string.IsNullOrEmpty(room) && _mode != EmulatorMode.Multiplayer)
+        {
+            _mode = EmulatorMode.Multiplayer;
+        }
+    }
+
+    private string GetPageTitle()
+    {
+        if (_mode == EmulatorMode.Multiplayer)
+            return (_roomInfo?.RoomName ?? "联机房间");
+        return _romInfo?.GameName ?? "模拟器";
     }
 
     private void OnUserChanged(string userName)
     {
         ConfigService.LoadUserConfig(userName);
-        // 同步 NESRunner 用户名，确保 SRAM 保存到正确的用户目录
         if (_isRomLoaded)
             NesHost.UpdateUserContext();
-        // 切换用户后重载新用户的存档列表
         if (_isRomLoaded && !string.IsNullOrEmpty(_lastLoadedRom))
             LoadAllSaveSlots();
     }
@@ -263,24 +270,35 @@
         {
             _dotNetRef = DotNetObjectReference.Create(this);
 
-            // 先订阅服务事件（确保即使 JS 调用失败，帧/音频也能接收）
-            if (!_eventsSubscribed)
+            if (_mode == EmulatorMode.Multiplayer)
             {
-                NesHost.OnFrameReady += OnFrameFromService;
-                AudioLoop.OnAudioData += OnAudioFromService;
-                _eventsSubscribed = true;
+                // 联机模式：订阅 RoomService 事件，加入房间
+                await InitMultiplayer();
+            }
+            else
+            {
+                // 单机模式：初始化帧/音频/存档循环
+                if (!_eventsSubscribed)
+                {
+                    NesHost.OnFrameReady += OnFrameFromService;
+                    AudioLoop.OnAudioData += OnAudioFromService;
+                    _eventsSubscribed = true;
+                }
+                FrameTimer.Start();
+                AudioLoop.Start();
+                AutoSave.Start();
             }
 
-            // 启动本电路的帧循环、音频采集和自动存档（每标签页独立，自带 _started 防重复）
-            FrameTimer.Start();
-            AudioLoop.Start();
-            AutoSave.Start();
-
-            // 加载所有 ROM 的存档元数据（默认存档管理界面使用）
             LoadAllSaveSlots();
 
-            // 从 URL 参数加载 ROM（无条件调用，LoadRomAsync 内部 UnloadRom+CreateAsync 安全幂等）
-            if (!string.IsNullOrEmpty(rom))
+            // 重新加载当前 ROM 的存档槽位（跨页面导航恢复）
+            if (_isRomLoaded && !string.IsNullOrEmpty(_lastLoadedRom))
+            {
+                _saveSlots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, _lastLoadedRom);
+            }
+
+            // URL ROM 参数加载（单机模式）
+            if (!string.IsNullOrEmpty(rom) && _mode != EmulatorMode.Multiplayer)
                 _ = LoadRom(rom);
 
             try
@@ -293,18 +311,26 @@
             }
             catch (JSException ex)
             {
-                // JS 调用失败不阻止后续流程（预渲染或其他边界情况）
                 System.Diagnostics.Debug.WriteLine($"JS init failed: {ex.Message}");
             }
         }
 
-        // Canvas 已渲染到 DOM（_isRomLoaded 为 true 时 NESCanvas 组件输出 <canvas>）
         if (_isRomLoaded && !_canvasReady)
         {
             _canvasReady = true;
+
+            // ★ 返回暂停页面时推送最后一帧画面（防止黑屏）
+            if (_isPaused && _mode != EmulatorMode.Multiplayer)
+            {
+                var lastFrame = NesHost.GetCurrentFramePixels();
+                if (lastFrame != null)
+                {
+                    _currentFrame = lastFrame;
+                    _ = JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", lastFrame, 256, 224);
+                }
+            }
         }
 
-        // 处理参数变化触发的 ROM 切换（Canvas 已就绪）
         if (!string.IsNullOrEmpty(_pendingRom))
         {
             var r = _pendingRom;
@@ -313,7 +339,266 @@
         }
     }
 
-    // ===== ROM 加载 =====
+    // ===== 联机初始化与清理 =====
+
+    private async Task InitMultiplayer()
+    {
+        if (_multiplayerEventsSubscribed) return;
+        _multiplayerEventsSubscribed = true;
+
+        // ★ 进入联机模式前，销毁暂停中的单机 NES 实例释放资源
+        if (NesHost.IsRomLoaded)
+        {
+            NesHost.UnloadRom();
+            _isRomLoaded = false;
+            _romId = "";
+            _currentFrame = null;
+        }
+
+        // 订阅 RoomService 事件（注意事件签名含 roomId 首参）
+        RoomService.OnFrameReady += OnMultiplayerFrame;
+        RoomService.OnPlayerJoined += OnMultiplayerPlayerJoined;
+        RoomService.OnPlayerLeft += OnMultiplayerPlayerLeft;
+        RoomService.OnRoomUpdated += OnMultiplayerRoomUpdated;
+        RoomService.OnHostChanged += OnMultiplayerHostChanged;
+        RoomService.OnRoomClosed += OnMultiplayerRoomClosed;
+        RoomService.OnGameStarted += OnMultiplayerGameStarted;
+        RoomService.OnGamePaused += OnMultiplayerGamePaused;
+        RoomService.OnGameResumed += OnMultiplayerGameResumed;
+        RoomService.OnGameReset += OnMultiplayerGameReset;
+
+        try
+        {
+            var request = new JoinRoomRequest
+            {
+                RoomId = room!,
+                UserName = UserService.CurrentUserName
+            };
+            var result = await RoomService.JoinRoomAsync(_myConnectionId, request);
+            if (result != null)
+            {
+                _roomInfo = result;
+                _roomId = result.RoomId;
+                _players = result.Slots.Where(s => !string.IsNullOrEmpty(s.ConnectionId)).ToList();
+                _isHost = result.HostConnectionId == _myConnectionId;
+                _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"加入了房间 \"{result.RoomName}\"", Time = DateTime.Now.ToString("HH:mm") });
+                StateHasChanged();
+            }
+            else
+            {
+                _errorToast.Show("加入房间失败", "房间不存在或已关闭。");
+                _mode = EmulatorMode.Single;
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorToast.Show("加入房间失败", ex.Message);
+            _mode = EmulatorMode.Single;
+        }
+    }
+
+    private void CleanupMultiplayer()
+    {
+        _multiplayerEventsSubscribed = false;
+
+        if (RoomService != null)
+        {
+            RoomService.OnFrameReady -= OnMultiplayerFrame;
+            RoomService.OnPlayerJoined -= OnMultiplayerPlayerJoined;
+            RoomService.OnPlayerLeft -= OnMultiplayerPlayerLeft;
+            RoomService.OnRoomUpdated -= OnMultiplayerRoomUpdated;
+            RoomService.OnHostChanged -= OnMultiplayerHostChanged;
+            RoomService.OnRoomClosed -= OnMultiplayerRoomClosed;
+            RoomService.OnGameStarted -= OnMultiplayerGameStarted;
+            RoomService.OnGamePaused -= OnMultiplayerGamePaused;
+            RoomService.OnGameResumed -= OnMultiplayerGameResumed;
+            RoomService.OnGameReset -= OnMultiplayerGameReset;
+        }
+
+        if (!string.IsNullOrEmpty(_myConnectionId))
+        {
+            _ = RoomService.LeaveRoomAsync(_myConnectionId);
+        }
+    }
+
+    private async Task LeaveRoom()
+    {
+        CleanupMultiplayer();
+        _chatMessages.Clear();
+        _players.Clear();
+        _roomInfo = null;
+        _roomId = "";
+        _isHost = false;
+        _isRomLoaded = false;
+        _canvasReady = false;
+        _mode = EmulatorMode.Single;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // ===== 联机事件回调 =====
+
+    private void OnMultiplayerFrame(string roomId, byte[] jpegData, byte[]? audioBlock)
+    {
+        if (_mode != EmulatorMode.Multiplayer || roomId != _roomId) return;
+        if (!_canvasReady || _isPaused || _framePending > 2) return;
+
+        // 从 NESInstanceManager 获取 RGBA 像素用于 Canvas 渲染
+        var runner = NESInstanceManager.Get(_roomId);
+        var pixelData = runner?.GetFramePixels();
+        if (pixelData == null) return;
+
+        _currentFrame = pixelData;
+        _frameCount++;
+
+        var now = Stopwatch.GetTimestamp();
+        var elapsed = (now - _lastFpsTimestamp) / (double)Stopwatch.Frequency;
+        if (elapsed >= 1.0)
+        {
+            _currentFps = (int)(_frameCount / elapsed);
+            _frameCount = 0;
+            _lastFpsTimestamp = now;
+        }
+
+        // 音频暂存
+        if (audioBlock != null && audioBlock.Length > 0)
+        {
+            _pendingAudioChunks.Enqueue(audioBlock);
+            while (_pendingAudioChunks.Count > 8)
+                _pendingAudioChunks.TryDequeue(out _);
+        }
+
+        Interlocked.Increment(ref _framePending);
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                if (_isPaused) return;
+                await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 256, 224);
+
+                // 推送音频
+                var chunks = new List<byte[]>();
+                while (_pendingAudioChunks.TryDequeue(out var c))
+                    chunks.Add(c);
+                int total = chunks.Sum(c => c.Length);
+                if (total > 0)
+                {
+                    var merged = new byte[total];
+                    int off = 0;
+                    foreach (var c in chunks) { Array.Copy(c, 0, merged, off, c.Length); off += c.Length; }
+                    try { await JS.InvokeVoidAsync("pushAudioData", merged); }
+                    catch (JSDisconnectedException) { }
+                }
+            }
+            catch (JSDisconnectedException) { _canvasReady = false; }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"renderNesFrame failed: {ex.Message}"); }
+            finally { Interlocked.Decrement(ref _framePending); }
+        });
+    }
+
+    private void OnMultiplayerPlayerJoined(string roomId, PlayerSlot player)
+    {
+        if (_mode != EmulatorMode.Multiplayer || roomId != _roomId) return;
+        _players = _roomInfo?.Slots.Where(s => !string.IsNullOrEmpty(s.ConnectionId)).ToList() ?? _players;
+        _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"{player.Nickname} 加入了房间", Time = DateTime.Now.ToString("HH:mm") });
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnMultiplayerPlayerLeft(string roomId, int slotIndex)
+    {
+        if (roomId != _roomId) return;
+        _players = _roomInfo?.Slots.Where(s => !string.IsNullOrEmpty(s.ConnectionId)).ToList() ?? _players;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnMultiplayerRoomUpdated(RoomInfo info)
+    {
+        if (info.RoomId != _roomId) return;
+        _roomInfo = info;
+        _players = info.Slots.Where(s => !string.IsNullOrEmpty(s.ConnectionId)).ToList();
+        _isHost = info.HostConnectionId == _myConnectionId;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnMultiplayerHostChanged(string roomId, string newHostConnId)
+    {
+        if (roomId != _roomId) return;
+        _isHost = newHostConnId == _myConnectionId;
+        _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = "房主已变更", Time = DateTime.Now.ToString("HH:mm") });
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnMultiplayerRoomClosed(string roomId, string reason)
+    {
+        if (roomId != _roomId) return;
+        _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"房间已关闭: {reason}", Time = DateTime.Now.ToString("HH:mm") });
+        _ = LeaveRoom();
+    }
+
+    private void OnMultiplayerGameStarted(string roomId)
+    {
+        if (roomId != _roomId) return;
+        _isRomLoaded = true;
+        _isPaused = false;
+        _romInfo = _roomInfo?.RomId != null ? RomStorage.ParseRomHeader(_roomInfo.RomId) : null;
+        _canvasReady = false;
+        _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = "游戏已开始!", Time = DateTime.Now.ToString("HH:mm") });
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnMultiplayerGamePaused(string roomId)
+    {
+        if (roomId != _roomId) return;
+        _isPaused = true;
+        Interlocked.Exchange(ref _framePending, 0);
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnMultiplayerGameResumed(string roomId)
+    {
+        if (roomId != _roomId) return;
+        _isPaused = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnMultiplayerGameReset(string roomId)
+    {
+        if (roomId != _roomId) return;
+        _isPaused = false;
+        _frameCount = 0;
+        InvokeAsync(StateHasChanged);
+    }
+
+    // ===== ROM 列表点击（统一切换入口） =====
+
+    private async Task HandleRomSelected(string romId)
+    {
+        if (_mode == EmulatorMode.Multiplayer)
+        {
+            // 联机模式：只有房主可切换 ROM
+            if (!_isHost) return;
+            await RoomService.ChangeGameAsync(_roomId, _myConnectionId, romId);
+        }
+        else
+        {
+            await LoadRom(romId);
+        }
+    }
+
+    // ===== 聊天 =====
+
+    private async Task SendChat(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        _chatMessages.Add(new ChatMessage
+        {
+            Sender = UserService.CurrentUserName,
+            Text = message,
+            Time = DateTime.Now.ToString("HH:mm")
+        });
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // ===== ROM 加载（单机） =====
 
     private async Task<bool> LoadRom(string romId)
     {
@@ -321,7 +606,6 @@
         {
             _romId = romId;
 
-            // 通过 NESHostService 加载 ROM（创建 NES 实例、解析头部）
             var success = await NesHost.LoadRomAsync(romId);
             if (!success)
             {
@@ -336,11 +620,11 @@
             _isPaused = false;
             _frameCount = 0;
             _lastFpsTimestamp = Stopwatch.GetTimestamp();
-
-            // ROM 切换时重置 Canvas 就绪状态，等待新 Canvas 元素挂载到 DOM 后再恢复渲染
             _canvasReady = false;
 
-            // 关键：触发重渲染使 Canvas 组件挂载到 DOM
+            if (_mode == EmulatorMode.None)
+                _mode = EmulatorMode.Single;
+
             await InvokeAsync(StateHasChanged);
             return true;
         }
@@ -358,7 +642,6 @@
             var loaded = await LoadRom(result.RomId);
             if (!loaded)
             {
-                // NES 实例创建失败 → 在库中标记为不兼容，保留供用户查看/删除
                 RomStorage.MarkAsFailed(result.RomId);
             }
         }
@@ -372,11 +655,20 @@
 
     private void TogglePause()
     {
+        if (_mode == EmulatorMode.Multiplayer)
+        {
+            if (!_isHost) return;
+            if (_isPaused)
+                _ = RoomService.ResumeGameAsync(_roomId, _myConnectionId);
+            else
+                _ = RoomService.PauseGameAsync(_roomId, _myConnectionId);
+            return;
+        }
+
         EnsureAudioResumed();
         _isPaused = !_isPaused;
         if (_isPaused)
         {
-            // 立即丢弃已排队的帧，消除暂停后的残留画面
             Interlocked.Exchange(ref _framePending, 0);
             NesHost.Pause();
         }
@@ -388,6 +680,12 @@
 
     private void HandleSoftReset()
     {
+        if (_mode == EmulatorMode.Multiplayer)
+        {
+            if (!_isHost) return;
+            _ = RoomService.ResetGameAsync(_roomId, _myConnectionId);
+            return;
+        }
         EnsureAudioResumed();
         NesHost.SoftReset();
         _isPaused = false;
@@ -395,6 +693,12 @@
 
     private void HandleHardReset()
     {
+        if (_mode == EmulatorMode.Multiplayer)
+        {
+            if (!_isHost) return;
+            _ = RoomService.ResetGameAsync(_roomId, _myConnectionId);
+            return;
+        }
         EnsureAudioResumed();
         NesHost.Reset();
         _isPaused = false;
@@ -402,29 +706,25 @@
 
     private void OnSpeedMultiplierChanged(double speed)
     {
+        if (_mode == EmulatorMode.Multiplayer && !_isHost) return;
         EnsureAudioResumed();
         _speedMultiplier = speed.ToString("G");
-        NesHost.SetSpeedMultiplier(speed);
+        if (_mode != EmulatorMode.Multiplayer)
+            NesHost.SetSpeedMultiplier(speed);
     }
 
     private void OnScaleChanged(int scale) => _canvasScale = scale;
     private void OnAspectRatioChanged(string ratio) => _aspectRatio = ratio;
 
-    // ===== 画面（从 NESHostService.OnFrameReady 回调） =====
+    // ===== 单机帧回调 =====
 
     private void OnFrameFromService(byte[] pixelData)
     {
-        // Canvas 未就绪时跳过
-        if (!_canvasReady) return;
-        // 暂停时丢弃帧，消除暂停延迟残留画面
-        if (_isPaused) return;
-        // 超过 2 帧在途 → 丢弃（防止 InvokeAsync 积压）
-        if (_framePending > 2) return;
+        if (!_canvasReady || _isPaused || _framePending > 2) return;
 
         _currentFrame = pixelData;
         _frameCount++;
 
-        // FPS 计算（使用 Stopwatch 避免系统时间调整干扰）
         var now = Stopwatch.GetTimestamp();
         var elapsed = (now - _lastFpsTimestamp) / (double)Stopwatch.Frequency;
         if (elapsed >= 1.0)
@@ -434,21 +734,17 @@
             _lastFpsTimestamp = now;
         }
 
-        // 排出暂存的音频数据，与帧合并为单次 JS 调用
         var audioChunks = new List<byte[]>();
         while (_pendingAudioChunks.TryDequeue(out var chunk))
             audioChunks.Add(chunk);
 
         Interlocked.Increment(ref _framePending);
-        // 推送到浏览器 Canvas + 音频（单次 InvokeAsync）
         _ = InvokeAsync(async () =>
         {
             try
             {
-                // 双重检查：若在执行前已暂停则丢弃帧
                 if (_isPaused) return;
                 await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 256, 224);
-                // 合并积压的音频块为单次 JS 调用（减少 SignalR 往返次数）
                 int totalAudio = audioChunks.Sum(c => c.Length);
                 if (totalAudio > 0)
                 {
@@ -463,29 +759,14 @@
                     catch (JSDisconnectedException) { }
                 }
             }
-            catch (JSDisconnectedException)
-            {
-                // 页面关闭：正常，停止推送
-                _canvasReady = false;
-            }
-            catch (Exception ex)
-            {
-                // 其他 JS 异常：记录后继续
-                System.Diagnostics.Debug.WriteLine($"renderNesFrame failed: {ex.Message}");
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _framePending);
-            }
+            catch (JSDisconnectedException) { _canvasReady = false; }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"renderNesFrame failed: {ex.Message}"); }
+            finally { Interlocked.Decrement(ref _framePending); }
         });
     }
 
-    // ===== 音频（从 AudioLoopService.OnAudioData 回调） =====
-
     private void OnAudioFromService(byte[] pcmData)
     {
-        // 音频数据暂存到队列，等待下一帧渲染时合并推送。
-        // 如果积压超过 8 块（~170ms @ 21.33ms/块），丢弃最旧数据防止延迟累积。
         _pendingAudioChunks.Enqueue(pcmData);
         while (_pendingAudioChunks.Count > 8)
             _pendingAudioChunks.TryDequeue(out _);
@@ -502,11 +783,10 @@
     private async void TakeScreenshot()
     {
         if (_currentFrame is null) return;
-        // 将 RGBA 帧数据编码为 PNG Data URL 并通过浏览器下载
         await JS.InvokeVoidAsync("downloadScreenshot", _currentFrame, 256, 224);
     }
 
-    // ===== 侧边面板 =====
+    // ===== 存档弹窗 =====
 
     private void CloseSaveManager()
     {
@@ -514,7 +794,8 @@
         if (_modalAutoPaused)
         {
             _isPaused = false;
-            NesHost.Resume();
+            if (_mode != EmulatorMode.Multiplayer)
+                NesHost.Resume();
             _modalAutoPaused = false;
         }
     }
@@ -524,31 +805,25 @@
         _showSaveManager = !_showSaveManager;
         if (_showSaveManager)
         {
-            // 打开弹窗 → 若游戏未暂停则自动暂停
             if (!_isPaused)
             {
                 _isPaused = true;
                 Interlocked.Exchange(ref _framePending, 0);
-                NesHost.Pause();
+                if (_mode != EmulatorMode.Multiplayer)
+                    NesHost.Pause();
                 _modalAutoPaused = true;
             }
         }
         else
         {
-            // 关闭弹窗 → 仅恢复由弹窗触发的暂停
             if (_modalAutoPaused)
             {
                 _isPaused = false;
-                NesHost.Resume();
+                if (_mode != EmulatorMode.Multiplayer)
+                    NesHost.Resume();
                 _modalAutoPaused = false;
             }
         }
-    }
-
-    private void CloseSidePanel()
-    {
-        _sidePanelCollapsed = true;
-        _activePanel = "";
     }
 
     // ===== 存档 =====
@@ -556,43 +831,47 @@
     private void LoadAllSaveSlots()
     {
         _allSaveRomSlots.Clear();
-        foreach (var rom in RomStorage.GetRomList().Where(r => r.IsLoadable))
+        foreach (var r in RomStorage.GetRomList().Where(r => r.IsLoadable))
         {
-            var slots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, rom.RomId);
+            var slots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, r.RomId);
             if (slots.Count > 0)
-                _allSaveRomSlots[rom.RomId] = slots;
+                _allSaveRomSlots[r.RomId] = slots;
         }
     }
 
     private async Task HandleSaveState()
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
-        var data = NesHost.GetSaveState();
+        byte[]? data;
+        if (_mode == EmulatorMode.Multiplayer)
+        {
+            data = RoomService.GetRoomSaveState(_roomId);
+        }
+        else
+        {
+            data = NesHost.GetSaveState();
+        }
         if (data != null)
         {
-            // C# 下采样当前帧作为缩略图（256×224 RGBA → 64×56 base64，~3KB）
-            string? thumb = GenerateThumbnail(_currentFrame);
-
+            // 优先从 NES 引擎获取当前帧（最可靠），_currentFrame 为 fallback
+            var frameForThumb = NesHost.GetCurrentFramePixels() ?? _currentFrame;
+            string? thumb = GenerateThumbnail(frameForThumb);
             var userName = UserService.CurrentUserName;
             SaveStateService.SaveToSlot(userName, _romId, _currentSlot, data,
                 gameName: _romInfo?.GameName ?? _romId,
                 thumbnailBase64: thumb,
-                frameCount: NesHost.FrameCount);
+                frameCount: _mode == EmulatorMode.Multiplayer ? 0 : NesHost.FrameCount);
             _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
             LoadAllSaveSlots();
-
             CloseSaveManager();
-
-            StateHasChanged();
             await InvokeAsync(StateHasChanged);
         }
     }
 
-    /// <summary>将 RGBA 帧下采样为小缩略图的 base64 字符串。</summary>
     private static string? GenerateThumbnail(byte[]? rgba)
     {
         if (rgba == null || rgba.Length < 256 * 224 * 4) return null;
-        const int tw = 128, th = 112; // 下采样目标尺寸
+        const int tw = 128, th = 112;
         var thumb = new byte[tw * th * 4];
         for (int y = 0; y < th; y++)
         {
@@ -617,7 +896,14 @@
         var data = SaveStateService.LoadFromSlot(UserService.CurrentUserName, _romId, _currentSlot);
         if (data != null)
         {
-            NesHost.LoadSaveState(data);
+            if (_mode == EmulatorMode.Multiplayer)
+            {
+                RoomService.LoadRoomSaveState(_roomId, data);
+            }
+            else
+            {
+                NesHost.LoadSaveState(data);
+            }
             CloseSaveManager();
         }
     }
@@ -629,51 +915,61 @@
         SaveStateService.DeleteSlot(userName, _romId, slotIndex);
         _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
         LoadAllSaveSlots();
-        StateHasChanged();
         await InvokeAsync(StateHasChanged);
     }
 
-    // ===== 输入（键盘/手柄/触屏 → NESHostService） =====
+    // ===== 输入 =====
 
-    /// <summary>
-    /// 从 JS 接收键盘和手柄聚合后的按钮标志（由 emulatorInput.js 以 ~60fps 推送）。
-    /// </summary>
     [JSInvokable]
     public void OnInputChange(uint buttonFlags)
     {
-        // 首次用户输入时恢复 AudioContext（浏览器要求用户交互后才能播放音频）
         if (!_audioResumed && buttonFlags != 0)
         {
             _audioResumed = true;
             _ = JS.InvokeVoidAsync("resumeAudio");
         }
 
-        NesHost.SetControllerState(new ControllerState
+        if (_mode == EmulatorMode.Multiplayer)
         {
-            raw0 = buttonFlags,
-            valid = true
-        });
+            // 联机模式：输入发送到 RoomService
+            RoomService.ProcessPlayerInput(_roomId, _myConnectionId, new GameInputPayload
+            {
+                PlayerIndex = 0,
+                ButtonFlags = buttonFlags
+            });
+        }
+        else
+        {
+            NesHost.SetControllerState(new ControllerState
+            {
+                raw0 = buttonFlags,
+                valid = true
+            });
+        }
     }
 
-    /// <summary>
-    /// 触屏虚拟手柄输入。
-    /// </summary>
     private void HandleVirtualButton(uint flags)
     {
-        if (flags != 0)
-            EnsureAudioResumed();
+        if (flags != 0) EnsureAudioResumed();
 
-        NesHost.SetControllerState(new ControllerState
+        if (_mode == EmulatorMode.Multiplayer)
         {
-            raw0 = flags,
-            valid = flags != 0
-        });
+            RoomService.ProcessPlayerInput(_roomId, _myConnectionId, new GameInputPayload
+            {
+                PlayerIndex = 0,
+                ButtonFlags = flags
+            });
+        }
+        else
+        {
+            NesHost.SetControllerState(new ControllerState
+            {
+                raw0 = flags,
+                valid = flags != 0
+            });
+        }
     }
 
-    /// <summary>
-    /// 首次用户交互时恢复 AudioContext（浏览器要求用户手势后才能播放音频）。
-    /// 在键盘/触屏/工具栏按钮等所有用户交互入口调用，确保各种操作方式都能启动音频。
-    /// </summary>
     private void EnsureAudioResumed()
     {
         if (!_audioResumed)
@@ -683,7 +979,7 @@
         }
     }
 
-    // ===== 快捷键处理 =====
+    // ===== 快捷键 =====
 
     [JSInvokable]
     public async Task OnKeyDown(string key)
@@ -696,7 +992,7 @@
             case "F6": HandleSoftReset(); break;
             case "Tab": OnSpeedMultiplierChanged(4); break;
             case "F1": _showShortcuts = !_showShortcuts; break;
-            case "Escape": CloseSaveManager(); CloseSidePanel(); _showShortcuts = false; break;
+            case "Escape": CloseSaveManager(); _showShortcuts = false; break;
             case "F11": ToggleFullscreen(); break;
             case "F12": TakeScreenshot(); break;
             default:
@@ -711,17 +1007,38 @@
 
     public async void Dispose()
     {
-        // 停止本电路的帧/音频/存档循环
-        await FrameTimer.StopAsync();
-        await AudioLoop.StopAsync();
-        await AutoSave.StopAsync();
+        // 单机模式清理
+        if (_mode != EmulatorMode.Multiplayer)
+        {
+            // 切出页面时暂停 NES 引擎
+            if (_isRomLoaded) NesHost.Pause();
+            await FrameTimer.StopAsync();
+            await AudioLoop.StopAsync();
+            await AutoSave.StopAsync();
+            NesHost.OnFrameReady -= OnFrameFromService;
+            AudioLoop.OnAudioData -= OnAudioFromService;
+        }
 
-        // 取消订阅服务事件
-        NesHost.OnFrameReady -= OnFrameFromService;
-        AudioLoop.OnAudioData -= OnAudioFromService;
+        // 联机模式：不在此退出房间（页面导航不应触发离开房间，
+        // 仅用户点击"离开房间"或电路断开时通过 MultiplayerHub.OnDisconnectedAsync 处理）
+        if (_mode == EmulatorMode.Multiplayer)
+        {
+            // 仅取消事件订阅，不离开房间
+            _multiplayerEventsSubscribed = false;
+            RoomService.OnFrameReady -= OnMultiplayerFrame;
+            RoomService.OnPlayerJoined -= OnMultiplayerPlayerJoined;
+            RoomService.OnPlayerLeft -= OnMultiplayerPlayerLeft;
+            RoomService.OnRoomUpdated -= OnMultiplayerRoomUpdated;
+            RoomService.OnHostChanged -= OnMultiplayerHostChanged;
+            RoomService.OnRoomClosed -= OnMultiplayerRoomClosed;
+            RoomService.OnGameStarted -= OnMultiplayerGameStarted;
+            RoomService.OnGamePaused -= OnMultiplayerGamePaused;
+            RoomService.OnGameResumed -= OnMultiplayerGameResumed;
+            RoomService.OnGameReset -= OnMultiplayerGameReset;
+        }
+
         UserService.OnUserChanged -= OnUserChanged;
 
-        // 停止 JS 端输入推送
         _ = JS.InvokeVoidAsync("stopInputPush");
         _ = JS.InvokeVoidAsync("stopGamepadPolling");
 

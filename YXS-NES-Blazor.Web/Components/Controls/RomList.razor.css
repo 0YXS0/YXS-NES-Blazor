@@ -1,0 +1,175 @@
+/* ============================================
+   RomList — NES 复古像素风格 ROM 列表
+   左侧面板用，全标签切换 + 紧凑列表项
+   ============================================ */
+
+.rom-list {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: #0d0d0d;
+    overflow: hidden;
+}
+
+/* === 标签栏 === */
+.rom-list-tabs {
+    display: flex;
+    flex-shrink: 0;
+    border-bottom: 2px solid #1a1a1a;
+}
+
+.rom-list-tab {
+    flex: 1;
+    padding: 0.35rem 0.25rem;
+    font-family: var(--nes-font-display);
+    font-size: 0.35rem;
+    color: #555;
+    background: #111;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+    white-space: nowrap;
+}
+
+.rom-list-tab:hover {
+    color: #999;
+    background: #1a1a1a;
+}
+
+.rom-list-tab.active {
+    color: var(--nes-gold, #f7d44a);
+    border-bottom-color: var(--nes-gold, #f7d44a);
+    background: #141414;
+}
+
+/* === 搜索框 === */
+.rom-list-search {
+    position: relative;
+    padding: 0.3rem 0.4rem;
+    border-bottom: 1px solid #1a1a1a;
+    flex-shrink: 0;
+}
+
+.rom-list-search-input {
+    width: 100%;
+    padding: 0.25rem 0.5rem;
+    background: #0d0d0d;
+    border: 1px solid #2a2a2a;
+    border-radius: 3px;
+    color: #ccc;
+    font-size: 0.65rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s;
+}
+
+.rom-list-search-input:focus {
+    border-color: var(--nes-gold, #f7d44a);
+}
+
+.rom-list-search-input::placeholder {
+    color: #444;
+}
+
+.rom-list-search-clear {
+    position: absolute;
+    right: 0.55rem;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: #555;
+    font-size: 0.7rem;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+}
+
+.rom-list-search-clear:hover {
+    color: var(--nes-red, #e52521);
+}
+
+/* === 列表项容器 === */
+.rom-list-items {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.rom-list-items::-webkit-scrollbar {
+    width: 4px;
+}
+
+.rom-list-items::-webkit-scrollbar-thumb {
+    background: #2a2a2a;
+    border-radius: 2px;
+}
+
+/* === 列表项 === */
+.rom-list-item {
+    display: flex;
+    align-items: center;
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid #111;
+    cursor: pointer;
+    transition: background 0.1s;
+    gap: 0.3rem;
+    position: relative;
+}
+
+.rom-list-item:hover {
+    background: #1a1a1a;
+}
+
+.rom-list-item:active {
+    background: #222;
+}
+
+.rom-list-item.current {
+    background: rgba(247, 212, 74, 0.08);
+    border-left: 3px solid var(--nes-gold, #f7d44a);
+}
+
+.rom-list-item.unloadable {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.rom-list-item-name {
+    flex: 1;
+    font-size: 0.7rem;
+    color: #ccc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rom-list-item.current .rom-list-item-name {
+    color: var(--nes-gold, #f7d44a);
+}
+
+.rom-list-item-mapper {
+    font-family: 'Courier New', monospace;
+    font-size: 0.6rem;
+    color: #444;
+    flex-shrink: 0;
+}
+
+.rom-list-item.current .rom-list-item-mapper {
+    color: #666;
+}
+
+.rom-list-item-badge {
+    font-size: 0.5rem;
+    color: var(--nes-gold, #f7d44a);
+    flex-shrink: 0;
+}
+
+/* === 空状态 === */
+.rom-list-empty {
+    padding: 1rem 0.5rem;
+    text-align: center;
+    font-size: 0.65rem;
+    color: #444;
+}

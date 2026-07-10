@@ -1,57 +1,59 @@
-@* 存档面板 — 缩略图卡片 + 翻页 *@
+@* 存档面板 — 竖排全部槽位列表 *@
 
 <div class="save-state-panel">
     @if (!string.IsNullOrEmpty(RomId))
     {
-        @* 槽位翻页 *@
-        <div class="save-state-pages">
-            <button class="save-page-btn @(_page > 0 ? "" : "disabled")"
-                    @onclick="() => _page = Math.Max(0, _page - 1)" disabled="@(_page <= 0)">◀</button>
-
-            <div class="save-card" @onclick="() => OnSlotChange.InvokeAsync(_page)">
-                <div class="save-card-thumb">
-                    @if (_pageSlot.HasData && !string.IsNullOrEmpty(_pageSlot.Thumb))
-                    {
-                        <SaveThumbnail Base64Rgba="_pageSlot.Thumb" Width="64" Height="56" />
-                    }
-                    else
-                    {
-                        <div class="save-thumb-placeholder">
-                            <span class="save-thumb-icon">@(_pageSlot.HasData ? "💾" : "⬜")</span>
-                        </div>
-                    }
-                    <span class="save-card-index">@_page</span>
-                </div>
-                <div class="save-card-info">
-                    @if (_pageSlot.HasData && _pageSlot.Slot is not null)
-                    {
-                        <div class="save-card-name">@(_pageSlot.Slot.GameName ?? "未知游戏")</div>
-                        <div class="save-card-time">@_pageSlot.Slot.SavedAt.ToString("yyyy-MM-dd HH:mm")</div>
-                    }
-                    else
-                    {
-                        <div class="save-card-name empty-text">空槽位</div>
-                    }
-                </div>
-            </div>
-
-            <button class="save-page-btn @(_page < 9 ? "" : "disabled")"
-                    @onclick="() => _page = Math.Min(9, _page + 1)" disabled="@(_page >= 9)">▶</button>
-        </div>
-
-        @* 槽位指示器 *@
-        <div class="save-page-dots">
+        <div class="save-slots-list">
             @for (int i = 0; i < 10; i++)
             {
-                <span class="save-page-dot @(i == _page ? "active" : "") @(Slots.Any(s => s.SlotIndex == i) ? "has-data" : "")"
-                      @onclick="() => { _page = i; OnSlotChange.InvokeAsync(i); }"></span>
-            }
-        </div>
+                var slotIndex = i;
+                var slot = Slots.FirstOrDefault(s => s.SlotIndex == slotIndex);
+                var hasData = slot is not null;
+                var isSelected = slotIndex == CurrentSlot;
+                var thumb = slot?.ThumbnailData;
 
-        @* 操作按钮 *@
-        <div class="save-actions">
-            <button class="save-action-btn save-btn-save" @onclick="() => OnSave.InvokeAsync()">💾 存档</button>
-            <button class="save-action-btn save-btn-load" @onclick="() => OnLoad.InvokeAsync()">📂 读档</button>
+                <div class="save-slot-item @(isSelected ? "selected" : "") @(hasData ? "" : "empty")"
+                     @onclick="() => OnSlotChange.InvokeAsync(slotIndex)"
+                     title="槽位 @slotIndex @(hasData ? slot!.GameName ?? "" : "空")">
+                    @* 缩略图 *@
+                    <div class="save-slot-thumb">
+                        @if (hasData && !string.IsNullOrEmpty(thumb))
+                        {
+                            <SaveThumbnail @key="@slotIndex" Base64Rgba="thumb" Width="128" Height="112" />
+                        }
+                        else
+                        {
+                            <div class="save-slot-thumb-empty">@(hasData ? "💾" : "⬜")</div>
+                        }
+                        <span class="save-slot-badge">@slotIndex</span>
+                    </div>
+
+                    @* 信息区 *@
+                    <div class="save-slot-info">
+                        @if (hasData)
+                        {
+                            <span class="save-slot-name">@(slot!.GameName ?? "未知")</span>
+                            <span class="save-slot-time">@slot.SavedAt.ToString("MM-dd HH:mm")</span>
+                        }
+                        else
+                        {
+                            <span class="save-slot-name empty-text">空槽位</span>
+                        }
+                    </div>
+
+                    @* 操作按钮 *@
+                    @if (isSelected)
+                    {
+                        <div class="save-slot-actions" @onclick:stopPropagation="true">
+                            <button class="save-slot-btn save-btn-save" @onclick="() => OnSave.InvokeAsync()">💾</button>
+                            <button class="save-slot-btn save-btn-load" @onclick="() => OnLoad.InvokeAsync()"
+                                    disabled="@(!hasData)">📂</button>
+                            <button class="save-slot-btn save-btn-delete" @onclick="() => OnDelete.InvokeAsync(slotIndex)"
+                                    disabled="@(!hasData)" title="删除存档">🗑</button>
+                        </div>
+                    }
+                </div>
+            }
         </div>
     }
     else
@@ -67,15 +69,5 @@
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnLoad { get; set; }
     [Parameter] public EventCallback<int> OnSlotChange { get; set; }
-
-    private int _page;
-
-    private (bool HasData, string? Thumb, SaveSlotInfo? Slot) _pageSlot
-    {
-        get
-        {
-            var slot = Slots.FirstOrDefault(s => s.SlotIndex == _page);
-            return slot is not null ? (true, slot.ThumbnailData, slot) : (false, null, null);
-        }
-    }
+    [Parameter] public EventCallback<int> OnDelete { get; set; }
 }

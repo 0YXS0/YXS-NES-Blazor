@@ -203,7 +203,7 @@
     private void JoinRoom()
     {
         if (!string.IsNullOrWhiteSpace(_roomCode))
-            Nav.NavigateTo($"/room/{_roomCode}");
+            Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(_roomCode)}");
     }
 
     private async Task OnRoomCodeKeyDown(KeyboardEventArgs e)

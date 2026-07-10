@@ -1,0 +1,190 @@
+@using YXS_NES_Blazor.Server.Models.Storage
+@inject IRomStorageService RomStorage
+@inject UserService UserService
+
+<div class="rom-list">
+    @* 标签栏 *@
+    <div class="rom-list-tabs">
+        <button class="rom-list-tab @(_activeTab == "all" ? "active" : "")"
+                @onclick="() => SwitchTab(TabType.All)" title="全部 ROM">
+            📁 全部
+        </button>
+        <button class="rom-list-tab @(_activeTab == "favorites" ? "active" : "")"
+                @onclick="() => SwitchTab(TabType.Favorites)" title="收藏">
+            ⭐ 收藏
+        </button>
+        <button class="rom-list-tab @(_activeTab == "recent" ? "active" : "")"
+                @onclick="() => SwitchTab(TabType.Recent)" title="最近游玩">
+            🕐 最近
+        </button>
+    </div>
+
+    @* 搜索 *@
+    <div class="rom-list-search">
+        <input class="rom-list-search-input" type="text" placeholder="🔍 搜索..."
+               value="@_searchText" @oninput="OnSearchInput" />
+        @if (!string.IsNullOrEmpty(_searchText))
+        {
+            <button class="rom-list-search-clear" @onclick="ClearSearch" title="清除">✕</button>
+        }
+    </div>
+
+    @* ROM 列表 *@
+    <div class="rom-list-items">
+        @if (_displayList.Count == 0)
+        {
+            <div class="rom-list-empty">
+                @(_activeTab switch
+                {
+                    "favorites" => "还没有收藏的游戏",
+                    "recent" => "还没有游玩记录",
+                    _ => "还没有上传 ROM"
+                })
+            </div>
+        }
+        else
+        {
+            @foreach (var rom in _displayList)
+            {
+                var romId = rom.RomId;
+                var isCurrent = romId == CurrentRomId;
+                <div class="rom-list-item @(isCurrent ? "current" : "") @(!rom.IsLoadable ? "unloadable" : "")"
+                     @onclick="() => OnRomClick(rom)"
+                     title="@GetRomTitle(rom, isCurrent)">
+                    <span class="rom-list-item-name">@(rom.GameName ?? rom.FileName)</span>
+                    <span class="rom-list-item-mapper">
+                        @if (rom.HeaderInfo != null)
+                        {
+                            <text>Mapper @rom.HeaderInfo.MapperNo</text>
+                        }
+                        else
+                        {
+                            <text>未知</text>
+                        }
+                    </span>
+                    @if (isCurrent)
+                    {
+                        <span class="rom-list-item-badge">◀</span>
+                    }
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary>当前选中的 ROM ID（高亮显示）</summary>
+    [Parameter] public string CurrentRomId { get; set; } = "";
+
+    /// <summary>点击 ROM 时触发，传递 romId</summary>
+    [Parameter] public EventCallback<string> OnRomSelected { get; set; }
+
+    /// <summary>联机模式下是否只读（非房主）</summary>
+    [Parameter] public bool ReadOnly { get; set; }
+
+    private enum TabType { All, Favorites, Recent }
+
+    private string _activeTab = "all";
+    private string _searchText = "";
+    private CancellationTokenSource? _searchCts;
+    private List<RomFileInfo> _allRoms = new();
+    private List<RomFileInfo> _displayList = new();
+
+    protected override void OnInitialized()
+    {
+        _allRoms = RomStorage.GetRomList();
+        RefreshDisplayList();
+    }
+
+    private void SwitchTab(TabType tab)
+    {
+        _activeTab = tab switch
+        {
+            TabType.Favorites => "favorites",
+            TabType.Recent => "recent",
+            _ => "all"
+        };
+        RefreshDisplayList();
+    }
+
+    private void RefreshDisplayList()
+    {
+        List<RomFileInfo> source;
+        switch (_activeTab)
+        {
+            case "favorites":
+            {
+                var favIds = RomStorage.GetFavorites(UserService.CurrentUserName);
+                source = _allRoms.Where(r => favIds.Contains(r.RomId)).ToList();
+                break;
+            }
+            case "recent":
+            {
+                var history = RomStorage.GetPlayHistory(UserService.CurrentUserName);
+                var historyRomIds = history.OrderByDescending(h => h.PlayedAt)
+                                           .Select(h => h.RomId).Distinct().ToList();
+                source = historyRomIds
+                    .Select(id => _allRoms.FirstOrDefault(r => r.RomId == id))
+                    .Where(r => r != null)
+                    .Cast<RomFileInfo>()
+                    .ToList();
+                break;
+            }
+            default:
+                source = _allRoms.Where(r => r.IsLoadable).ToList();
+                break;
+        }
+
+        // 搜索过滤
+        if (!string.IsNullOrWhiteSpace(_searchText))
+        {
+            var search = _searchText.Trim().ToLowerInvariant();
+            source = source.Where(r =>
+                (r.GameName ?? r.FileName).Contains(search, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        _displayList = source;
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        _searchText = e.Value?.ToString() ?? "";
+        _searchCts?.Cancel();
+        _searchCts = new CancellationTokenSource();
+        var token = _searchCts.Token;
+        try
+        {
+            await Task.Delay(300, token);
+            if (!token.IsCancellationRequested)
+            {
+                RefreshDisplayList();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private void ClearSearch()
+    {
+        _searchText = "";
+        RefreshDisplayList();
+    }
+
+    private async Task OnRomClick(RomFileInfo rom)
+    {
+        if (ReadOnly) return;
+        if (!rom.IsLoadable) return;
+        if (rom.RomId == CurrentRomId) return;
+        await OnRomSelected.InvokeAsync(rom.RomId);
+    }
+
+    private static string GetRomTitle(RomFileInfo rom, bool isCurrent)
+    {
+        var name = rom.GameName ?? rom.FileName;
+        var parts = new List<string> { name };
+        if (isCurrent) parts.Add("— 当前运行");
+        if (!rom.IsLoadable) parts.Add("(不兼容)");
+        return string.Join(" ", parts);
+    }
+}

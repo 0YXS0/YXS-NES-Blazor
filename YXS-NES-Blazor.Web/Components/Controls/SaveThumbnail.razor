@@ -1,4 +1,4 @@
-@* 存档缩略图组件 — 从 base64 RGBA 渲染到 canvas *@
+@* 存档缩略图组件 — 从 base64 RGBA 解码后通过 Uint8Array 渲染到 canvas *@
 
 <canvas @ref="_canvasRef" width="@Width" height="@Height"
         class="save-thumb-canvas" style="width:100%;height:100%;object-fit:cover;image-rendering:pixelated;">
@@ -12,27 +12,30 @@
     [Parameter] public int Height { get; set; } = 112;
 
     private ElementReference _canvasRef;
-    private string? _lastRendered;
+    private bool _needsRender = true;
+
+    protected override void OnParametersSet()
+    {
+        // 参数变化时标记需要重新渲染
+        _needsRender = true;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (string.IsNullOrEmpty(Base64Rgba))
-            return;
+        if (!_needsRender) return;
+        if (string.IsNullOrEmpty(Base64Rgba)) return;
 
-        // 数据未变化则跳过重复渲染
-        if (Base64Rgba == _lastRendered)
-            return;
-
-        _lastRendered = Base64Rgba;
+        _needsRender = false;
 
         try
         {
-            await JS.InvokeVoidAsync("renderSaveThumbnail", _canvasRef, Base64Rgba, Width, Height);
+            var bytes = Convert.FromBase64String(Base64Rgba);
+            await JS.InvokeVoidAsync("renderSaveThumbnail", _canvasRef, bytes, Width, Height);
         }
-        catch (JSException)
+        catch (Exception ex) when (ex is JSException or FormatException)
         {
-            // base64 数据损坏时静默失败，防止 Blazor Circuit 崩溃
-            _lastRendered = null;
+            // 解码或 JS 渲染失败时标记重新渲染（下次可重试）
+            _needsRender = true;
         }
     }
 }

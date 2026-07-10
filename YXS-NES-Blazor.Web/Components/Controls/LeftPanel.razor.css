@@ -1,0 +1,167 @@
+/* ============================================
+   LeftPanel — 左侧面板容器
+   单机: ROM 列表
+   联机: 房间信息卡片 + ROM 列表
+   ============================================ */
+
+.left-panel {
+    width: 220px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: #0d0d0d;
+    border-right: 2px solid #1a1a1a;
+    overflow: hidden;
+}
+
+/* === 房间信息卡片 (联机模式) === */
+.room-info-card {
+    flex-shrink: 0;
+    padding: 0.5rem;
+    border-bottom: 2px solid #1a1a1a;
+    background: #0f0f0f;
+}
+
+.room-info-header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.25rem;
+    margin-bottom: 0.3rem;
+}
+
+.room-info-label {
+    font-family: var(--nes-font-display);
+    font-size: 0.35rem;
+    color: #555;
+}
+
+.room-info-name {
+    font-family: var(--nes-font-display);
+    font-size: 0.4rem;
+    color: #f5f0e1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+}
+
+.room-info-status {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-bottom: 0.3rem;
+}
+
+.room-status-led {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.led-playing {
+    background: #2ecc71;
+    box-shadow: 0 0 6px rgba(46, 204, 113, 0.5);
+}
+
+.led-paused {
+    background: #f39c12;
+    box-shadow: 0 0 6px rgba(243, 156, 18, 0.5);
+}
+
+.led-waiting {
+    background: #555;
+}
+
+.room-state-text {
+    font-family: var(--nes-font-display);
+    font-size: 0.35rem;
+    color: #999;
+    letter-spacing: 0.1em;
+}
+
+.room-info-details {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.4rem;
+    font-size: 0.6rem;
+    color: #888;
+}
+
+.room-info-max {
+    color: #555;
+}
+
+.room-info-lock {
+    font-size: 0.65rem;
+}
+
+.room-info-game {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.room-leave-btn {
+    width: 100%;
+    padding: 0.3rem 0;
+    background: #2a1a1a;
+    color: var(--nes-red, #e52521);
+    border: 1px solid #3a1a1a;
+    border-radius: 3px;
+    font-family: var(--nes-font-display);
+    font-size: 0.35rem;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.room-leave-btn:hover {
+    background: #3a1a1a;
+    border-color: var(--nes-red, #e52521);
+}
+
+/* === 联机 ROM 折叠区 === */
+.room-rom-section {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+}
+
+.room-rom-toggle {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0.3rem 0.5rem;
+    background: #111;
+    border: none;
+    border-bottom: 1px solid #1a1a1a;
+    color: #888;
+    font-family: var(--nes-font-display);
+    font-size: 0.35rem;
+    cursor: pointer;
+}
+
+.room-rom-toggle:hover {
+    color: #ccc;
+    background: #181818;
+}
+
+.room-rom-arrow {
+    font-size: 0.5rem;
+    transition: transform 0.2s;
+}
+
+.room-rom-arrow.open {
+    transform: rotate(90deg);
+}
+
+/* === RomList 嵌入 === */
+.left-panel .rom-list {
+    flex: 1;
+    min-height: 0;
+}
