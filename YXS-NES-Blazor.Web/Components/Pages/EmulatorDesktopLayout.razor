@@ -1,0 +1,84 @@
+@* 桌面端模拟器布局 — 三栏并列：左面板 | Canvas | 右面板 + 底部控制栏 *@
+@* 非路由组件，通过 Base 参数接收共享页面实例 *@
+
+<div class="emulator-shell desktop">
+    <div class="emulator-upper">
+        @* 左侧面板 — ROM 列表 或 房间信息 *@
+        <LeftPanel Mode="@Base._mode"
+                   CurrentRomId="@Base._romId"
+                   RoomInfo="@Base._roomInfo"
+                   IsHost="@Base._isHost"
+                   OnRomSelected="Base.HandleRomSelected"
+                   OnLeaveRoom="Base.LeaveRoom" />
+
+        @* Canvas 区域 *@
+        <div class="canvas-wrapper" id="emulator-canvas-area">
+            @if (Base._isRomLoaded)
+            {
+                <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
+                           AspectRatio="@Base._aspectRatio" OnFullscreen="Base.ToggleFullscreen" />
+                <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
+            }
+            else
+            {
+                <div class="canvas-placeholder">
+                    <div class="placeholder-icon">🎮</div>
+                    <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "从左侧列表选择 ROM 开始游戏，或上传本地 ROM 文件")</p>
+                    @if (Base._mode != EmulatorMode.Multiplayer)
+                    {
+                        <div class="placeholder-actions">
+                            <RomUploader OnUploaded="Base.OnRomUploaded" />
+                            <a href="library" class="home-btn home-btn-secondary">
+                                <span class="home-btn-emoji">📚</span> 浏览游戏库
+                            </a>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        @* 右侧面板 — 存档管理 或 玩家列表+聊天 *@
+        <RightPanel Mode="@Base._mode"
+                    RomId="@Base._romId"
+                    CurrentSlot="@Base._currentSlot"
+                    SaveSlots="@Base._saveSlots"
+                    OnSave="Base.HandleSaveState"
+                    OnLoad="Base.HandleLoadState"
+                    OnSlotChange="s => { Base._currentSlot = s; Base.RefreshUI(); }"
+                    OnDeleteSlot="Base.HandleDeleteSlot"
+                    Players="@Base._players"
+                    IsHost="@Base._isHost"
+                    ChatMessages="@Base._chatMessages"
+                    OnSendMessage="Base.SendChat" />
+    </div>
+
+    @* ════════════════════════════════════════════════
+       下层: ControlBar（全宽，完整功能）
+       ════════════════════════════════════════════════ *@
+    <div class="emulator-lower">
+        @if (Base._isRomLoaded)
+        {
+            <ControlBar IsPaused="@Base._isPaused"
+                        SpeedMultiplier="@Base._speedMultiplier"
+                        Scale="@(Base._canvasScale.ToString())"
+                        AspectRatio="@Base._aspectRatio"
+                        RomName="@(Base._romInfo?.GameName ?? "")"
+                        MapperNo="@(Base._romInfo?.MapperNo ?? 0)"
+                        Region="@(Base._romInfo?.Region ?? "")"
+                        IsHost="@(Base._mode != EmulatorMode.Multiplayer || Base._isHost)"
+                        ShowRomInfo="@(Base._mode == EmulatorMode.Single)"
+                        OnTogglePause="Base.TogglePause"
+                        OnSoftReset="Base.HandleSoftReset"
+                        OnHardReset="Base.HandleHardReset"
+                        OnFullscreen="Base.ToggleFullscreen"
+                        OnScreenshot="Base.TakeScreenshot"
+                        SpeedMultiplierChanged="Base.OnSpeedMultiplierChanged"
+                        ScaleChanged="Base.OnScaleChanged"
+                        AspectRatioChanged="Base.OnAspectRatioChanged" />
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public EmulatorPageBase Base { get; set; } = default!;
+}

@@ -43,26 +43,34 @@
                 <h2 class="home-card-title">加载 ROM</h2>
                 <p class="home-card-desc">上传游戏文件，即刻开始游玩</p>
             </div>
-            <div class="home-drop @(_isDragOver ? "home-drop-active" : "")"
-                 @ondragover="OnDragOver" @ondragleave="OnDragLeave" @ondrop="OnDrop"
-                 @onclick="OpenFilePicker"
-                 role="button" tabindex="0"
-                 aria-label="点击或拖拽上传 ROM 文件">
-                @if (_isUploading)
-                {
-                    <div class="spinner-border spinner-border-sm mb-2" role="status" style="color:var(--nes-cream-muted);">
-                        <span class="visually-hidden">上传中…</span>
-                    </div>
-                    <span class="home-drop-text">正在上传…</span>
-                }
-                else
-                {
-                    <span class="home-drop-text">拖拽 .nes 文件到此处</span>
-                    <span class="home-drop-hint">或点击选择文件</span>
-                }
+            <div class="home-card-row">
+                <div class="home-drop @(_isDragOver ? "home-drop-active" : "")"
+                     @ondragover="OnDragOver" @ondragleave="OnDragLeave" @ondrop="OnDrop"
+                     @onclick="OpenFilePicker"
+                     role="button" tabindex="0"
+                     aria-label="点击或拖拽上传 ROM 文件">
+                    @if (_isUploading)
+                    {
+                        <div class="spinner-border spinner-border-sm mb-2" role="status" style="color:var(--nes-cream-muted);">
+                            <span class="visually-hidden">上传中…</span>
+                        </div>
+                        <span class="home-drop-text">正在上传…</span>
+                    }
+                    else
+                    {
+                        <span class="home-drop-text">拖拽 .nes 文件到此处</span>
+                        <span class="home-drop-hint">或点击选择文件</span>
+                    }
+                </div>
+                <InputFile id="rom-file-input-home" OnChange="OnFileSelected"
+                           accept=".nes,.fds,.nsf" hidden @ref="_fileInput" />
+                <div class="home-card-actions">
+                    <a href="library" class="home-btn home-btn-browse">
+                        <span class="home-btn-emoji">📚</span>
+                        <span>浏览游戏库</span>
+                    </a>
+                </div>
             </div>
-            <InputFile id="rom-file-input-home" OnChange="OnFileSelected"
-                       accept=".nes,.fds,.nsf" hidden @ref="_fileInput" />
             <p class="home-card-footer">支持 .nes / .fds / .nsf 格式</p>
         </div>
 
@@ -111,6 +119,7 @@
             </div>
         </section>
     }
+
 </div>
 
 @code {

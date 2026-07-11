@@ -1,0 +1,263 @@
+@* 移动端模拟器布局 — 竖屏/横屏双模式 *@
+@* 非路由组件，通过 Base 参数接收共享页面实例 *@
+@implements IAsyncDisposable
+@using YXS_NES_Blazor.Web.Models
+
+@if (_orientation == "portrait")
+{
+    @* ════════════════════════════════════════════════
+       竖屏布局: 状态栏 → Canvas → ControlBar → 虚拟手柄
+       ════════════════════════════════════════════════ *@
+    <div class="emulator-shell mobile portrait">
+        @* 精简顶栏 — ROM/房间 状态条 *@
+        <div class="mobile-status-bar">
+            @if (Base._isRomLoaded)
+            {
+                <span class="mobile-game-title">@(Base._romInfo?.GameName ?? "")</span>
+                @if (Base._mode == EmulatorMode.Multiplayer)
+                {
+                    <span class="mobile-room-badge">👥 @(Base._players.Count)/4</span>
+                }
+            }
+            else
+            {
+                <span class="mobile-game-title">NES 模拟器</span>
+            }
+            <button class="mobile-status-btn" @onclick="() => Base.TogglePanel(true)" title="ROM 列表">📋</button>
+        </div>
+
+        @* 游戏画面区 *@
+        <div class="mobile-canvas-area" id="emulator-canvas-area">
+            @if (Base._isRomLoaded)
+            {
+                <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
+                           AspectRatio="@Base._aspectRatio" OnFullscreen="Base.ToggleFullscreen" />
+                <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
+                <VirtualGamepad Orientation="portrait" OnButtonChange="Base.HandleVirtualButton" />
+            }
+            else
+            {
+                <div class="canvas-placeholder">
+                    <div class="placeholder-icon">🎮</div>
+                    <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "点击上方📋选择 ROM 或上传 ROM 开始游戏")</p>
+                    @if (Base._mode != EmulatorMode.Multiplayer)
+                    {
+                        <div class="placeholder-actions">
+                            <RomUploader OnUploaded="Base.OnRomUploaded" />
+                            <a href="library" class="home-btn home-btn-secondary" style="font-size:0.7rem;padding:0.4rem 0.8rem;">
+                                <span class="home-btn-emoji">📚</span> 浏览游戏库
+                            </a>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        @* 精简控制栏 *@
+        @if (Base._isRomLoaded)
+        {
+            <ControlBarMobile IsPaused="@Base._isPaused"
+                              IsHost="@(Base._mode != EmulatorMode.Multiplayer || Base._isHost)"
+                              LeftPanelOpen="@Base._showLeftPanel"
+                              RightPanelOpen="@Base._showRightPanel"
+                              OnTogglePause="Base.TogglePause"
+                              OnToggleLeftPanel="() => Base.TogglePanel(true)"
+                              OnToggleRightPanel="() => Base.TogglePanel(false)"
+                              OnScreenshot="Base.TakeScreenshot"
+                              OnFullscreen="Base.ToggleFullscreen" />
+        }
+    </div>
+}
+else
+{
+    @* ════════════════════════════════════════════════
+       横屏布局（游戏模式）: 左侧手柄 | Canvas | 右侧手柄 + 底部浮动条
+       ════════════════════════════════════════════════ *@
+    <div class="emulator-shell mobile landscape">
+        <div class="landscape-game-area">
+            @* 左侧 D-Pad *@
+            <div class="landscape-dpad-area">
+                <VirtualGamepad Orientation="landscape-dpad"
+                               OnButtonChange="OnDpadChanged" />
+            </div>
+
+            @* 中央 Canvas *@
+            <div class="landscape-canvas" id="emulator-canvas-area">
+                @if (Base._isRomLoaded)
+                {
+                    <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
+                               AspectRatio="@Base._aspectRatio" OnFullscreen="Base.ToggleFullscreen" />
+                    <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
+                }
+                else
+                {
+                    <div class="canvas-placeholder">
+                        <div class="placeholder-icon">🎮</div>
+                        <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "点击手柄按钮打开 ROM 列表开始游戏")</p>
+                        @if (Base._mode != EmulatorMode.Multiplayer)
+                        {
+                            <a href="library" class="home-btn home-btn-secondary" style="font-size:0.65rem;padding:0.35rem 0.7rem;">
+                                <span class="home-btn-emoji">📚</span> 浏览游戏库
+                            </a>
+                        }
+                    </div>
+                }
+            </div>
+
+            @* 右侧 A/B 按钮 *@
+            <div class="landscape-action-area">
+                <VirtualGamepad Orientation="landscape-actions"
+                               OnButtonChange="OnActionChanged" />
+            </div>
+        </div>
+
+        @* 底部浮动控制条 — Select/Start + 控制按钮 *@
+        @if (Base._isRomLoaded)
+        {
+            <div class="landscape-float-bar">
+                <div class="landscape-menu-btns">
+                    <button class="vpad-btn menu-btn"
+                            @onpointerdown="() => PressMenuButton(EnumButtonType.SELECT)"
+                            @onpointerup="() => ReleaseMenuButton(EnumButtonType.SELECT)">SEL</button>
+                    <button class="vpad-btn menu-btn"
+                            @onpointerdown="() => PressMenuButton(EnumButtonType.START)"
+                            @onpointerup="() => ReleaseMenuButton(EnumButtonType.START)">START</button>
+                </div>
+                <ControlBarMobile IsPaused="@Base._isPaused"
+                                  IsHost="@(Base._mode != EmulatorMode.Multiplayer || Base._isHost)"
+                                  LeftPanelOpen="@Base._showLeftPanel"
+                                  RightPanelOpen="@Base._showRightPanel"
+                                  OnTogglePause="Base.TogglePause"
+                                  OnToggleLeftPanel="() => Base.TogglePanel(true)"
+                                  OnToggleRightPanel="() => Base.TogglePanel(false)"
+                                  OnScreenshot="Base.TakeScreenshot"
+                                  OnFullscreen="Base.ToggleFullscreen" />
+            </div>
+        }
+    </div>
+}
+
+@* ════════════════════════════════════════════════
+   抽屉面板（滑入式）
+   ════════════════════════════════════════════════ *@
+
+@* 左侧抽屉 — ROM 列表 / 房间信息 *@
+<MobileDrawer Side="left" Open="@Base._showLeftPanel" OnClose="Base.CloseAllPanels">
+    <LeftPanel Mode="@Base._mode"
+               CurrentRomId="@Base._romId"
+               RoomInfo="@Base._roomInfo"
+               IsHost="@Base._isHost"
+               OnRomSelected="Base.HandleRomSelected"
+               OnLeaveRoom="Base.LeaveRoom" />
+</MobileDrawer>
+
+@* 右侧抽屉 — 存档管理 / 玩家列表+聊天 *@
+<MobileDrawer Side="right" Open="@Base._showRightPanel" OnClose="Base.CloseAllPanels">
+    <RightPanel Mode="@Base._mode"
+                RomId="@Base._romId"
+                CurrentSlot="@Base._currentSlot"
+                SaveSlots="@Base._saveSlots"
+                OnSave="Base.HandleSaveState"
+                OnLoad="Base.HandleLoadState"
+                OnSlotChange="s => { Base._currentSlot = s; Base.RefreshUI(); }"
+                OnDeleteSlot="Base.HandleDeleteSlot"
+                Players="@Base._players"
+                IsHost="@Base._isHost"
+                ChatMessages="@Base._chatMessages"
+                OnSendMessage="Base.SendChat" />
+</MobileDrawer>
+
+@code {
+    [Parameter] public EmulatorPageBase Base { get; set; } = default!;
+
+    private string _orientation = "portrait";
+    private DotNetObjectReference<EmulatorMobileLayout>? _selfRef;
+    private bool _disposed;
+
+    // 横屏模式按键状态合并 —— 三个输入源共享同一个累加器
+    // D-Pad（左侧 VirtualGamepad）、A/B（右侧 VirtualGamepad）、Select/Start（底部浮动条）
+    private uint _dpadFlags;
+    private uint _actionFlags;
+    private uint _menuFlags;
+
+    /// <summary>合并所有横屏输入源的按键标志并发送</summary>
+    private void SendCombinedFlags()
+    {
+        Base.HandleVirtualButton(_dpadFlags | _actionFlags | _menuFlags);
+    }
+
+    private void OnDpadChanged(uint flags)
+    {
+        _dpadFlags = flags;
+        SendCombinedFlags();
+    }
+
+    private void OnActionChanged(uint flags)
+    {
+        _actionFlags = flags;
+        SendCombinedFlags();
+    }
+
+    private void PressMenuButton(EnumButtonType button)
+    {
+        _menuFlags |= (uint)button;
+        SendCombinedFlags();
+    }
+
+    private void ReleaseMenuButton(EnumButtonType button)
+    {
+        _menuFlags &= ~(uint)button;
+        SendCombinedFlags();
+    }
+
+    /// <summary>在首次渲染前预设正确方向，避免竖屏→横屏的布局闪烁</summary>
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        try
+        {
+            _orientation = await Base.JS.InvokeAsync<string>("getOrientation");
+        }
+        catch (JSException)
+        {
+            // JS 不可用时保持默认 portrait
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _selfRef = DotNetObjectReference.Create(this);
+            try
+            {
+                // getOrientation 已在 OnInitializedAsync 中获取，这里仅注册监听
+                await Base.JS.InvokeVoidAsync("listenOrientationChange", _selfRef, nameof(OnOrientationChanged));
+            }
+            catch (JSException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Orientation init failed: {ex.Message}");
+            }
+        }
+    }
+
+    [JSInvokable]
+    public void OnOrientationChanged(string orientation)
+    {
+        if (_disposed) return; // 防止 dispose 后 JS 回调竞态
+        if (_orientation != orientation)
+        {
+            _orientation = orientation;
+            Base.CloseAllPanels();
+            StateHasChanged();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        try { await Base.JS.InvokeVoidAsync("stopOrientationListener"); }
+        catch { /* JS 已断开则忽略 */ }
+        _selfRef?.Dispose();
+    }
+}

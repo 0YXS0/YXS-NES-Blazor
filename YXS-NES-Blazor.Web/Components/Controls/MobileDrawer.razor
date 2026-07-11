@@ -1,0 +1,25 @@
+@* 移动端通用抽屉面板 — 支持 left / right / bottom 三个方向滑入 *@
+
+<div class="mobile-drawer drawer-@Side @(Open ? "drawer-open" : "")">
+    <div class="drawer-content">
+        @ChildContent
+    </div>
+</div>
+
+@if (Open)
+{
+    <div class="drawer-backdrop" @onclick="OnClose" @onkeydown="HandleBackdropKey" tabindex="0"></div>
+}
+
+@code {
+    [Parameter] public string Side { get; set; } = "left"; // "left" | "right" | "bottom"
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private async Task HandleBackdropKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            await OnClose.InvokeAsync();
+    }
+}

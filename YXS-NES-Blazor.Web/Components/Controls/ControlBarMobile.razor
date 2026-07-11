@@ -1,0 +1,47 @@
+@* 移动端精简控制栏 — 5 按钮：▶/⏸ | 📋 | 💾 | 📷 | 🗖 *@
+
+<div class="control-bar mobile">
+    @* 播放/暂停（仅房主可见）*@
+    @if (IsHost)
+    {
+        <button class="nes-ctrl-btn @(IsPaused ? "nes-ctrl-play" : "nes-ctrl-pause")"
+                @onclick="OnTogglePause"
+                title="@(IsPaused ? "开始" : "暂停")">
+            @(IsPaused ? "▶" : "⏸")
+        </button>
+    }
+
+    @* ROM 列表面板切换 *@
+    <button class="nes-ctrl-btn @(LeftPanelOpen ? "nes-ctrl-active" : "")"
+            @onclick="OnToggleLeftPanel"
+            title="ROM 列表">📋</button>
+
+    @* 存档面板切换 *@
+    <button class="nes-ctrl-btn @(RightPanelOpen ? "nes-ctrl-active" : "")"
+            @onclick="OnToggleRightPanel"
+            title="存档管理">💾</button>
+
+    @* 截图 *@
+    <button class="nes-ctrl-btn" @onclick="OnScreenshot"
+            title="截图">📷</button>
+
+    @* 全屏（仅房主可见）*@
+    @if (IsHost)
+    {
+        <button class="nes-ctrl-btn" @onclick="OnFullscreen"
+                title="全屏">🗖</button>
+    }
+</div>
+
+@code {
+    [Parameter] public bool IsPaused { get; set; }
+    [Parameter] public bool IsHost { get; set; } = true;
+    [Parameter] public bool LeftPanelOpen { get; set; }
+    [Parameter] public bool RightPanelOpen { get; set; }
+
+    [Parameter] public EventCallback OnTogglePause { get; set; }
+    [Parameter] public EventCallback OnToggleLeftPanel { get; set; }
+    [Parameter] public EventCallback OnToggleRightPanel { get; set; }
+    [Parameter] public EventCallback OnScreenshot { get; set; }
+    [Parameter] public EventCallback OnFullscreen { get; set; }
+}

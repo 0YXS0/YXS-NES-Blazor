@@ -340,6 +340,23 @@ html, body {
     margin: 1rem 0 0;
 }
 
+/* 卡片内水平行：上传区 + 浏览按钮 */
+.home-card-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.75rem;
+}
+
+.home-card-row .home-drop {
+    flex: 1;
+}
+
+/* 卡片内操作按钮 — 与上传区等宽等高 */
+.home-card-actions {
+    display: flex;
+    flex: 1;
+}
+
 /* ——— 拖拽上传区 ——— */
 .home-drop {
     border: 2px dashed #3a3a3a;
@@ -464,6 +481,38 @@ html, body {
 .home-btn-outline:active {
     transform: translateY(3px);
     box-shadow: 0 0 0 rgba(139, 0, 0, 0), 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* 浏览游戏库按钮 — 与上传区统一：虚线→实线，暗底灰字 */
+.home-btn-browse {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    padding: 1.5rem 1.25rem;
+    background: rgba(255, 255, 255, 0.02);
+    color: var(--nes-cream-muted);
+    border: 2px solid #3a3a3a;
+    border-radius: 4px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    letter-spacing: 0.02em;
+}
+
+.home-btn-browse:hover {
+    border-color: #5a5a5a;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--nes-cream);
+    text-decoration: none;
+}
+
+.home-btn-browse:active {
+    background: rgba(255, 255, 255, 0.06);
 }
 
 /* ——— 联机入口 ——— */
@@ -713,6 +762,14 @@ h1:focus { outline: none; }
 .canvas-placeholder p {
     font-size: 0.8rem;
     margin-bottom: 1rem;
+}
+
+/* 占位区按钮行（上传 ROM + 浏览游戏库） */
+.placeholder-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
 }
 
 /* === 下层: ControlBar 容器 === */
@@ -3155,79 +3212,6 @@ h1:focus { outline: none; }
     }
 }
 
-/* ============================================
-   触屏虚拟手柄 — NES 手柄风格
-   ============================================ */
-
-.virtual-gamepad {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    z-index: 10;
-}
-
-.virtual-gamepad .dpad-area {
-    position: absolute;
-    left: 12px;
-    bottom: 16px;
-    pointer-events: auto;
-}
-
-.virtual-gamepad .action-area {
-    position: absolute;
-    right: 12px;
-    bottom: 50px;
-    display: flex;
-    gap: 10px;
-    pointer-events: auto;
-}
-
-.virtual-gamepad .menu-area {
-    position: absolute;
-    bottom: 16px;
-    left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    gap: 24px;
-    pointer-events: auto;
-}
-
-.vpad-btn {
-    width: 54px;
-    height: 54px;
-    border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.2);
-    background: rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: bold;
-    font-size: 0.75rem;
-    user-select: none;
-    -webkit-user-select: none;
-    touch-action: manipulation;
-    font-family: var(--nes-font-display);
-    transition: background 0.08s, border-color 0.08s;
-    text-shadow: 0 0 4px rgba(255, 255, 255, 0.1);
-}
-
-.vpad-btn:active,
-.vpad-btn.pressed {
-    background: rgba(229, 37, 33, 0.25);
-    border-color: rgba(229, 37, 33, 0.5);
-    color: rgba(255, 255, 255, 0.9);
-}
-
-.vpad-btn.dpad-up { margin: 0 auto 5px; }
-
-.vpad-btn.menu-btn {
-    width: 64px;
-    height: 34px;
-    border-radius: 17px;
-    font-size: 0.5rem;
-    letter-spacing: 0.04em;
-}
 
 /* ============================================
    弹窗与模态框
@@ -3856,43 +3840,6 @@ h1:focus { outline: none; }
     .home-btn {
         font-size: 0.75rem;
         padding: 0.5rem 1rem;
-    }
-
-    .right-panel {
-        position: fixed;
-        right: 0;
-        top: 52px;
-        bottom: 0;
-        z-index: 100;
-        width: 280px;
-        transform: translateX(100%);
-        transition: transform 0.25s ease;
-        box-shadow: -4px 0 16px rgba(0, 0, 0, 0.5);
-    }
-    .right-panel.panel-open {
-        transform: translateX(0);
-    }
-    .left-panel {
-        position: fixed;
-        left: 0;
-        top: 52px;
-        bottom: 0;
-        z-index: 100;
-        width: 240px;
-        transform: translateX(-100%);
-        transition: transform 0.25s ease;
-        box-shadow: 4px 0 16px rgba(0, 0, 0, 0.5);
-    }
-    .left-panel.panel-open {
-        transform: translateX(0);
-    }
-
-    .panel-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 99;
-        background: rgba(0, 0, 0, 0.5);
-        pointer-events: auto;
     }
 
     .settings-layout {

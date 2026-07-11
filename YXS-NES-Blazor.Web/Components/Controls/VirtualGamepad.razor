@@ -1,45 +1,96 @@
-@* 触屏虚拟手柄 *@
+@* 触屏虚拟手柄 — 支持竖屏完整模式 / 横屏分体模式 *@
 
-<div class="virtual-gamepad">
-    <div class="dpad-area">
-        <div class="text-center">
-            <button class="vpad-btn dpad-up"
-                    @onpointerdown="() => PressButton(EnumButtonType.UP)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.UP)">▲</button>
+@if (Orientation == "portrait")
+{
+    @* ═══ 竖屏完整模式：D-Pad + AB + Select/Start ═══ *@
+    <div class="virtual-gamepad portrait">
+        <div class="dpad-area">
+            <div class="text-center">
+                <button class="vpad-btn dpad-up"
+                        @onpointerdown="() => PressButton(EnumButtonType.UP)"
+                        @onpointerup="() => ReleaseButton(EnumButtonType.UP)">▲</button>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="vpad-btn"
+                        @onpointerdown="() => PressButton(EnumButtonType.LEFT)"
+                        @onpointerup="() => ReleaseButton(EnumButtonType.LEFT)">◀</button>
+                <button class="vpad-btn"
+                        @onpointerdown="() => PressButton(EnumButtonType.DOWN)"
+                        @onpointerup="() => ReleaseButton(EnumButtonType.DOWN)">▼</button>
+                <button class="vpad-btn"
+                        @onpointerdown="() => PressButton(EnumButtonType.RIGHT)"
+                        @onpointerup="() => ReleaseButton(EnumButtonType.RIGHT)">▶</button>
+            </div>
         </div>
-        <div class="d-flex gap-2">
-            <button class="vpad-btn"
-                    @onpointerdown="() => PressButton(EnumButtonType.LEFT)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.LEFT)">◀</button>
-            <button class="vpad-btn"
-                    @onpointerdown="() => PressButton(EnumButtonType.DOWN)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.DOWN)">▼</button>
-            <button class="vpad-btn"
-                    @onpointerdown="() => PressButton(EnumButtonType.RIGHT)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.RIGHT)">▶</button>
+
+        <div class="action-area">
+            <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
+                    @onpointerdown="() => PressButton(EnumButtonType.B)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.B)">B</button>
+            <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
+                    @onpointerdown="() => PressButton(EnumButtonType.A)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.A)">A</button>
+        </div>
+
+        <div class="menu-area">
+            <button class="vpad-btn menu-btn"
+                    @onpointerdown="() => PressButton(EnumButtonType.SELECT)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.SELECT)">SEL</button>
+            <button class="vpad-btn menu-btn"
+                    @onpointerdown="() => PressButton(EnumButtonType.START)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.START)">START</button>
         </div>
     </div>
-
-    <div class="action-area">
-        <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
-                @onpointerdown="() => PressButton(EnumButtonType.B)"
-                @onpointerup="() => ReleaseButton(EnumButtonType.B)">B</button>
-        <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
-                @onpointerdown="() => PressButton(EnumButtonType.A)"
-                @onpointerup="() => ReleaseButton(EnumButtonType.A)">A</button>
+}
+else if (Orientation == "landscape-dpad")
+{
+    @* ═══ 横屏 D-Pad 分体（左侧拇指区域）═══ *@
+    <div class="virtual-gamepad landscape landscape-dpad-only">
+        <div class="landscape-dpad">
+            <div class="dpad-row">
+                <button class="vpad-btn"
+                        @onpointerdown="() => PressButton(EnumButtonType.UP)"
+                        @onpointerup="() => ReleaseButton(EnumButtonType.UP)">▲</button>
+            </div>
+            <div class="dpad-row">
+                <button class="vpad-btn"
+                        @onpointerdown="() => PressButton(EnumButtonType.LEFT)"
+                        @onpointerup="() => ReleaseButton(EnumButtonType.LEFT)">◀</button>
+                <button class="vpad-btn dpad-center"
+                        @onpointerdown="() => { }"
+                        @onpointerup="() => { }"></button>
+                <button class="vpad-btn"
+                        @onpointerdown="() => PressButton(EnumButtonType.RIGHT)"
+                        @onpointerup="() => ReleaseButton(EnumButtonType.RIGHT)">▶</button>
+            </div>
+            <div class="dpad-row">
+                <button class="vpad-btn"
+                        @onpointerdown="() => PressButton(EnumButtonType.DOWN)"
+                        @onpointerup="() => ReleaseButton(EnumButtonType.DOWN)">▼</button>
+            </div>
+        </div>
     </div>
-
-    <div class="menu-area">
-        <button class="vpad-btn menu-btn"
-                @onpointerdown="() => PressButton(EnumButtonType.SELECT)"
-                @onpointerup="() => ReleaseButton(EnumButtonType.SELECT)">SEL</button>
-        <button class="vpad-btn menu-btn"
-                @onpointerdown="() => PressButton(EnumButtonType.START)"
-                @onpointerup="() => ReleaseButton(EnumButtonType.START)">START</button>
+}
+else if (Orientation == "landscape-actions")
+{
+    @* ═══ 横屏 A/B 按钮分体（右侧拇指区域）═══ *@
+    <div class="virtual-gamepad landscape landscape-actions-only">
+        <div class="landscape-actions">
+            <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
+                    @onpointerdown="() => PressButton(EnumButtonType.B)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.B)">B</button>
+            <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
+                    @onpointerdown="() => PressButton(EnumButtonType.A)"
+                    @onpointerup="() => ReleaseButton(EnumButtonType.A)">A</button>
+        </div>
     </div>
-</div>
+}
 
 @code {
+    /// <summary>
+    /// 布局方向："portrait"（竖屏完整）、"landscape-dpad"（横屏仅方向键）、"landscape-actions"（横屏仅AB按钮）
+    /// </summary>
+    [Parameter] public string Orientation { get; set; } = "portrait";
     [Parameter] public EventCallback<uint> OnButtonChange { get; set; }
 
     private uint _currentFlags;

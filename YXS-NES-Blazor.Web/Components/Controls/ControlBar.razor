@@ -75,19 +75,6 @@
             <span class="rom-status-meta">MAP @MapperNo · @Region</span>
         </div>
     }
-    @* 移动端面板切换按钮 *@
-    @if (IsMobile)
-    {
-        <span class="nes-ctrl-divider d-md-none"></span>
-        <div class="nes-ctrl-group d-md-none">
-            <button class="nes-ctrl-btn @(LeftPanelOpen ? "nes-ctrl-active" : "")"
-                    @onclick="() => OnToggleLeftPanel.InvokeAsync()"
-                    title="ROM 列表">📋</button>
-            <button class="nes-ctrl-btn @(RightPanelOpen ? "nes-ctrl-active" : "")"
-                    @onclick="() => OnToggleRightPanel.InvokeAsync()"
-                    title="存档">💾</button>
-        </div>
-    }
 
 </div>
 
@@ -101,9 +88,6 @@
     [Parameter] public string Region { get; set; } = "";
     [Parameter] public bool IsHost { get; set; } = true;
     [Parameter] public bool ShowRomInfo { get; set; } = true;
-    [Parameter] public bool IsMobile { get; set; }
-    [Parameter] public bool LeftPanelOpen { get; set; }
-    [Parameter] public bool RightPanelOpen { get; set; }
 
     [Parameter] public EventCallback OnTogglePause { get; set; }
     [Parameter] public EventCallback OnSoftReset { get; set; }
@@ -113,8 +97,6 @@
     [Parameter] public EventCallback<double> SpeedMultiplierChanged { get; set; }
     [Parameter] public EventCallback<int> ScaleChanged { get; set; }
     [Parameter] public EventCallback<string> AspectRatioChanged { get; set; }
-    [Parameter] public EventCallback OnToggleLeftPanel { get; set; }
-    [Parameter] public EventCallback OnToggleRightPanel { get; set; }
 
     private async Task OnSpeedValueChanged(ChangeEventArgs e)
     {
