@@ -33,7 +33,7 @@
                 <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
                            AspectRatio="@Base._aspectRatio" OnFullscreen="Base.ToggleFullscreen" />
                 <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
-                <VirtualGamepad Orientation="portrait" OnButtonChange="Base.HandleVirtualButton" />
+                <VirtualGamepad Orientation="portrait" />
             }
             else
             {
@@ -77,8 +77,7 @@ else
         <div class="landscape-game-area">
             @* 左侧 D-Pad *@
             <div class="landscape-dpad-area">
-                <VirtualGamepad Orientation="landscape-dpad"
-                               OnButtonChange="OnDpadChanged" />
+                <VirtualGamepad Orientation="landscape-dpad" />
             </div>
 
             @* 中央 Canvas *@
@@ -106,8 +105,7 @@ else
 
             @* 右侧 A/B 按钮 *@
             <div class="landscape-action-area">
-                <VirtualGamepad Orientation="landscape-actions"
-                               OnButtonChange="OnActionChanged" />
+                <VirtualGamepad Orientation="landscape-actions" />
             </div>
         </div>
 
@@ -116,12 +114,8 @@ else
         {
             <div class="landscape-float-bar">
                 <div class="landscape-menu-btns">
-                    <button class="vpad-btn menu-btn"
-                            @onpointerdown="() => PressMenuButton(EnumButtonType.SELECT)"
-                            @onpointerup="() => ReleaseMenuButton(EnumButtonType.SELECT)">SEL</button>
-                    <button class="vpad-btn menu-btn"
-                            @onpointerdown="() => PressMenuButton(EnumButtonType.START)"
-                            @onpointerup="() => ReleaseMenuButton(EnumButtonType.START)">START</button>
+                    <button class="vpad-btn menu-btn" data-nes-button="SELECT">SEL</button>
+                    <button class="vpad-btn menu-btn" data-nes-button="START">START</button>
                 </div>
                 <ControlBarMobile IsPaused="@Base._isPaused"
                                   IsHost="@(Base._mode != EmulatorMode.Multiplayer || Base._isHost)"
@@ -173,42 +167,6 @@ else
     private string _orientation = "portrait";
     private DotNetObjectReference<EmulatorMobileLayout>? _selfRef;
     private bool _disposed;
-
-    // 横屏模式按键状态合并 —— 三个输入源共享同一个累加器
-    // D-Pad（左侧 VirtualGamepad）、A/B（右侧 VirtualGamepad）、Select/Start（底部浮动条）
-    private uint _dpadFlags;
-    private uint _actionFlags;
-    private uint _menuFlags;
-
-    /// <summary>合并所有横屏输入源的按键标志并发送</summary>
-    private void SendCombinedFlags()
-    {
-        Base.HandleVirtualButton(_dpadFlags | _actionFlags | _menuFlags);
-    }
-
-    private void OnDpadChanged(uint flags)
-    {
-        _dpadFlags = flags;
-        SendCombinedFlags();
-    }
-
-    private void OnActionChanged(uint flags)
-    {
-        _actionFlags = flags;
-        SendCombinedFlags();
-    }
-
-    private void PressMenuButton(EnumButtonType button)
-    {
-        _menuFlags |= (uint)button;
-        SendCombinedFlags();
-    }
-
-    private void ReleaseMenuButton(EnumButtonType button)
-    {
-        _menuFlags &= ~(uint)button;
-        SendCombinedFlags();
-    }
 
     /// <summary>在首次渲染前预设正确方向，避免竖屏→横屏的布局闪烁</summary>
     protected override async Task OnInitializedAsync()

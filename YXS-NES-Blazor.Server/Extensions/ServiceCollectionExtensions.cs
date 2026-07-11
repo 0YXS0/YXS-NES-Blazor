@@ -70,7 +70,7 @@ public static class ServiceCollectionExtensions
         services.AddSignalR(options =>
         {
             options.MaximumReceiveMessageSize = 64 * 1024; // 64KB（JPEG 帧 + 元数据）
-        });
+        }).AddMessagePackProtocol(); // 二进制序列化，避免 byte[] 的 Base64 膨胀（+33% 体积 + CPU 编解码）
         return services;
     }
 }

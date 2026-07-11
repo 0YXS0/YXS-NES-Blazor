@@ -1,17 +1,28 @@
 // emulatorCanvas.js — Canvas 2D 渲染模块
 // 将 RGBA 像素数据渲染到 Canvas 元素
 
-window.renderNesFrame = function (canvasId, pixelData, width, height) {
-    const canvas = document.getElementById(canvasId);
-    if (!canvas) return;
+window.renderNesFrame = (function () {
+    var cachedImageData = null;
+    var cachedWidth = 0, cachedHeight = 0;
 
-    const ctx = canvas.getContext('2d');
-    const imageData = ctx.createImageData(width, height);
+    return function (canvasId, pixelData, width, height) {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return;
 
-    // pixelData 是 Blazor JS Interop 反序列化后的 Uint8Array，可直接传入 set()
-    imageData.data.set(pixelData);
-    ctx.putImageData(imageData, 0, 0);
-};
+        const ctx = canvas.getContext('2d');
+
+        // 仅在尺寸变化时重新分配 ImageData（消除每帧 229KB 的 GC 压力）
+        if (width !== cachedWidth || height !== cachedHeight) {
+            cachedImageData = ctx.createImageData(width, height);
+            cachedWidth = width;
+            cachedHeight = height;
+        }
+
+        // pixelData 是 Blazor JS Interop 反序列化后的 Uint8Array，可直接传入 set()
+        cachedImageData.data.set(pixelData);
+        ctx.putImageData(cachedImageData, 0, 0);
+    };
+})();
 
 // 将 Canvas 缩放到适应父容器（保持原始宽高比，不超出容器边界）
 // 同时启动 ResizeObserver 监听容器大小变化，自动重新适配
@@ -41,6 +52,12 @@ window.fitCanvasToContainer = function (canvasId, containerSelector) {
         const dw = Math.floor(pw * scale);
         const dh = Math.floor(ph * scale);
 
+        // ★ 防止 ResizeObserver 反馈循环：动画过渡期间容器尺寸被 canvas 尺寸反作用
+        //    新旧尺寸差 &lt; 2px 时跳过更新（避免"不断缩小"的连续重计算）
+        const curW = parseInt(canvas.style.width) || 0;
+        const curH = parseInt(canvas.style.height) || 0;
+        if (Math.abs(curW - dw) < 2 && Math.abs(curH - dh) < 2) return;
+
         canvas.style.width = dw + 'px';
         canvas.style.height = dh + 'px';
         canvas.style.visibility = 'visible';
@@ -48,10 +65,12 @@ window.fitCanvasToContainer = function (canvasId, containerSelector) {
 
     doFit();
 
-    // 启动 ResizeObserver 自动响应容器大小变化
+    // 启动 ResizeObserver 自动响应容器大小变化（100ms 去抖防止移动端虚拟键盘/地址栏频繁触发）
     if (window._fitObserver) window._fitObserver.disconnect();
+    var fitDebounceTimer = null;
     window._fitObserver = new ResizeObserver(function () {
-        doFit();
+        if (fitDebounceTimer) clearTimeout(fitDebounceTimer);
+        fitDebounceTimer = setTimeout(doFit, 100);
     });
     window._fitObserver.observe(container);
 };

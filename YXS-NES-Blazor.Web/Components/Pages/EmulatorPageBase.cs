@@ -208,7 +208,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         // 交互式：JS 可用 → 精确检测窗口宽度，覆盖服务端预估值
         try
         {
-            _isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth <= 768");
+            _isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth <= 1024");
         }
         catch
         {
@@ -305,11 +305,22 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 await PushKeyMapToJs();
                 await JS.InvokeVoidAsync("startInputPush");
                 await JS.InvokeVoidAsync("startGamepadPolling");
-                await JS.InvokeVoidAsync("initAudio", 48000);
+                // ★ 虚拟手柄先于音频初始化——即使音频加载失败也不影响按键
+                await JS.InvokeVoidAsync("initVirtualGamepad");
             }
             catch (JSException ex)
             {
                 System.Diagnostics.Debug.WriteLine($"JS init failed: {ex.Message}");
+            }
+
+            // 音频初始化独立 try-catch，失败不影响输入和渲染
+            try
+            {
+                await JS.InvokeVoidAsync("initAudio", 48000);
+            }
+            catch (JSException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Audio init failed: {ex.Message}");
             }
         }
 

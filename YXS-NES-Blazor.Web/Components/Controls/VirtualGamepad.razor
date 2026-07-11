@@ -1,44 +1,33 @@
 @* 触屏虚拟手柄 — 支持竖屏完整模式 / 横屏分体模式 *@
 
+@* 触屏虚拟手柄 — 使用 data-nes-button 属性，由 JS 端 document 级事件委托统一处理
+   （避免 Blazor @onpointerdown/up 每触的 SignalR 往返，利用已有 startInputPush rAF 同步） *@
+
 @if (Orientation == "portrait")
 {
     @* ═══ 竖屏完整模式：D-Pad + AB + Select/Start ═══ *@
     <div class="virtual-gamepad portrait">
         <div class="dpad-area">
             <div class="text-center">
-                <button class="vpad-btn dpad-up"
-                        @onpointerdown="() => PressButton(EnumButtonType.UP)"
-                        @onpointerup="() => ReleaseButton(EnumButtonType.UP)">▲</button>
+                <button class="vpad-btn dpad-up" data-nes-button="UP">▲</button>
             </div>
             <div class="d-flex gap-2">
-                <button class="vpad-btn"
-                        @onpointerdown="() => PressButton(EnumButtonType.LEFT)"
-                        @onpointerup="() => ReleaseButton(EnumButtonType.LEFT)">◀</button>
-                <button class="vpad-btn"
-                        @onpointerdown="() => PressButton(EnumButtonType.DOWN)"
-                        @onpointerup="() => ReleaseButton(EnumButtonType.DOWN)">▼</button>
-                <button class="vpad-btn"
-                        @onpointerdown="() => PressButton(EnumButtonType.RIGHT)"
-                        @onpointerup="() => ReleaseButton(EnumButtonType.RIGHT)">▶</button>
+                <button class="vpad-btn" data-nes-button="LEFT">◀</button>
+                <button class="vpad-btn" data-nes-button="DOWN">▼</button>
+                <button class="vpad-btn" data-nes-button="RIGHT">▶</button>
             </div>
         </div>
 
         <div class="action-area">
             <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
-                    @onpointerdown="() => PressButton(EnumButtonType.B)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.B)">B</button>
+                    data-nes-button="B">B</button>
             <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
-                    @onpointerdown="() => PressButton(EnumButtonType.A)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.A)">A</button>
+                    data-nes-button="A">A</button>
         </div>
 
         <div class="menu-area">
-            <button class="vpad-btn menu-btn"
-                    @onpointerdown="() => PressButton(EnumButtonType.SELECT)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.SELECT)">SEL</button>
-            <button class="vpad-btn menu-btn"
-                    @onpointerdown="() => PressButton(EnumButtonType.START)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.START)">START</button>
+            <button class="vpad-btn menu-btn" data-nes-button="SELECT">SEL</button>
+            <button class="vpad-btn menu-btn" data-nes-button="START">START</button>
         </div>
     </div>
 }
@@ -48,25 +37,15 @@ else if (Orientation == "landscape-dpad")
     <div class="virtual-gamepad landscape landscape-dpad-only">
         <div class="landscape-dpad">
             <div class="dpad-row">
-                <button class="vpad-btn"
-                        @onpointerdown="() => PressButton(EnumButtonType.UP)"
-                        @onpointerup="() => ReleaseButton(EnumButtonType.UP)">▲</button>
+                <button class="vpad-btn" data-nes-button="UP">▲</button>
             </div>
             <div class="dpad-row">
-                <button class="vpad-btn"
-                        @onpointerdown="() => PressButton(EnumButtonType.LEFT)"
-                        @onpointerup="() => ReleaseButton(EnumButtonType.LEFT)">◀</button>
-                <button class="vpad-btn dpad-center"
-                        @onpointerdown="() => { }"
-                        @onpointerup="() => { }"></button>
-                <button class="vpad-btn"
-                        @onpointerdown="() => PressButton(EnumButtonType.RIGHT)"
-                        @onpointerup="() => ReleaseButton(EnumButtonType.RIGHT)">▶</button>
+                <button class="vpad-btn" data-nes-button="LEFT">◀</button>
+                <button class="vpad-btn dpad-center"></button>
+                <button class="vpad-btn" data-nes-button="RIGHT">▶</button>
             </div>
             <div class="dpad-row">
-                <button class="vpad-btn"
-                        @onpointerdown="() => PressButton(EnumButtonType.DOWN)"
-                        @onpointerup="() => ReleaseButton(EnumButtonType.DOWN)">▼</button>
+                <button class="vpad-btn" data-nes-button="DOWN">▼</button>
             </div>
         </div>
     </div>
@@ -77,11 +56,9 @@ else if (Orientation == "landscape-actions")
     <div class="virtual-gamepad landscape landscape-actions-only">
         <div class="landscape-actions">
             <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
-                    @onpointerdown="() => PressButton(EnumButtonType.B)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.B)">B</button>
+                    data-nes-button="B">B</button>
             <button class="vpad-btn" style="background:rgba(229,37,33,0.18);"
-                    @onpointerdown="() => PressButton(EnumButtonType.A)"
-                    @onpointerup="() => ReleaseButton(EnumButtonType.A)">A</button>
+                    data-nes-button="A">A</button>
         </div>
     </div>
 }

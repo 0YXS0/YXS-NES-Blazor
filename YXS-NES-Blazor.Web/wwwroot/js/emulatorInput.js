@@ -78,6 +78,8 @@ window.initNesInput = function (dotNetObjectRef) {
         const btn = currentKeyMap[key];
         if (btn && NES_BUTTONS[btn]) {
             currentFlags |= NES_BUTTONS[btn];
+            // ★ 用户手势上下文内恢复 AudioContext（移动端关键）
+            if (window.tryResumeAudioSync) window.tryResumeAudioSync();
             e.preventDefault();
         }
 
@@ -168,4 +170,100 @@ window.startInputPush = function () {
 
 window.stopInputPush = function () {
     inputPushRunning = false;
+};
+
+// ================================================================
+//  虚拟手柄触摸事件 — document 级事件委托 + pointer capture
+//  使用 pointerId 映射表支持多指同时操作，消除 Blazor SignalR 往返
+//  currentFlags 由 startInputPush rAF 循环自动同步到服务端
+// ================================================================
+
+/** 按 pointerId 追踪每个活动触点的状态 */
+var activePointers = new Map();
+var gamepadTouchActive = false;
+var _vgpAbortController = null;
+
+window.initVirtualGamepad = function () {
+    if (gamepadTouchActive) return;
+    gamepadTouchActive = true;
+    _vgpAbortController = new AbortController();
+    var sig = _vgpAbortController.signal;
+
+    // pointerdown — 按钮按下
+    document.addEventListener('pointerdown', function (e) {
+        var btn = e.target.closest('[data-nes-button]');
+        if (!btn) return;
+        var nesBtn = btn.getAttribute('data-nes-button');
+        if (!nesBtn || !NES_BUTTONS[nesBtn]) return;
+
+        // 位或 — 同一按钮被多指按下时安全（no-op）
+        currentFlags |= NES_BUTTONS[nesBtn];
+        btn.classList.add('pressed');
+
+        // ★ 用户手势上下文内恢复 AudioContext（移动端无声的根本原因）
+        if (window.tryResumeAudioSync) window.tryResumeAudioSync();
+
+        // ★ setPointerCapture 确保 pointerup/pointercancel 始终在此元素上触发
+        // （即使手指滑出按钮或 DOM 外，解决了 pointerleave 不冒泡的问题）
+        try { btn.setPointerCapture(e.pointerId); } catch (_) { /* 元素可能已分离 */ }
+
+        // 记录触点信息，用于精确清除
+        activePointers.set(e.pointerId, { nesButton: nesBtn, element: btn });
+
+        e.preventDefault();
+    }, { signal: sig });
+
+    // pointerup — 按钮释放
+    document.addEventListener('pointerup', function (e) {
+        var info = activePointers.get(e.pointerId);
+        if (!info) return;  // 不是虚拟手柄触点
+
+        currentFlags &= ~NES_BUTTONS[info.nesButton];
+        info.element.classList.remove('pressed');
+        activePointers.delete(e.pointerId);
+        e.preventDefault();
+    }, { signal: sig });
+
+    // pointercancel — 系统中断（来电、通知下拉、手势冲突）
+    document.addEventListener('pointercancel', function (e) {
+        var info = activePointers.get(e.pointerId);
+        if (!info) return;
+
+        currentFlags &= ~NES_BUTTONS[info.nesButton];
+        info.element.classList.remove('pressed');
+        activePointers.delete(e.pointerId);
+    }, { signal: sig });
+
+    // lostpointercapture — 安全网（元素移除、浏览器强制释放）
+    document.addEventListener('lostpointercapture', function (e) {
+        var info = activePointers.get(e.pointerId);
+        if (!info) return;
+
+        currentFlags &= ~NES_BUTTONS[info.nesButton];
+        info.element.classList.remove('pressed');
+        activePointers.delete(e.pointerId);
+    }, { signal: sig });
+
+    // 阻止虚拟手柄按钮的长按上下文菜单
+    document.addEventListener('contextmenu', function (e) {
+        if (e.target.closest('[data-nes-button]')) {
+            e.preventDefault();
+        }
+    }, { signal: sig });
+
+    // 阻止虚拟手柄按钮的文本选择（长按触发复制行为的另一来源）
+    document.addEventListener('selectstart', function (e) {
+        if (e.target.closest('[data-nes-button]')) {
+            e.preventDefault();
+        }
+    }, { signal: sig });
+};
+
+window.stopVirtualGamepad = function () {
+    gamepadTouchActive = false;
+    activePointers.clear();
+    if (_vgpAbortController) {
+        _vgpAbortController.abort();
+        _vgpAbortController = null;
+    }
 };

@@ -28,7 +28,7 @@
     right: 12px;
     bottom: 50px;
     display: flex;
-    gap: 10px;
+    gap: 14px;
     pointer-events: auto;
 }
 
@@ -38,13 +38,13 @@
     left: 50%;
     transform: translateX(-50%);
     display: flex;
-    gap: 24px;
+    gap: 32px;
     pointer-events: auto;
 }
 
 .vpad-btn {
-    width: 54px;
-    height: 54px;
+    width: 64px;
+    height: 64px;
     border-radius: 50%;
     border: 2px solid rgba(255, 255, 255, 0.2);
     background: rgba(255, 255, 255, 0.08);
@@ -53,9 +53,10 @@
     align-items: center;
     justify-content: center;
     font-weight: bold;
-    font-size: 0.75rem;
+    font-size: 0.9rem;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none; /* ★ 阻止 iOS 长按弹出选择/复制菜单 */
     touch-action: manipulation;
     font-family: var(--nes-font-display);
     transition: background 0.08s, border-color 0.08s;
@@ -72,10 +73,10 @@
 .vpad-btn.dpad-up { margin: 0 auto 5px; }
 
 .vpad-btn.menu-btn {
-    width: 64px;
-    height: 34px;
-    border-radius: 17px;
-    font-size: 0.5rem;
+    width: 72px;
+    height: 40px;
+    border-radius: 20px;
+    font-size: 0.55rem;
     letter-spacing: 0.04em;
 }
 
@@ -200,6 +201,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    pointer-events: auto; /* ★ 覆盖基类 .virtual-gamepad 的 pointer-events: none */
 }
 
 .virtual-gamepad.landscape-dpad-only .landscape-dpad {
@@ -211,13 +213,13 @@
 
 .virtual-gamepad.landscape-dpad-only .dpad-row {
     display: flex;
-    gap: 6px;
+    gap: 8px;
 }
 
 .virtual-gamepad.landscape-dpad-only .vpad-btn {
-    width: 44px;
-    height: 44px;
-    font-size: 0.7rem;
+    width: 52px;
+    height: 52px;
+    font-size: 0.8rem;
 }
 
 .virtual-gamepad.landscape-dpad-only .dpad-center {
@@ -231,18 +233,19 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    pointer-events: auto; /* ★ 覆盖基类 .virtual-gamepad 的 pointer-events: none */
 }
 
 .virtual-gamepad.landscape-actions-only .landscape-actions {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 16px;
 }
 
 .virtual-gamepad.landscape-actions-only .vpad-btn {
-    width: 56px;
-    height: 56px;
-    font-size: 0.9rem;
+    width: 64px;
+    height: 64px;
+    font-size: 1rem;
 }
 
 /* 横屏底部浮动控制条 */
@@ -264,9 +267,9 @@
 }
 
 .landscape-menu-btns .vpad-btn.menu-btn {
-    width: 52px;
-    height: 28px;
-    font-size: 0.45rem;
+    width: 60px;
+    height: 34px;
+    font-size: 0.5rem;
 }
 
 /* ============================================
