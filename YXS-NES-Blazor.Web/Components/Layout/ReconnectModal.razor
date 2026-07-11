@@ -1,31 +1,61 @@
-﻿<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
+<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
 
 <dialog id="components-reconnect-modal" data-nosnippet>
-    <div class="components-reconnect-container">
-        <div class="components-rejoining-animation" aria-hidden="true">
-            <div></div>
-            <div></div>
+    <div class="reconnect-crt">
+        @* CRT 扫描线叠加层 *@
+        <div class="reconnect-scanlines" aria-hidden="true"></div>
+
+        <div class="reconnect-container">
+            @* ── 像素方块加载动画 ── *@
+            <div class="reconnect-dots components-reconnecting-visible" aria-hidden="true">
+                <span class="reconnect-dot"></span>
+                <span class="reconnect-dot"></span>
+                <span class="reconnect-dot"></span>
+            </div>
+
+            @* ── 状态标题（像素字体）── *@
+            <p class="reconnect-title components-reconnect-first-attempt-visible">
+                RECONNECTING
+            </p>
+            <p class="reconnect-title components-reconnect-repeated-attempt-visible">
+                RETRYING...
+            </p>
+            <p class="reconnect-title components-reconnect-failed-visible">
+                CONNECTION LOST
+            </p>
+            <p class="reconnect-title components-pause-visible">
+                SESSION PAUSED
+            </p>
+            <p class="reconnect-title components-resume-failed-visible">
+                RESUME FAILED
+            </p>
+
+            @* ── 描述文字 ── *@
+            <p class="reconnect-message components-reconnect-first-attempt-visible">
+                正在重新连接到服务器...
+            </p>
+            <p class="reconnect-message components-reconnect-repeated-attempt-visible">
+                连接失败，<span id="components-seconds-to-next-attempt"></span> 秒后重试
+            </p>
+            <p class="reconnect-message components-reconnect-failed-visible">
+                无法重新连接。<br />请重试或刷新页面。
+            </p>
+            <p class="reconnect-message components-pause-visible">
+                服务器已暂停当前会话。
+            </p>
+            <p class="reconnect-message components-resume-failed-visible">
+                无法恢复会话。<br />请重试或刷新页面。
+            </p>
+
+            @* ── 操作按钮（NES 3D 按压效果）── *@
+            <button id="components-reconnect-button"
+                    class="reconnect-btn components-reconnect-failed-visible">
+                ▶ 重试连接
+            </button>
+            <button id="components-resume-button"
+                    class="reconnect-btn reconnect-btn-gold components-pause-visible components-resume-failed-visible">
+                ▶ 恢复会话
+            </button>
         </div>
-        <p class="components-reconnect-first-attempt-visible">
-            Rejoining the server...
-        </p>
-        <p class="components-reconnect-repeated-attempt-visible">
-            Rejoin failed... trying again in <span id="components-seconds-to-next-attempt"></span> seconds.
-        </p>
-        <p class="components-reconnect-failed-visible">
-            Failed to rejoin.<br />Please retry or reload the page.
-        </p>
-        <button id="components-reconnect-button" class="components-reconnect-failed-visible">
-            Retry
-        </button>
-        <p class="components-pause-visible">
-            The session has been paused by the server.
-        </p>
-        <p class="components-resume-failed-visible">
-            Failed to resume the session.<br />Please retry or reload the page.
-        </p>
-        <button id="components-resume-button" class="components-pause-visible components-resume-failed-visible">
-            Resume
-        </button>
     </div>
 </dialog>

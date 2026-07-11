@@ -17,6 +17,9 @@ public class UserService
     private readonly ILogger<UserService> _logger;
     private readonly string _usersDir;
 
+    /// <summary>当前设备标识（来自 nes_device Cookie）</summary>
+    private string _currentDeviceId = "";
+
     /// <summary>允许的用户名字符（字母、数字、中文、下划线、连字符）</summary>
     private static readonly Regex _validNameRegex = new(@"^[\w一-鿿-]+$", RegexOptions.Compiled);
 
@@ -57,8 +60,10 @@ public class UserService
     /// 从 Cookie（带 HMAC 签名验证）加载当前用户。
     /// Cookie 签名不匹配或用户不存在 → 回退 Default。
     /// </summary>
-    public void InitializeFromCookie(string? cookieValue)
+    public void InitializeFromCookie(string? cookieValue, string? deviceId = null)
     {
+        _currentDeviceId = deviceId ?? "";
+
         if (!string.IsNullOrEmpty(cookieValue))
         {
             if (CookieSigner.Verify(cookieValue, out var userName) &&
@@ -90,7 +95,10 @@ public class UserService
 
     // === 用户管理 ===
 
-    /// <summary>获取服务端所有用户列表</summary>
+    /// <summary>
+    /// 获取当前设备可见的用户列表。
+    /// Default 始终可见；其他用户仅显示在此设备上登录过的。
+    /// </summary>
     public List<UserInfo> GetAllUsers()
     {
         var profiles = new List<UserInfo>();
@@ -100,15 +108,26 @@ public class UserService
 
         foreach (var file in Directory.GetFiles(_usersDir, "*.json"))
         {
-            // 跳过子目录中的文件（如 config.json、rom_favorites.json）
             var fileName = Path.GetFileName(file);
             if (fileName.Contains('/') || fileName.Contains('\\')) continue;
 
             try
             {
                 var user = LoadUserFromFile(file);
-                if (user != null)
+                if (user == null) continue;
+
+                // Default 始终可见；其他用户按设备过滤
+                if (user.Name == DefaultUserName ||
+                    (user.DeviceIds.Count > 0 && user.DeviceIds.Contains(_currentDeviceId)))
+                {
                     profiles.Add(user);
+                }
+                else if (string.IsNullOrEmpty(_currentDeviceId))
+                {
+                    // 无设备 ID（旧版或 Cookie 未就绪）：显示旧用户（无 DeviceIds 记录的）以兼容
+                    if (user.DeviceIds.Count == 0)
+                        profiles.Add(user);
+                }
             }
             catch (Exception ex)
             {
@@ -151,6 +170,7 @@ public class UserService
 
         // 切换成功
         CurrentUserName = userName;
+        RegisterDeviceToUser(user);
         TouchUser(userName);
         IsLoaded = true;
 
@@ -196,6 +216,7 @@ public class UserService
             LastAccessedAt = DateTime.UtcNow
         };
 
+        RegisterDeviceToUser(user);
         SaveUser(user);
         EnsureUserDirectory(userName);
 
@@ -317,6 +338,18 @@ public class UserService
         return File.Exists(GetUserFilePath(userName));
     }
 
+    /// <summary>查询全局用户是否存在（不受设备过滤限制）</summary>
+    public bool GlobalUserExists(string userName)
+    {
+        return UserExists(userName);
+    }
+
+    /// <summary>获取全局用户信息（不受设备过滤限制）</summary>
+    public UserInfo? GetGlobalUser(string userName)
+    {
+        return LoadUser(userName);
+    }
+
     private UserInfo? LoadUser(string userName)
     {
         var path = GetUserFilePath(userName);
@@ -353,5 +386,20 @@ public class UserService
         var dir = GetUserDir(userName);
         if (!Directory.Exists(dir))
             Directory.CreateDirectory(dir);
+    }
+
+    /// <summary>
+    /// 将当前设备 ID 关联到用户。Default 用户不记录设备信息。
+    /// </summary>
+    private void RegisterDeviceToUser(UserInfo user)
+    {
+        if (user.Name == DefaultUserName || string.IsNullOrEmpty(_currentDeviceId))
+            return;
+
+        if (!user.DeviceIds.Contains(_currentDeviceId))
+        {
+            user.DeviceIds.Add(_currentDeviceId);
+            SaveUser(user);
+        }
     }
 }

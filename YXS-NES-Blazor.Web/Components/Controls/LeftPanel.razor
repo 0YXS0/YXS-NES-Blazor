@@ -1,6 +1,6 @@
 @using YXS_NES_Blazor.Server.Models.Room
 
-<div class="left-panel">
+<div class="left-panel @(PanelOpen ? "panel-open" : "")">
     @if (Mode == EmulatorMode.Multiplayer && RoomInfo != null)
     {
         @* ═══ 联机模式：房间信息卡片 ═══ *@
@@ -66,6 +66,7 @@
     [Parameter] public bool IsHost { get; set; }
     [Parameter] public EventCallback<string> OnRomSelected { get; set; }
     [Parameter] public EventCallback OnLeaveRoom { get; set; }
+    [Parameter] public bool PanelOpen { get; set; }
 
     private bool _romListOpen = true;
 }

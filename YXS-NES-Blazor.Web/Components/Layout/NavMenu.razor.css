@@ -39,3 +39,18 @@
     background-color: rgba(255,255,255,0.1);
     color: white;
 }
+
+/* ── 移动端导航遮罩（点击外部关闭）── */
+.nav-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1020;
+    background: rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+}
+
+@media (min-width: 992px) {
+    .nav-backdrop {
+        display: none;
+    }
+}

@@ -1,157 +1,248 @@
+/* ================================================================
+   NES 风格重连弹窗 — 迷你 CRT 显示器主题
+   ================================================================ */
+
+/* ── 可见性控制（保持 Blazor 原有逻辑）── */
 .components-reconnect-first-attempt-visible,
 .components-reconnect-repeated-attempt-visible,
 .components-reconnect-failed-visible,
 .components-pause-visible,
 .components-resume-failed-visible,
-.components-rejoining-animation {
+.components-reconnecting-visible {
     display: none;
 }
 
 #components-reconnect-modal.components-reconnect-show .components-reconnect-first-attempt-visible,
-#components-reconnect-modal.components-reconnect-show .components-rejoining-animation,
+#components-reconnect-modal.components-reconnect-show .components-reconnecting-visible,
+#components-reconnect-modal.components-reconnect-retrying .components-reconnect-repeated-attempt-visible,
+#components-reconnect-modal.components-reconnect-retrying .components-reconnecting-visible,
+#components-reconnect-modal.components-reconnect-failed .components-reconnect-failed-visible,
 #components-reconnect-modal.components-reconnect-paused .components-pause-visible,
 #components-reconnect-modal.components-reconnect-resume-failed .components-resume-failed-visible,
-#components-reconnect-modal.components-reconnect-retrying,
-#components-reconnect-modal.components-reconnect-retrying .components-reconnect-repeated-attempt-visible,
-#components-reconnect-modal.components-reconnect-retrying .components-rejoining-animation,
-#components-reconnect-modal.components-reconnect-failed,
-#components-reconnect-modal.components-reconnect-failed .components-reconnect-failed-visible {
+#components-reconnect-modal.components-reconnect-resume-failed .components-pause-visible {
     display: block;
 }
 
-
+/* ── 弹窗容器 ── */
 #components-reconnect-modal {
-    background-color: white;
-    width: 20rem;
-    margin: 20vh auto;
-    padding: 2rem;
-    border: 0;
-    border-radius: 0.5rem;
-    box-shadow: 0 3px 6px 2px rgba(0, 0, 0, 0.3);
+    background: var(--nes-dark, #1a1a1a);
+    width: 22rem;
+    max-width: 92vw;
+    margin: 15vh auto;
+    padding: 0;
+    border: 3px solid var(--nes-panel, #2a2a2a);
+    border-radius: 6px;
+    box-shadow:
+        inset 0 0 40px rgba(0, 0, 0, 0.6),
+        0 0 24px var(--nes-red-glow, rgba(229, 37, 33, 0.25)),
+        0 8px 32px rgba(0, 0, 0, 0.6);
+    color: var(--nes-cream, #f5f0e1);
     opacity: 0;
     transition: display 0.5s allow-discrete, overlay 0.5s allow-discrete;
-    animation: components-reconnect-modal-fadeOutOpacity 0.5s both;
-    &[open]
+    animation: reconnect-fade-out 0.4s both;
+    overflow: hidden;
+}
 
-{
-    animation: components-reconnect-modal-slideUp 1.5s cubic-bezier(.05, .89, .25, 1.02) 0.3s, components-reconnect-modal-fadeInOpacity 0.5s ease-in-out 0.3s;
+#components-reconnect-modal[open] {
+    animation:
+        reconnect-slide-in 0.6s cubic-bezier(.05, .89, .25, 1.02) 0.2s,
+        reconnect-fade-in 0.4s ease-in-out 0.2s;
     animation-fill-mode: both;
 }
 
-}
-
+/* ── 遮罩层 ── */
 #components-reconnect-modal::backdrop {
-    background-color: rgba(0, 0, 0, 0.4);
-    animation: components-reconnect-modal-fadeInOpacity 0.5s ease-in-out;
+    background-color: rgba(0, 0, 0, 0.75);
+    animation: reconnect-fade-in 0.4s ease-in-out;
     opacity: 1;
 }
 
-@keyframes components-reconnect-modal-slideUp {
-    0% {
-        transform: translateY(30px) scale(0.95);
-    }
-
-    100% {
-        transform: translateY(0);
-    }
+/* ── CRT 外壳 ── */
+.reconnect-crt {
+    position: relative;
+    padding: 2rem 1.5rem 1.75rem;
+    background: radial-gradient(ellipse at 50% 30%, #1e1e1e 0%, var(--nes-dark, #1a1a1a) 70%);
 }
 
-@keyframes components-reconnect-modal-fadeInOpacity {
-    0% {
-        opacity: 0;
-    }
-
-    100% {
-        opacity: 1;
-    }
+/* ── CRT 扫描线 ── */
+.reconnect-scanlines {
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.06) 2px,
+        rgba(0, 0, 0, 0.06) 4px
+    );
+    pointer-events: none;
+    z-index: 2;
 }
 
-@keyframes components-reconnect-modal-fadeOutOpacity {
-    0% {
-        opacity: 1;
-    }
-
-    100% {
-        opacity: 0;
-    }
-}
-
-.components-reconnect-container {
+/* ── 内容容器 ── */
+.reconnect-container {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 1rem;
+    gap: 0.75rem;
 }
 
-#components-reconnect-modal p {
+/* ── 像素方块加载动画 ── */
+.reconnect-dots {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 0.25rem;
+}
+
+.reconnect-dot {
+    display: block;
+    width: 10px;
+    height: 10px;
+    background: var(--nes-red, #e52521);
+    image-rendering: pixelated;
+    animation: reconnect-dot-pulse 1.4s ease-in-out infinite;
+}
+
+.reconnect-dot:nth-child(2) {
+    animation-delay: 0.2s;
+}
+
+.reconnect-dot:nth-child(3) {
+    animation-delay: 0.4s;
+}
+
+@keyframes reconnect-dot-pulse {
+    0%, 80%, 100% {
+        opacity: 0.2;
+        transform: scale(0.8);
+    }
+    40% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* ── 状态标题（像素字体）── */
+.reconnect-title {
+    font-family: var(--nes-font-display, 'Press Start 2P', monospace);
+    font-size: 0.6rem;
+    color: var(--nes-cream, #f5f0e1);
+    text-align: center;
+    margin: 0;
+    letter-spacing: 0.08em;
+    text-shadow: 0 0 8px rgba(229, 37, 33, 0.3);
+}
+
+/* ── 描述文字 ── */
+.reconnect-message {
     margin: 0;
     text-align: center;
+    font-size: 0.85rem;
+    line-height: 1.6;
+    color: var(--nes-cream-muted, #c4bfb0);
 }
 
-#components-reconnect-modal button {
-    border: 0;
-    background-color: #6b9ed2;
-    color: white;
-    padding: 4px 24px;
+/* ── NES 3D 按压按钮 ── */
+.reconnect-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.5rem;
+    border: none;
     border-radius: 4px;
+    padding: 0.6rem 1.5rem;
+    font-family: var(--nes-font-display, 'Press Start 2P', monospace);
+    font-size: 0.5rem;
+    color: var(--nes-cream, #f5f0e1);
+    background: var(--nes-red, #e52521);
+    box-shadow:
+        0 4px 0 var(--nes-red-dark, #8b0000),
+        0 6px 12px rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+    transition: transform 0.05s, box-shadow 0.05s, background 0.15s;
+    user-select: none;
+    -webkit-user-select: none;
+    letter-spacing: 0.04em;
 }
 
-    #components-reconnect-modal button:hover {
-        background-color: #3b6ea2;
-    }
-
-    #components-reconnect-modal button:active {
-        background-color: #6b9ed2;
-    }
-
-.components-rejoining-animation {
-    position: relative;
-    width: 80px;
-    height: 80px;
+.reconnect-btn:hover {
+    background: #f0322e;
+    color: #fff;
+    box-shadow:
+        0 4px 0 var(--nes-red-dark, #8b0000),
+        0 8px 16px rgba(0, 0, 0, 0.5);
 }
 
-    .components-rejoining-animation div {
-        position: absolute;
-        border: 3px solid #0087ff;
-        opacity: 1;
-        border-radius: 50%;
-        animation: components-rejoining-animation 1.5s cubic-bezier(0, 0.2, 0.8, 1) infinite;
-    }
+.reconnect-btn:active {
+    transform: translateY(4px);
+    box-shadow:
+        0 0 0 var(--nes-red-dark, #8b0000),
+        0 2px 4px rgba(0, 0, 0, 0.3);
+}
 
-        .components-rejoining-animation div:nth-child(2) {
-            animation-delay: -0.5s;
-        }
+/* ── 金色按钮变体（恢复会话）── */
+.reconnect-btn-gold {
+    background: var(--nes-gold, #f7d44a);
+    color: #1a1a1a;
+    box-shadow:
+        0 4px 0 #b8970e,
+        0 6px 12px rgba(0, 0, 0, 0.4);
+}
 
-@keyframes components-rejoining-animation {
+.reconnect-btn-gold:hover {
+    background: #f9dd6a;
+    color: #1a1a1a;
+    box-shadow:
+        0 4px 0 #b8970e,
+        0 8px 16px rgba(0, 0, 0, 0.5);
+}
+
+.reconnect-btn-gold:active {
+    transform: translateY(4px);
+    box-shadow:
+        0 0 0 #b8970e,
+        0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+/* ── 动画关键帧 ── */
+@keyframes reconnect-slide-in {
     0% {
-        top: 40px;
-        left: 40px;
-        width: 0;
-        height: 0;
-        opacity: 0;
+        transform: translateY(24px) scale(0.96);
     }
-
-    4.9% {
-        top: 40px;
-        left: 40px;
-        width: 0;
-        height: 0;
-        opacity: 0;
-    }
-
-    5% {
-        top: 40px;
-        left: 40px;
-        width: 0;
-        height: 0;
-        opacity: 1;
-    }
-
     100% {
-        top: 0px;
-        left: 0px;
-        width: 80px;
-        height: 80px;
-        opacity: 0;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes reconnect-fade-in {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+}
+
+@keyframes reconnect-fade-out {
+    0% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+/* ── 响应式：移动端 ── */
+@media (max-width: 480px) {
+    #components-reconnect-modal {
+        width: 90vw;
+        margin: 10vh auto;
+    }
+
+    .reconnect-crt {
+        padding: 1.5rem 1rem 1.25rem;
+    }
+
+    .reconnect-title {
+        font-size: 0.5rem;
+    }
+
+    .reconnect-btn {
+        font-size: 0.45rem;
+        padding: 0.5rem 1.2rem;
     }
 }

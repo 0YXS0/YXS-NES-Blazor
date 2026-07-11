@@ -48,6 +48,7 @@ namespace VirtualNes.Core
             @internal.SetParent(parent);
 
             last_data = last_diff = 0;
+            tmp = 0.0;
 
             Array.Clear(m_SoundBuffer, 0, m_SoundBuffer.Length);
             Array.Clear(lowpass_filter, 0, lowpass_filter.Length);
@@ -69,7 +70,7 @@ namespace VirtualNes.Core
 
         private int[] vol = new int[24];
         static double cutofftemp = (2.0 * 3.141592653579 * 40.0);
-        static double tmp = 0.0;
+        double tmp = 0.0;
 
         public void Process(ISoundDataBuffer lpBuffer, uint dwSize)
         {
@@ -458,6 +459,7 @@ namespace VirtualNes.Core
             exqueue = new QUEUE();
 
             elapsed_time = 0;
+            tmp = 0.0;
 
             float fClock = nes.nescfg.CpuClock;
             int nRate = Supporter.S.Config.sound.nRate;

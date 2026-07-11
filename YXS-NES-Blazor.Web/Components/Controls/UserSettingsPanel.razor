@@ -12,7 +12,7 @@
         <div>
             <div class="user-settings-name">@UserService.CurrentUserName</div>
             <div class="user-settings-pin-status">
-                @(UserService.HasPin ? "PIN 保护已启用" : "无 PIN 保护")
+                @(UserService.HasPin ? "密码保护已启用" : "无密码保护")
             </div>
         </div>
     </div>
@@ -21,47 +21,41 @@
     @if (IsDefaultUser)
     {
         <div class="user-settings-default-notice">
-            ℹ Default 为系统默认用户，不可删除、不可设置 PIN。
+            ℹ Default 为系统默认用户，不可删除、不可设置密码。
         </div>
     }
     else
     {
-        @* ── 修改 PIN ── *@
+        @* ── 修改密码 ── *@
         <div class="user-settings-section">
-            <h6>修改 PIN</h6>
+            <h6>修改密码</h6>
             <div class="user-form-group">
-                <label class="user-form-label">当前 PIN</label>
+                <label class="user-form-label">当前密码</label>
                 <input class="user-form-input"
                        type="password"
-                       inputmode="numeric"
-                       pattern="[0-9]*"
                        @bind="_currentPin"
                        @bind:event="oninput"
-                       placeholder="@(UserService.HasPin ? "输入当前 PIN" : "无 PIN 时留空")"
+                       placeholder="@(UserService.HasPin ? "输入当前密码" : "无密码时留空")"
                        maxlength="16"
                        disabled="@_pinBusy" />
             </div>
             <div class="user-form-group">
-                <label class="user-form-label">新 PIN <span class="optional">(留空则移除 PIN)</span></label>
+                <label class="user-form-label">新密码 <span class="optional">(留空则移除密码)</span></label>
                 <input class="user-form-input @(_pinHasError ? "input-error" : "")"
                        type="password"
-                       inputmode="numeric"
-                       pattern="[0-9]*"
                        @bind="_newPin"
                        @bind:event="oninput"
-                       placeholder="4-16 位数字"
+                       placeholder="4-16 位"
                        maxlength="16"
                        disabled="@_pinBusy" />
             </div>
             <div class="user-form-group">
-                <label class="user-form-label">确认新 PIN</label>
+                <label class="user-form-label">确认新密码</label>
                 <input class="user-form-input @(_pinHasError ? "input-error" : "")"
                        type="password"
-                       inputmode="numeric"
-                       pattern="[0-9]*"
                        @bind="_newPinConfirm"
                        @bind:event="oninput"
-                       placeholder="再次输入新 PIN"
+                       placeholder="再次输入新密码"
                        maxlength="16"
                        disabled="@_pinBusy" />
             </div>
@@ -77,7 +71,7 @@
             <div class="user-form-actions">
                 <button class="nes-btn-user-primary" @onclick="HandleChangePin"
                         disabled="@(_pinBusy || (!UserService.HasPin && string.IsNullOrWhiteSpace(_newPin)))">
-                    修改 PIN
+                    修改密码
                 </button>
             </div>
         </div>
@@ -104,14 +98,12 @@
                         @if (UserService.HasPin)
                         {
                             <div class="user-form-group">
-                                <label class="user-form-label">输入 PIN 以确认删除</label>
+                                <label class="user-form-label">输入密码以确认删除</label>
                                 <input class="user-form-input @(_deleteHasError ? "input-error" : "")"
                                        type="password"
-                                       inputmode="numeric"
-                                       pattern="[0-9]*"
                                        @bind="_deletePin"
                                        @bind:event="oninput"
-                                       placeholder="输入 PIN 确认"
+                                       placeholder="输入密码确认"
                                        maxlength="16"
                                        disabled="@_deleteBusy" />
                             </div>
@@ -208,14 +200,14 @@
             if (newPin != null && newPin != _newPinConfirm)
             {
                 _pinHasError = true;
-                _pinMessage = "两次输入的新 PIN 不一致";
+                _pinMessage = "两次输入的新密码不一致";
                 return;
             }
 
             if (newPin != null && newPin.Length < 4)
             {
                 _pinHasError = true;
-                _pinMessage = "新 PIN 至少需要 4 位数字";
+                _pinMessage = "新密码至少需要 4 位";
                 return;
             }
 
@@ -227,22 +219,22 @@
             {
                 case UserResult.Success:
                     _pinSuccess = true;
-                    _pinMessage = newPin == null ? "PIN 已移除" : "PIN 已更新";
+                    _pinMessage = newPin == null ? "密码已移除" : "密码已更新";
                     _currentPin = "";
                     _newPin = "";
                     _newPinConfirm = "";
                     break;
                 case UserResult.InvalidPin:
                     _pinHasError = true;
-                    _pinMessage = "当前 PIN 不正确";
+                    _pinMessage = "当前密码不正确";
                     break;
                 case UserResult.PinLocked:
                     _pinHasError = true;
-                    _pinMessage = "PIN 已锁定，请 5 分钟后重试";
+                    _pinMessage = "密码已锁定，请 5 分钟后重试";
                     break;
                 case UserResult.IsDefault:
                     _pinHasError = true;
-                    _pinMessage = "Default 用户不可修改 PIN";
+                    _pinMessage = "Default 用户不可修改密码";
                     break;
                 default:
                     _pinHasError = true;
@@ -296,11 +288,11 @@
                 }
                 case UserResult.InvalidPin:
                     _deleteHasError = true;
-                    _deleteError = "PIN 不正确";
+                    _deleteError = "密码不正确";
                     break;
                 case UserResult.PinLocked:
                     _deleteHasError = true;
-                    _deleteError = "PIN 已锁定，请 5 分钟后重试";
+                    _deleteError = "密码已锁定，请 5 分钟后重试";
                     break;
                 case UserResult.IsDefault:
                     _deleteHasError = true;

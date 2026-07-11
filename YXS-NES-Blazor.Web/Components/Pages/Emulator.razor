@@ -16,7 +16,8 @@
                    RoomInfo="@_roomInfo"
                    IsHost="@_isHost"
                    OnRomSelected="HandleRomSelected"
-                   OnLeaveRoom="LeaveRoom" />
+                   OnLeaveRoom="LeaveRoom"
+                   PanelOpen="@_showLeftPanel" />
 
         @* Canvas 区域 *@
         <div class="canvas-wrapper" id="emulator-canvas-area">
@@ -56,8 +57,15 @@
                     Players="@_players"
                     IsHost="@_isHost"
                     ChatMessages="@_chatMessages"
-                    OnSendMessage="SendChat" />
+                    OnSendMessage="SendChat"
+                    PanelOpen="@_showRightPanel" />
     </div>
+
+    @* 移动端面板遮罩 *@
+    @if ((_showLeftPanel || _showRightPanel) && _isMobile)
+    {
+        <div class="panel-backdrop" @onclick="CloseAllPanels"></div>
+    }
 
     @* ════════════════════════════════════════════════
        下层: ControlBar（全宽）
@@ -74,6 +82,9 @@
                         Region="@(_romInfo?.Region ?? "")"
                         IsHost="@(_mode != EmulatorMode.Multiplayer || _isHost)"
                         ShowRomInfo="@(_mode == EmulatorMode.Single)"
+                        IsMobile="@_isMobile"
+                        LeftPanelOpen="@_showLeftPanel"
+                        RightPanelOpen="@_showRightPanel"
                         OnTogglePause="TogglePause"
                         OnSoftReset="HandleSoftReset"
                         OnHardReset="HandleHardReset"
@@ -81,7 +92,9 @@
                         OnScreenshot="TakeScreenshot"
                         SpeedMultiplierChanged="OnSpeedMultiplierChanged"
                         ScaleChanged="OnScaleChanged"
-                        AspectRatioChanged="OnAspectRatioChanged" />
+                        AspectRatioChanged="OnAspectRatioChanged"
+                        OnToggleLeftPanel="() => TogglePanel(true)"
+                        OnToggleRightPanel="() => TogglePanel(false)" />
         }
     </div>
 
@@ -114,6 +127,28 @@
     private bool _isPaused;
     private bool _showFps = true;
     private bool _isMobile;
+    private bool _showLeftPanel;
+    private bool _showRightPanel;
+
+    private void TogglePanel(bool left)
+    {
+        if (left)
+        {
+            _showLeftPanel = !_showLeftPanel;
+            _showRightPanel = false;
+        }
+        else
+        {
+            _showRightPanel = !_showRightPanel;
+            _showLeftPanel = false;
+        }
+    }
+
+    private void CloseAllPanels()
+    {
+        _showLeftPanel = false;
+        _showRightPanel = false;
+    }
     private string _romId = "";
     private int _canvasScale = 0;
     private string _aspectRatio = "8:7";

@@ -184,6 +184,8 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **上下两层布局**：`emulator-shell` → `emulator-upper`（LeftPanel + Canvas + RightPanel）+ `emulator-lower`（ControlBar）
 - **左侧面板**（LeftPanel）：单机=RomList（可切 ROM），联机=房间信息卡片+RomList（非房主只读）
 - **右侧面板**（RightPanel）：单机=SaveStatePanel（卡片网格 10 槽位，CRT 缩略图 + 底部固定存档/读档/删除按钮），联机=PlayerList+ChatPanel（标签切换）
+- **移动端面板**: ≤768px 时左右面板默认滑出屏幕（`transform: translateX(-100%/100%)`），通过 ControlBar 的 📋/💾 按钮切换显隐。`panel-open` CSS 类滑入，展开时显示半透明遮罩（`.panel-backdrop`），点击遮罩关闭
+- **移动端检测**: `_isMobile = window.innerWidth < 768`
 - **模式检测**：`?room=` 参数 → Multiplayer；`NesHost.IsRomLoaded` → Single
 - **输入路由**：单机→`NesHost.SetControllerState`，联机→`RoomService.ProcessPlayerInput`
 - **帧来源**：单机→`NesHost.OnFrameReady`（本地 NESRunner），联机→`RoomService.OnFrameReady`→`NESInstanceManager.GetRunner().GetFramePixels()`
@@ -204,15 +206,18 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 
 ### 用户系统（已实现）
 
-- **UserService** (Scoped) — `CurrentUserName`(默认"Default")、`InitializeFromCookie()`(HMAC)、`SwitchTo/Create/ChangePin/Delete/GetAllUsers`、`OnUserChanged` 事件
-- **CookieSigner** — HMACSHA256 签名/验证（`nes_user` Cookie）
-- **UserPinHasher** — `SHA256(PIN+":"+userName)`，5 次失败锁定 5 分钟
+- **UserService** (Scoped) — `CurrentUserName`(默认"Default")、`InitializeFromCookie(cookieValue, deviceId)`(HMAC + 设备关联)、`SwitchTo/Create/ChangePin/Delete/GetAllUsers`、`OnUserChanged` 事件
+- **CookieSigner** — HMACSHA256 签名/验证（固定密钥 `"YXS-NES-Blazor-CookieSigner-2026"`，Cookie 跨重启有效）
+- **UserPinHasher** — `SHA256(password+":"+userName)`，5 次失败锁定 5 分钟
 - **NesUserContext** — `AsyncLocal<string?>` 隐式传递 userName 给 Singleton 服务（NESRunner Tick/Dispose 设置，SupporterImpl 读取）
+- **设备隔离**: UserInfo 含 `DeviceIds` 字段（`List<string>`），`nes_device` Cookie 持久化设备 GUID。`GetAllUsers()` 仅返回当前设备登录过的用户 + Default。`SwitchTo`/`Create` 成功时自动注册设备关联。Default 用户不记录设备信息，全局共享
+- **创建/登录分离**: UserSelector 列表视图底部双按钮——"登录已有用户"（左）、"注册新用户"（右）。注册时名称已存在仅提示"用户已存在"，不透露密码保护状态。登录时需输入名称+密码
 - **配置跟随**: `IConfigurationService.LoadUserConfig(userName)` — 读取 `data/users/{userName}/config.json`，**字段级原地复制**到 `_config`（不替换引用，Core 层自动感知）
 - **ROM 收藏/历史**: `IRomStorageService` 新增 `GetFavorites/AddFavorite/RemoveFavorite/IsFavorite` + `GetPlayHistory/AddPlayHistory`（`data/users/{userName}/rom_favorites.json`、`rom_history.json`）
-- **Cookie 自动登录**: `MainLayout.razor` 注入 `UserService` + `IHttpContextAccessor`，`OnInitialized` 中 `InitializeFromCookie("nes_user")` — HMAC 验证失败自动回退 Default
-- **用户切换配置热加载**: `Emulator.razor` 订阅 `UserService.OnUserChanged` → `ConfigService.LoadUserConfig(userName)`
-- **UserInfo** 模型 — `Models/User/UserInfo.cs`；**PlayHistoryEntry** — `Models/Storage/PlayHistoryEntry.cs`；**EmulatorMode** — `Web/Models/EmulatorMode.cs`（None/Single/Multiplayer）
+- **Cookie 自动登录**: `MainLayout.razor` 注入 `UserService` + `IHttpContextAccessor`，`OnInitialized` 中读取 `nes_user` + `nes_device` Cookie → `InitializeFromCookie(cookieValue, deviceId)`。设备 Cookie 首次渲染写入浏览器
+- **用户切换配置热加载**: `Emulator.razor` / `NavUserButton` 订阅 `UserService.OnUserChanged` → `ConfigService.LoadUserConfig(userName)`
+- **UserInfo** 模型 — `Models/User/UserInfo.cs`（含 `DeviceIds`）；**PlayHistoryEntry** — `Models/Storage/PlayHistoryEntry.cs`；**EmulatorMode** — `Web/Models/EmulatorMode.cs`（None/Single/Multiplayer）
+- **UI 文案**: 用户界面统一使用"密码"替代"PIN码"，内部代码命名不变
 
 ### 存档系统（v2.0 已实现）
 
@@ -241,11 +246,19 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 * `SupporterImpl.CurrentRomId` 仅 NES 构造期间使用，受 NESRunner 静态 `_createLock` + finally 释放 + 锁内通过 `SupporterImpl` cast 设置
 * 存/读档通过 Scoped `INESHostService.CurrentRomId` 定位 ROM，不依赖 Singleton `_supporter.CurrentRomId`
 * EmulatorHub/AutoSaveService 从 `_nesHost.CurrentRomId` + `_userService.CurrentUserName` 获取上下文
-* `WebSoundDataBuffer` 使用有界 `Channel<byte>`（4096, DropOldest, SPSC）
+* `WebSoundDataBuffer` 使用有界 `Channel<byte>`（4096, DropOldest, SPSC），**每 NESRunner 独立创建**
 * `InputPollingService` 使用 `ConcurrentDictionary` 按 ConnectionId 隔离
 * **Singleton 不能注入 Scoped 依赖**。SaveStateService 通过调用方传 `userName`；SupporterImpl 通过 `NesUserContext.Current` (AsyncLocal) 获取 userName
 * 联机 `PlayerInputState.ButtonFlags` 为 `volatile uint`（x64 原子读写）
 * `RoomService._connToRoom` 为 `ConcurrentDictionary<string, string>`（O(1) 连接→房间查找）
+
+### 多实例隔离 ⚠️
+
+多设备同时单机游戏时需注意 Core 层静态状态：
+- **APU**: `APU.cs` 的 HPF 状态变量 `tmp` 已改为**实例字段**（修复前为 `static`，多实例共享导致音频互相污染产生沙沙声）
+- **`_createLock`**: NESRunner 静态 `SemaphoreSlim(1,1)` 序列化 NES 构造，保护 `GameOption`/`CurrentRomId` 全局状态
+- 音频/帧管线（WebSoundDataBuffer → AudioLoopService → EmulatorHub）全部 Scoped，每电路独立
+- 客户端 AudioContext 每浏览器标签页独立，无跨标签通信
 
 ### 日志
 
@@ -274,7 +287,23 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **Tab 禁用**: `Tab` 加入 `preventDefault` 列表，阻止浏览器焦点流转
 - **用户切换**: `ConfigurationService.CopyConfigFields` 包含 `webKeyMap` 字段复制
 
-### 重要约定
+### UI 设计系统（NES 复古像素风）
+
+所有弹窗和面板遵循 NES CRT 显示器隐喻：
+- **CSS 变量**: `app.css` 的 `:root` 定义了 `--nes-darkest`、`--nes-dark`、`--nes-panel`、`--nes-red`、`--nes-gold`、`--nes-cream`、`--nes-font-display` 等令牌
+- **弹窗外壳**: `.modal-custom` 3px 粗面板框 + 红色辉光 + CRT 内阴影。标题 `.modal-custom-header` 使用 `Press Start 2P` 像素字体 + 底部 2px 红色卡带条纹
+- **表单屏幕**: `.user-form-screen` — 4px 像素粗框 + CRT 内发光 + 扫描线伪元素，包裹注册/登录表单区。大号名字输入框 `.user-form-input-name` 1.2rem 等宽字体
+- **按钮**: `.nes-btn-user-primary` 3D 按压效果（`box-shadow` 底部阴影 → `:active` 时 `translateY` 下沉）。`.user-create-btn` 实心面板底色
+- **重连弹窗**: `ReconnectModal` 使用像素字体标题 + 像素方块闪烁动画 + NES 红色按钮 + CRT 扫描线
+- **设置页 CRT**: `.settings-crt` 使用 `overflow-y: auto`（非 `overflow: hidden`），确保长内容可滚动
+
+### 移动端适配要点
+
+- **NavMenu**: 汉堡菜单使用 Blazor 原生 `@onclick` 切换（非 Bootstrap JS `data-bs-toggle`），展开时显示遮罩层点击关闭
+- **Settings 标签**: ≤768px 时水平排列，`flex: 1 1 0` 等宽均分，无横向滚动
+- **设置内容区**: 移动端 `.settings-content` 设 `max-height: none; overflow-y: visible`，页面自然滚动
+- **ROM 库网格**: 所有断点使用 `repeat(auto-fill, minmax(Xpx, 1fr))`（非固定列数），卡片宽度自适应屏幕
+- **启动地址**: `launchSettings.json` 使用 `http://0.0.0.0:5279`，局域网内设备可通过本机 IP 访问
 
 ### 重要约定
 

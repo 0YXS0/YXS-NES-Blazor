@@ -33,6 +33,9 @@
     /// <summary>SSR 预渲染阶段检测到的无效 Cookie 标志（OnAfterRenderAsync 中清除浏览器端）</summary>
     private bool _hasInvalidCookie;
 
+    /// <summary>设备标识（来自 nes_device Cookie 或新生成的 GUID）</summary>
+    private string _deviceId = "";
+
     /// <summary>PersistentComponentState 订阅（需在 Dispose 中释放）</summary>
     private PersistingComponentStateSubscription _persistSubscription;
 
@@ -44,18 +47,23 @@
         // ★ 优先从 PersistentComponentState 恢复 SSR 阶段持久化的 Cookie 值
         //    解决 SSR/Circuit 两个独立实例间的状态丢失问题
         string? cookieValue;
+        string? deviceId;
+
         if (!AppState.TryTakeFromJson<string>("nes_cookie", out var persisted))
         {
             // SSR 阶段：PersistentComponentState 中没有数据，从 HttpContext 读取
             cookieValue = HttpContextAccessor.HttpContext?.Request.Cookies["nes_user"];
+            deviceId = HttpContextAccessor.HttpContext?.Request.Cookies["nes_device"];
 
             // 在 SSR 阶段注册持久化回调（仅当 Cookie 非空时）
-            if (!string.IsNullOrEmpty(cookieValue))
+            if (!string.IsNullOrEmpty(cookieValue) || !string.IsNullOrEmpty(deviceId))
             {
                 var captured = cookieValue;
+                var capturedDevice = deviceId;
                 _persistSubscription = AppState.RegisterOnPersisting(() =>
                 {
                     AppState.PersistAsJson("nes_cookie", captured);
+                    AppState.PersistAsJson("nes_device", capturedDevice ?? "");
                     return Task.CompletedTask;
                 });
             }
@@ -64,9 +72,13 @@
         {
             // Circuit 阶段：成功恢复 SSR 持久化的 Cookie 值
             cookieValue = persisted;
+            AppState.TryTakeFromJson<string>("nes_device", out deviceId);
         }
 
-        UserService.InitializeFromCookie(cookieValue);
+        // 若无设备 ID，生成新 GUID
+        _deviceId = !string.IsNullOrEmpty(deviceId) ? deviceId : Guid.NewGuid().ToString("N");
+
+        UserService.InitializeFromCookie(cookieValue, _deviceId);
 
         // 检测无效 Cookie：有值但回退到 Default = 签名验证失败
         _hasInvalidCookie = !string.IsNullOrEmpty(cookieValue)
@@ -76,6 +88,17 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
+
+        // ★ 确保设备 Cookie 写入浏览器（1 年有效）
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("eval",
+                "document.cookie = 'nes_device=' + encodeURIComponent('" + _deviceId + "') + ';path=/;max-age=31536000;SameSite=Lax'");
+        }
+        catch
+        {
+            // JS 互操作失败时忽略
+        }
 
         // ★ 清除浏览器端无效 Cookie，终止"验证失败→日志→再次失败"的无限循环
         if (_hasInvalidCookie)

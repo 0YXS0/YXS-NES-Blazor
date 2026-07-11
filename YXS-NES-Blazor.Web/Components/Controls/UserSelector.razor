@@ -1,4 +1,4 @@
-@* 用户选择弹窗 — 用户列表 + 创建用户 + PIN 验证，三视图切换 *@
+@* 用户选择弹窗 — 用户列表 + 注册 + 登录 + 密码验证 *@
 @inject UserService UserService
 
 @if (Visible)
@@ -10,8 +10,9 @@
                 <h6>
                     @(_view switch
                     {
-                        ViewMode.Create => "＋ 创建新用户",
-                        ViewMode.PinInput => $"🔒 输入 PIN — {_selectedUserName}",
+                        ViewMode.Register => "＋ 注册新用户",
+                        ViewMode.Login => "🔑 登录已有用户",
+                        ViewMode.PinInput => $"🔒 输入密码 — {_selectedUserName}",
                         _ => "👤 选择用户"
                     })
                 </h6>
@@ -20,137 +21,186 @@
 
             @* ── 内容区（根据视图切换）── *@
             <div class="modal-custom-body user-selector-body">
+                <div class="user-selector-scanlines" aria-hidden="true"></div>
                 @switch (_view)
                 {
                     case ViewMode.List:
                         @* ── 用户列表 ── *@
-                        foreach (var user in _users)
-                        {
-                            var locked = IsUserLocked(user);
-                            var current = IsCurrentUser(user.Name);
-                            <div class="user-list-item @(current ? "current" : "") @(locked ? "locked" : "")"
-                                 @onclick="() => HandleSelectUser(user)"
-                                 @key="user.Name"
-                                 role="button" tabindex="0">
-                                <span class="user-item-icon">@GetUserIcon(user)</span>
-                                <div class="user-item-info">
-                                    <div>
-                                        <span class="user-item-name">@user.Name</span>
-                                        @if (current)
-                                        {
-                                            <span class="user-item-badge current-badge">当前</span>
-                                        }
-                                        else if (locked)
-                                        {
-                                            <span class="user-item-badge locked-badge">已锁定</span>
-                                        }
-                                    </div>
-                                    <div class="user-item-meta">
-                                        @if (locked)
-                                        {
-                                            <span class="lockout-timer">@GetPinStatus(user)</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="pin-status">@GetPinStatus(user)</span>
-                                        }
-                                        <span> · 创建于 @user.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</span>
-                                    </div>
-                                </div>
-                            </div>
-                        }
+                        <p class="user-form-desc">— 选择一个用户 —</p>
                         @if (_users.Count == 0)
                         {
-                            <div style="text-align:center; padding:2rem; color:var(--nes-cream-muted);">
-                                暂无用户
-                            </div>
+                            <div class="user-list-empty">暂无用户</div>
+                        }
+                        else
+                        {
+                            foreach (var user in _users)
+                            {
+                                var locked = IsUserLocked(user);
+                                var current = IsCurrentUser(user.Name);
+                                <div class="user-list-item @(current ? "current" : "") @(locked ? "locked" : "")"
+                                     @onclick="() => HandleSelectUser(user)"
+                                     @key="user.Name"
+                                     role="button" tabindex="0">
+                                    <span class="user-item-icon">@GetUserIcon(user)</span>
+                                    <div class="user-item-info">
+                                        <div>
+                                            <span class="user-item-name">@user.Name</span>
+                                            @if (current)
+                                            {
+                                                <span class="user-item-badge current-badge">当前</span>
+                                            }
+                                            else if (locked)
+                                            {
+                                                <span class="user-item-badge locked-badge">已锁定</span>
+                                            }
+                                        </div>
+                                        <div class="user-item-meta">
+                                            @if (locked)
+                                            {
+                                                <span class="lockout-timer">@GetPinStatus(user)</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="pin-status">@GetPinStatus(user)</span>
+                                            }
+                                            <span> · 创建于 @user.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
                         }
                         break;
 
-                    case ViewMode.Create:
-                        @* ── 创建用户表单 ── *@
+                    case ViewMode.Register:
+                        @* ── 注册新用户 ── *@
                         <button class="user-form-back" @onclick="SwitchToList">
                             <span>←</span> <span>返回用户列表</span>
                         </button>
 
-                        <div class="user-form-group">
-                            <label class="user-form-label">用户名称</label>
-                            <input class="user-form-input @(HasCreateError ? "input-error" : "")"
+                        <div class="user-form-screen">
+                            <p class="user-form-desc">— 输入新用户的名字 —</p>
+
+                            <input class="user-form-input-name @(HasCreateError ? "input-error" : "")"
                                    type="text"
                                    @bind="_newName"
                                    @bind:event="oninput"
-                                   placeholder="输入用户名..."
+                                   placeholder="你的名字..."
                                    maxlength="32"
-                                   @onkeydown="HandleCreateKeyDown"
+                                   @onkeydown="HandleRegisterKeyDown"
                                    autofocus />
                             <div class="user-form-hint">
-                                允许字母、数字、中文、下划线、连字符，1-32 字符
+                                字母、数字、中文、下划线、连字符，1-32 字符
                             </div>
-                        </div>
 
-                        <div class="user-form-group">
+                            <hr class="user-form-divider" />
+
                             <label class="user-form-label">
-                                PIN 码 <span class="optional">(可选)</span>
+                                设定密码 <span class="optional">(可选)</span>
                             </label>
                             <input class="user-form-input @(HasPinMismatch ? "input-error" : "")"
                                    type="password"
-                                   inputmode="numeric"
-                                   pattern="[0-9]*"
                                    @bind="_newPin"
                                    @bind:event="oninput"
-                                   placeholder="留空则不设置 PIN"
+                                   placeholder="留空则不设置密码"
                                    maxlength="16" />
                             <div class="user-form-hint">
-                                仅数字 0-9，4-16 位；留空则无 PIN 保护
+                                4-16 位；留空则无密码保护
                             </div>
-                        </div>
 
-                        @if (!string.IsNullOrEmpty(_newPin))
-                        {
-                            <div class="user-form-group">
-                                <label class="user-form-label">确认 PIN</label>
+                            @if (!string.IsNullOrEmpty(_newPin))
+                            {
                                 <input class="user-form-input @(HasPinMismatch ? "input-error" : "")"
                                        type="password"
-                                       inputmode="numeric"
-                                       pattern="[0-9]*"
                                        @bind="_newPinConfirm"
                                        @bind:event="oninput"
-                                       placeholder="再次输入 PIN"
-                                       maxlength="16" />
-                            </div>
-                        }
+                                       placeholder="再次输入密码"
+                                       maxlength="16"
+                                       style="margin-top:0.5rem;" />
+                            }
 
-                        @if (!string.IsNullOrEmpty(_createError))
-                        {
-                            <div class="user-form-error">
-                                <span>⚠</span> <span>@_createError</span>
-                            </div>
-                        }
+                            @if (!string.IsNullOrEmpty(_createError))
+                            {
+                                <div class="user-form-error" style="margin-top:0.75rem;">
+                                    <span>⚠</span> <span>@_createError</span>
+                                </div>
+                            }
 
-                        <div class="user-form-actions">
-                            <button class="nes-btn-user-secondary" @onclick="SwitchToList">取消</button>
-                            <button class="nes-btn-user-primary" @onclick="HandleCreate"
-                                    disabled="@string.IsNullOrWhiteSpace(_newName)">
-                                创建
-                            </button>
+                            <div class="user-form-actions">
+                                <button class="nes-btn-user-secondary" @onclick="SwitchToList">取消</button>
+                                <button class="nes-btn-user-primary" @onclick="HandleRegister"
+                                        disabled="@string.IsNullOrWhiteSpace(_newName)">
+                                    ▶ 注册
+                                </button>
+                            </div>
+                        </div>
+                        break;
+
+                    case ViewMode.Login:
+                        @* ── 登录已有用户 ── *@
+                        <button class="user-form-back" @onclick="SwitchToList">
+                            <span>←</span> <span>返回用户列表</span>
+                        </button>
+
+                        <div class="user-form-screen">
+                            <p class="user-form-desc">— 输入你的名字和密码 —</p>
+
+                            <input class="user-form-input-name @(HasCreateError ? "input-error" : "")"
+                                   type="text"
+                                   @bind="_newName"
+                                   @bind:event="oninput"
+                                   placeholder="用户名..."
+                                   maxlength="32"
+                                   @onkeydown="HandleLoginKeyDown"
+                                   autofocus />
+
+                            <hr class="user-form-divider" />
+
+                            <input class="user-form-input @(!string.IsNullOrEmpty(_loginError) ? "input-error" : "")"
+                                   type="password"
+                                   @bind="_loginPassword"
+                                   @bind:event="oninput"
+                                   placeholder="输入密码"
+                                   maxlength="16"
+                                   disabled="@_pinLocked"
+                                   style="text-align:center; font-family:'Courier New',monospace; font-size:1.05rem;" />
+
+                            @if (_pinLocked)
+                            {
+                                <div class="pin-locked-message" style="margin-top:0.75rem;">
+                                    <span>⏳</span>
+                                    <span>密码已锁定，请 <span class="lockout-countdown">@FormatLockout()</span> 后重试</span>
+                                </div>
+                            }
+                            else if (!string.IsNullOrEmpty(_loginError) || !string.IsNullOrEmpty(_createError))
+                            {
+                                <div class="user-form-error" style="margin-top:0.5rem;">
+                                    <span>⚠</span> <span>@(_loginError ?? _createError)</span>
+                                </div>
+                            }
+
+                            <div class="user-form-actions">
+                                <button class="nes-btn-user-secondary" @onclick="SwitchToList">取消</button>
+                                <button class="nes-btn-user-primary" @onclick="HandleLogin"
+                                        disabled="@(_pinLocked || string.IsNullOrWhiteSpace(_newName))">
+                                    ▶ 登录
+                                </button>
+                            </div>
                         </div>
                         break;
 
                     case ViewMode.PinInput:
-                        @* ── PIN 输入 ── *@
+                        @* ── 密码输入 ── *@
                         <button class="user-form-back" @onclick="BackToList">
                             <span>←</span> <span>返回用户列表</span>
                         </button>
 
-                        <div class="pin-input-area">
-                            <p class="pin-input-label">
-                                请输入 <span class="pin-target-name">@_selectedUserName</span> 的 PIN 码
+                        <div class="user-form-screen">
+                            <p class="user-form-desc">
+                                输入 <span style="color:var(--nes-gold);">@_selectedUserName</span> 的密码
                             </p>
 
                             <input class="pin-input-field @(!string.IsNullOrEmpty(_pinError) ? "input-error" : "")"
                                    type="password"
-                                   inputmode="numeric"
-                                   pattern="[0-9]*"
                                    maxlength="16"
                                    placeholder="****"
                                    @bind="_pinInput"
@@ -161,14 +211,14 @@
 
                             @if (_pinLocked)
                             {
-                                <div class="pin-locked-message">
+                                <div class="pin-locked-message" style="margin-top:0.5rem;">
                                     <span>⏳</span>
-                                    <span>PIN 已锁定，请 <span class="lockout-countdown">@FormatLockout()</span> 后重试</span>
+                                    <span>密码已锁定，请 <span class="lockout-countdown">@FormatLockout()</span> 后重试</span>
                                 </div>
                             }
                             else if (!string.IsNullOrEmpty(_pinError))
                             {
-                                <div class="pin-error">
+                                <div class="pin-error" style="margin-top:0.5rem;">
                                     <span>⚠</span>
                                     <span>@_pinError</span>
                                 </div>
@@ -178,7 +228,7 @@
                                 <button class="nes-btn-user-secondary" @onclick="BackToList">取消</button>
                                 <button class="nes-btn-user-primary" @onclick="HandlePinConfirm"
                                         disabled="@(_pinLocked || string.IsNullOrEmpty(_pinInput))">
-                                    确认
+                                    ▶ 确认
                                 </button>
                             </div>
                         </div>
@@ -189,9 +239,12 @@
             @* ── 底部操作栏（仅在 List 视图）── *@
             @if (_view == ViewMode.List)
             {
-                <div class="user-create-area">
-                    <button class="user-create-btn" @onclick="SwitchToCreate">
-                        <span>＋</span> <span>创建新用户</span>
+                <div class="user-create-area" style="display:flex; gap:0.5rem;">
+                    <button class="user-create-btn" @onclick="SwitchToLogin" style="flex:1;">
+                        <span>🔑</span> <span>登录已有用户</span>
+                    </button>
+                    <button class="user-create-btn" @onclick="SwitchToRegister" style="flex:1;">
+                        <span>＋</span> <span>注册新用户</span>
                     </button>
                 </div>
             }
@@ -201,7 +254,7 @@
 
 @code {
     // ── 视图枚举 ──
-    private enum ViewMode { List, Create, PinInput }
+    private enum ViewMode { List, Register, Login, PinInput }
 
     // ── 参数 ──
     [Parameter] public bool Visible { get; set; }
@@ -215,13 +268,17 @@
     private List<UserInfo> _users = new();
     private string _selectedUserName = "";
 
-    // 创建表单
+    // 注册/登录表单
     private string _newName = "";
     private string _newPin = "";
     private string _newPinConfirm = "";
     private string? _createError;
 
-    // PIN 验证
+    // 登录专用
+    private string _loginPassword = "";
+    private string? _loginError;
+
+    // 密码验证（列表点击 + PinInput 视图共用）
     private string _pinInput = "";
     private string? _pinError;
     private bool _pinLocked;
@@ -238,12 +295,7 @@
         if (Visible)
         {
             _view = ViewMode.List;
-            _pinInput = "";
-            _pinError = null;
-            _createError = null;
-            _newName = "";
-            _newPin = "";
-            _newPinConfirm = "";
+            ResetAuthForm();
             LoadUsers();
         }
     }
@@ -289,9 +341,9 @@
             var formatted = ts.TotalMinutes >= 1
                 ? $"{(int)ts.TotalMinutes} 分 {ts.Seconds} 秒"
                 : $"{sec} 秒";
-            return $"PIN 已锁定，剩余 {formatted}";
+            return $"密码已锁定，剩余 {formatted}";
         }
-        return string.IsNullOrEmpty(p.PinHash) ? "无 PIN 保护" : "有 PIN 保护";
+        return string.IsNullOrEmpty(p.PinHash) ? "无密码保护" : "有密码保护";
     }
 
     private async Task HandleSelectUser(UserInfo user)
@@ -319,16 +371,33 @@
         }
     }
 
-    private void SwitchToCreate()
+    private void SwitchToRegister()
     {
-        _view = ViewMode.Create;
+        _view = ViewMode.Register;
+        ResetAuthForm();
+    }
+
+    private void SwitchToLogin()
+    {
+        _view = ViewMode.Login;
+        ResetAuthForm();
+    }
+
+    private void ResetAuthForm()
+    {
         _newName = "";
         _newPin = "";
         _newPinConfirm = "";
         _createError = null;
+        _loginPassword = "";
+        _loginError = null;
+        _pinInput = "";
+        _pinError = null;
+        _pinLocked = false;
+        _lockoutSeconds = 0;
     }
 
-    // ═══ Create 视图 ═══
+    // ═══ 注册 + 登录视图 ═══
 
     private void SwitchToList()
     {
@@ -336,16 +405,14 @@
         LoadUsers();
     }
 
-    private async Task HandleCreate()
+    private async Task HandleRegister()
     {
         _createError = null;
         var name = _newName.Trim();
 
-        if (string.IsNullOrEmpty(name))
-        {
-            _createError = "请输入用户名称";
-            return;
-        }
+        if (string.IsNullOrEmpty(name)) return;
+
+        // 名称校验
         if (name.Length > 32)
         {
             _createError = "名称最长 32 字符";
@@ -357,44 +424,110 @@
             return;
         }
 
+        // 检查是否已存在（不透露密码保护状态）
+        if (UserService.GlobalUserExists(name))
+        {
+            _createError = "用户已存在";
+            return;
+        }
+
         string? pin = null;
         if (!string.IsNullOrEmpty(_newPin))
         {
             if (_newPin.Length < 4)
             {
-                _createError = "PIN 码至少需要 4 位数字";
+                _createError = "密码至少需要 4 位";
                 return;
             }
             if (_newPin != _newPinConfirm)
             {
-                _createError = "两次输入的 PIN 不一致";
+                _createError = "两次输入的密码不一致";
                 return;
             }
             pin = _newPin;
         }
 
         var result = await UserService.Create(name, pin);
+
+        switch (result)
+        {
+            case UserResult.Success:
+                await UserService.SwitchTo(name);
+                await OnUserChanged.InvokeAsync();
+                await HandleClose();
+                break;
+            case UserResult.NameTaken:
+                _createError = "用户已存在";
+                break;
+            case UserResult.InvalidName:
+                _createError = "仅允许字母、数字、中文、下划线、连字符";
+                break;
+            default:
+                _createError = "注册失败，请重试";
+                break;
+        }
+    }
+
+    private async Task HandleLogin()
+    {
+        _loginError = null;
+        _createError = null;
+        var name = _newName.Trim();
+
+        if (string.IsNullOrEmpty(name)) return;
+
+        // 检查用户是否存在
+        var targetUser = UserService.GetGlobalUser(name);
+        if (targetUser == null)
+        {
+            _loginError = "用户不存在";
+            return;
+        }
+
+        // 有密码保护则需要输入密码
+        if (targetUser.PinHash != null && string.IsNullOrEmpty(_loginPassword))
+        {
+            _loginError = "请输入密码";
+            return;
+        }
+
+        var pin = targetUser.PinHash != null ? _loginPassword : null;
+        var result = await UserService.SwitchTo(name, pin);
+
         switch (result)
         {
             case UserResult.Success:
                 await OnUserChanged.InvokeAsync();
                 await HandleClose();
                 break;
-            case UserResult.NameTaken:
-                _createError = "该名称已被使用";
+            case UserResult.InvalidPin:
+                _loginError = "密码不正确，请重试";
+                _loginPassword = "";
                 break;
-            case UserResult.InvalidName:
-                _createError = "仅允许字母、数字、中文、下划线、连字符";
+            case UserResult.PinLocked:
+                _loginError = null;
+                _pinLocked = true;
+                _lockoutSeconds = 300;
+                _ = RunLockoutTimer();
+                break;
+            case UserResult.NotFound:
+                _loginError = "用户不存在";
                 break;
             default:
-                _createError = "创建失败，请重试";
+                _loginError = "登录失败，请重试";
                 break;
         }
     }
 
-    private async Task HandleCreateKeyDown(KeyboardEventArgs e)
+    private async Task HandleRegisterKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key == "Enter") await HandleCreate();
+        if (e.Key == "Enter") await HandleRegister();
+        else if (e.Key == "Escape") SwitchToList();
+    }
+
+    private async Task HandleLoginKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await HandleLogin();
         else if (e.Key == "Escape") SwitchToList();
     }
 
@@ -423,7 +556,7 @@
                 await HandleClose();
                 break;
             case UserResult.InvalidPin:
-                _pinError = "PIN 不正确，请重试";
+                _pinError = "密码不正确，请重试";
                 _pinInput = "";
                 break;
             case UserResult.PinLocked:

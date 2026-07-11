@@ -5,40 +5,40 @@
             <span>YXS-NES</span>
         </a>
 
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"
-                aria-controls="navbarNav" aria-expanded="false" aria-label="切换导航">
+        <button class="navbar-toggler" type="button"
+                @onclick="ToggleNav" aria-expanded="@(!_navCollapsed)" aria-label="切换导航">
             <span class="navbar-toggler-icon"></span>
         </button>
 
-        <div class="collapse navbar-collapse" id="navbarNav">
+        <div class="collapse navbar-collapse @NavCollapseClass" id="navbarNav">
             <ul class="navbar-nav me-auto">
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                    <NavLink class="nav-link" href="" Match="NavLinkMatch.All" @onclick="CollapseNav">
                         首页
                     </NavLink>
                 </li>
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="emulator">
+                    <NavLink class="nav-link" href="emulator" @onclick="CollapseNav">
                         模拟器
                     </NavLink>
                 </li>
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="library">
+                    <NavLink class="nav-link" href="library" @onclick="CollapseNav">
                         游戏库
                     </NavLink>
                 </li>
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="lobby">
+                    <NavLink class="nav-link" href="lobby" @onclick="CollapseNav">
                         联机大厅
                     </NavLink>
                 </li>
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="settings">
+                    <NavLink class="nav-link" href="settings" @onclick="CollapseNav">
                         设置
                     </NavLink>
                 </li>
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="about">
+                    <NavLink class="nav-link" href="about" @onclick="CollapseNav">
                         关于
                     </NavLink>
                 </li>
@@ -49,3 +49,25 @@
         </div>
     </div>
 </nav>
+
+@* ── 移动端遮罩：点击菜单外区域关闭导航 ── *@
+@if (!_navCollapsed)
+{
+    <div class="nav-backdrop" @onclick="CollapseNav" @onclick:preventDefault="true"></div>
+}
+
+@code {
+    private bool _navCollapsed = true;
+
+    private string NavCollapseClass => _navCollapsed ? "" : "show";
+
+    private void ToggleNav()
+    {
+        _navCollapsed = !_navCollapsed;
+    }
+
+    private void CollapseNav()
+    {
+        _navCollapsed = true;
+    }
+}

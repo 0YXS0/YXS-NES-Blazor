@@ -23,4 +23,7 @@ public class UserInfo
 
     /// <summary>PIN 锁定到期时间（UTC）。null 表示未锁定</summary>
     public DateTime? LockedUntil { get; set; }
+
+    /// <summary>在此设备上登录过的设备 ID 列表。Default 用户不记录设备信息</summary>
+    public List<string> DeviceIds { get; set; } = new();
 }
