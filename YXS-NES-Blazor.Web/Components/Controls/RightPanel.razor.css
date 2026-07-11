@@ -62,18 +62,8 @@
 /* === 内容区 === */
 .right-panel-content {
     flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
     min-height: 0;
-}
-
-.right-panel-content::-webkit-scrollbar {
-    width: 4px;
-}
-
-.right-panel-content::-webkit-scrollbar-thumb {
-    background: #2a2a2a;
-    border-radius: 2px;
 }
 
 /* === 嵌入组件适配 === */

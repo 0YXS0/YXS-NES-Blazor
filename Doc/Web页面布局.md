@@ -35,7 +35,7 @@
 - **信息密度适中**：采用左右分栏布局（模拟器画面为视觉重心，右侧集中管理功能面板）
 - **按钮设计**：强调按压反馈——正常态微微凸起（底部阴影），按下态下沉（阴影消失 + 位移）
 - **滑块和开关**：统一保持像素感，交互反馈清晰（拖动时色彩变化、刻度线提示）
-- **操作习惯**：既贴合老玩家的实体手柄记忆，也符合现代 Web 可用性标准（键盘快捷键 + 鼠标操作并行）
+- **操作习惯**：既贴合老玩家的实体手柄记忆，也符合现代 Web 可用性标准（鼠标操作并行）
 
 ### 扫描线效果（CSS 参考）
 
@@ -96,12 +96,11 @@
 9. [关于页面 `/about`](#八关于页面-about)
 10. [存档管理弹窗](#九存档管理弹窗)
 11. [弹窗与面板](#十弹窗与面板)
-    - 10.1 [快捷键参考弹窗](#101-快捷键参考弹窗-shortcutreferencemodal)
-    - 10.2 [聊天面板](#102-聊天面板-chatpanel)
-    - 10.3 [错误提示](#103-错误提示-errortoast)
-    - 10.4 [UserSelector 弹窗](#104-userselector-弹窗)
-    - 10.5 [创建 User 弹窗](#105-创建-user-弹窗)
-    - 10.6 [PIN 输入弹窗](#106-pin-输入弹窗)
+    - 10.1 [聊天面板](#101-聊天面板-chatpanel)
+    - 10.2 [错误提示](#102-错误提示-errortoast)
+    - 10.3 [UserSelector 弹窗](#103-userselector-弹窗)
+    - 10.4 [创建 User 弹窗](#104-创建-user-弹窗)
+    - 10.5 [PIN 输入弹窗](#105-pin-输入弹窗)
 12. [移动端适配](#十一移动端适配)
 
 ---
@@ -359,7 +358,6 @@ Emulator.razor
 └── 弹窗 (按需显示)
     ├── SaveManagerModal          # 存档管理弹窗
     ├── SettingsModal             # 快速设置弹窗
-    ├── ShortcutReferenceModal   # 快捷键参考 (F1)
     └── ErrorToast                # 错误提示
 ```
 
@@ -367,17 +365,16 @@ Emulator.razor
 
 | 操作 | 触发方式 | 效果 |
 |------|----------|------|
-| 开始/暂停 | 点击 ▶/⏸ 按钮 或 Space | `NesHost.Pause()/Resume()` |
+| 开始/暂停 | 点击 ▶/⏸ 按钮 | `NesHost.Pause()/Resume()` |
 | 软复位 | 点击 ↺ | `NesHost.SoftReset()` |
 | 硬复位 | 点击 ↻ | `NesHost.Reset()` |
 | 倍速 | 点击速度下拉 | `NesHost.SetSpeedMultiplier(x)` |
 | 缩放 | 点击缩放下拉 | 调整 Canvas CSS 尺寸 |
-| 全屏 | F11 或双击画面 | Fullscreen API |
-| 截图 | F12 或点击 📷 | 下载当前帧 PNG |
-| 存档 | F5 或点击 💾 | `SaveStateService.SaveToSlot()` |
-| 读档 | F7 或点击 📂 | `SaveStateService.LoadFromSlot()` |
-| 切换存档槽 | 数字键 0-9 | 高亮当前槽位 |
-| 快捷键参考 | F1 或 ? | 弹出 ShortcutReferenceModal |
+| 全屏 | 双击画面 | Fullscreen API |
+| 截图 | 点击 📷 | 下载当前帧 PNG |
+| 存档 | 点击 💾 | `SaveStateService.SaveToSlot()` |
+| 读档 | 点击 📂 | `SaveStateService.LoadFromSlot()` |
+| 切换存档槽 | 存档面板点击 | 高亮当前槽位 |
 
 ---
 
@@ -659,7 +656,6 @@ RomLibrary.razor
 │  │  声音     │                                               │ │
 │  │  模拟器   │  画面比例:     [8:7 ▼]                        │ │
 │  │  控制器   │  缩放模式:     [整数倍 ▼]                      │ │
-│  │  快捷键   │  扫描线:       [━━●━━━━━] 75%                  │ │
 │  │          │  滤镜类型:     [无 ▼]                           │ │
 │  │          │  显示FPS:      [✓]                             │ │
 │  │          │  左右裁剪:     [✓]                             │ │
@@ -725,21 +721,6 @@ CRC校验:      [✓]
 玩家2/3/4: (同上，可折叠)
 
 游戏手柄: [自动检测]  当前: 🟢 Xbox Controller
-```
-
-**快捷键设置：**
-```
-开始/暂停:    [Space       ▼]
-软复位:       [F6          ▼]
-硬复位:       [Ctrl+R      ▼]
-存檔:         [F5          ▼]
-讀檔:         [F7          ▼]
-全屏:         [F11         ▼]
-截图:         [F12         ▼]
-快进:         [Tab         ▼]
-快捷键参考:   [F1          ▼]
-上一槽位:     [0-9         ▼]
-下一槽位:     [未绑定      ▼]
 ```
 
 **用户设置 (User)：**
@@ -830,7 +811,6 @@ Settings.razor
 │   ├── 声音
 │   ├── 模拟器
 │   ├── 控制器
-│   ├── 快捷键
 │   └── User            ← ★ 新增
 │
 ├── 右侧内容面板 (根据选中标签切换)
@@ -838,7 +818,6 @@ Settings.razor
 │   ├── AudioConfigPanel.razor
 │   ├── EmulatorConfigPanel.razor
 │   ├── InputConfigPanel.razor
-│   ├── ShortcutConfigPanel.razor
 │   └── UserSettingsPanel.razor  ← ★ 新增
 │
 └── 底部操作栏
@@ -1027,42 +1006,7 @@ SaveManagerModal (弹窗)
 
 ## 十、弹窗与面板
 
-### 10.1 快捷键参考弹窗 (ShortcutReferenceModal)
-
-按 F1 或 ? 键弹出，半透明覆盖在游戏画面上方。
-
-```
-┌─────────────────────────────────────────┐
-│  ⌨ 键盘快捷键                        ✕  │
-├─────────────────────────────────────────┤
-│                                         │
-│  模拟控制                                │
-│  ─────────                               │
-│  Space / ▶⏸     开始 / 暂停              │
-│  F6 / ↺          软复位                  │
-│  Ctrl+R / ↻      硬复位                  │
-│  Tab              快进 (按住)             │
-│                                         │
-│  存档                                    │
-│  ─────────                               │
-│  F5              即时存档                │
-│  F7              即时读档                │
-│  0-9             选择存档槽位            │
-│                                         │
-│  画面                                    │
-│  ─────────                               │
-│  F11 / 双击画面  全屏切换                │
-│  F12             截图                    │
-│                                         │
-│  其他                                    │
-│  ─────────                               │
-│  F1 / ?          此快捷键参考            │
-│  Esc             关闭弹窗                │
-│                                         │
-└─────────────────────────────────────────┘
-```
-
-### 10.2 聊天面板 (ChatPanel)
+### 10.1 聊天面板 (ChatPanel)
 
 ```
 ┌──────────────────────────────┐
@@ -1085,7 +1029,7 @@ SaveManagerModal (弹窗)
 └──────────────────────────────┘
 ```
 
-### 10.3 错误提示 (ErrorToast)
+### 10.2 错误提示 (ErrorToast)
 
 右下角弹出的轻量提示，3 秒后自动消失。
 
@@ -1097,7 +1041,7 @@ SaveManagerModal (弹窗)
 └──────────────────────────────────┘
 ```
 
-### 10.4 UserSelector 弹窗
+### 10.3 UserSelector 弹窗
 
 从导航栏右上角 `[👤 {name} ▾]` 按钮触发，以居中弹窗形式展示所有用户。用于快速切换用户、查看用户信息（有无 PIN 保护、创建时间、锁定状态），以及跳转到创建新用户的流程。
 
@@ -1208,7 +1152,7 @@ UserSelector.razor (弹窗)
 
 ---
 
-### 10.5 创建 User 弹窗
+### 10.4 创建 User 弹窗
 
 从 UserSelector 的 "＋ 创建新 User" 按钮触发。用户输入名称和可选 PIN 码后创建新用户。创建成功后自动切换到新用户。
 
@@ -1277,7 +1221,7 @@ CreateUserModal.razor (弹窗，可内嵌于 UserSelector 或独立)
 
 ---
 
-### 10.6 PIN 输入弹窗
+### 10.5 PIN 输入弹窗
 
 在 UserSelector 中点击有 PIN 保护的用户时弹出的小型居中弹窗。用户输入 PIN 码进行验证。
 
@@ -1453,7 +1397,6 @@ PinInputModal.razor (弹窗)
 | PlayerList | `Controls/PlayerList.razor` | Room |
 | RoomSettingsPanel | `Controls/RoomSettingsPanel.razor` | Room (Host) |
 | FpsOverlay | `Controls/FpsOverlay.razor` | Emulator NESCanvas 内 |
-| ShortcutReferenceModal | (弹窗) | Emulator |
 | ChatPanel | (面板) | Room |
 | CreateRoomModal | (弹窗) | Lobby |
 | SaveManagerModal | (弹窗) | Emulator, Home |

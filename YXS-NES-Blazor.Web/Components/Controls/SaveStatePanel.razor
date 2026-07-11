@@ -1,9 +1,9 @@
-@* 存档面板 — 竖排全部槽位列表 *@
+@* 存档面板 — 卡片网格 2 列 + 底部固定操作栏 *@
 
 <div class="save-state-panel">
     @if (!string.IsNullOrEmpty(RomId))
     {
-        <div class="save-slots-list">
+        <div class="save-slots-grid">
             @for (int i = 0; i < 10; i++)
             {
                 var slotIndex = i;
@@ -12,48 +12,54 @@
                 var isSelected = slotIndex == CurrentSlot;
                 var thumb = slot?.ThumbnailData;
 
-                <div class="save-slot-item @(isSelected ? "selected" : "") @(hasData ? "" : "empty")"
+                <div class="save-slot-card @(isSelected ? "selected" : "") @(!hasData ? "empty" : "")"
                      @onclick="() => OnSlotChange.InvokeAsync(slotIndex)"
                      title="槽位 @slotIndex @(hasData ? slot!.GameName ?? "" : "空")">
-                    @* 缩略图 *@
-                    <div class="save-slot-thumb">
-                        @if (hasData && !string.IsNullOrEmpty(thumb))
+                    <div class="save-slot-card-thumb">
+                        @if (hasData && !string.IsNullOrEmpty(slot!.ThumbnailData))
                         {
-                            <SaveThumbnail @key="@slotIndex" Base64Rgba="thumb" Width="128" Height="112" />
+                            <SaveThumbnail @key="@slotIndex" Base64Rgba="@thumb" Width="128" Height="112" />
                         }
                         else
                         {
-                            <div class="save-slot-thumb-empty">@(hasData ? "💾" : "⬜")</div>
+                            <div class="save-slot-card-placeholder">
+                                <span>@(hasData ? "💾" : "⬜")</span>
+                            </div>
                         }
-                        <span class="save-slot-badge">@slotIndex</span>
+                        <span class="save-slot-card-index">@slotIndex</span>
                     </div>
-
-                    @* 信息区 *@
-                    <div class="save-slot-info">
+                    <div class="save-slot-card-info">
                         @if (hasData)
                         {
-                            <span class="save-slot-name">@(slot!.GameName ?? "未知")</span>
-                            <span class="save-slot-time">@slot.SavedAt.ToString("MM-dd HH:mm")</span>
+                            <span class="save-slot-card-name">@(slot!.GameName ?? "未知")</span>
+                            <span class="save-slot-card-time">@slot.SavedAt.ToString("MM-dd HH:mm")</span>
                         }
                         else
                         {
-                            <span class="save-slot-name empty-text">空槽位</span>
+                            <span class="save-slot-card-name save-slot-card-empty">空槽位</span>
                         }
                     </div>
-
-                    @* 操作按钮 *@
-                    @if (isSelected)
-                    {
-                        <div class="save-slot-actions" @onclick:stopPropagation="true">
-                            <button class="save-slot-btn save-btn-save" @onclick="() => OnSave.InvokeAsync()">💾</button>
-                            <button class="save-slot-btn save-btn-load" @onclick="() => OnLoad.InvokeAsync()"
-                                    disabled="@(!hasData)">📂</button>
-                            <button class="save-slot-btn save-btn-delete" @onclick="() => OnDelete.InvokeAsync(slotIndex)"
-                                    disabled="@(!hasData)" title="删除存档">🗑</button>
-                        </div>
-                    }
                 </div>
             }
+        </div>
+
+        <div class="save-state-footer">
+            <span class="save-footer-indicator">槽位 <strong>@CurrentSlot</strong></span>
+            <span class="save-footer-spacer"></span>
+            <button class="save-footer-btn save-footer-save" @onclick="() => OnSave.InvokeAsync()">
+                💾 存档
+            </button>
+            <button class="save-footer-btn save-footer-load"
+                    disabled="@(Slots.All(s => s.SlotIndex != CurrentSlot))"
+                    @onclick="() => OnLoad.InvokeAsync()">
+                📂 读档
+            </button>
+            <button class="save-footer-btn save-footer-delete"
+                    disabled="@(Slots.All(s => s.SlotIndex != CurrentSlot))"
+                    @onclick="() => OnDelete.InvokeAsync(CurrentSlot)"
+                    title="删除存档">
+                🗑 删除
+            </button>
         </div>
     }
     else

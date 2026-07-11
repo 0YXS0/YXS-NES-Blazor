@@ -96,6 +96,7 @@ public class ConfigurationService : IConfigurationService
     public void ResetToDefaults()
     {
         _config = new EmulatorConfig();
+        SaveConfig();
         _logger.LogInformation("配置已重置为默认值");
     }
 
@@ -177,6 +178,10 @@ public class ConfigurationService : IConfigurationService
         dst.graphics.nGraphicsFilter = src.graphics.nGraphicsFilter;
         dst.graphics.dwDisplayWidth = src.graphics.dwDisplayWidth;
         dst.graphics.dwDisplayHeight = src.graphics.dwDisplayHeight;
+
+        // WebKeyMap
+        foreach (var kv in src.webKeyMap.Player1)
+            dst.webKeyMap.Player1[kv.Key] = kv.Value;
     }
 
     /// <summary>

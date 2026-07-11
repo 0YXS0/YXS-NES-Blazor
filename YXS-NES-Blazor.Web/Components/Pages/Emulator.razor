@@ -79,30 +79,11 @@
                         OnHardReset="HandleHardReset"
                         OnFullscreen="ToggleFullscreen"
                         OnScreenshot="TakeScreenshot"
-                        OnToggleSavePanel="ToggleSavePanel"
                         SpeedMultiplierChanged="OnSpeedMultiplierChanged"
                         ScaleChanged="OnScaleChanged"
                         AspectRatioChanged="OnAspectRatioChanged" />
         }
     </div>
-
-    @* 快捷键参考弹窗 *@
-    @if (_showShortcuts)
-    {
-        <ShortcutReferenceModal OnClose="() => _showShortcuts = false" />
-    }
-
-    @* 存档管理弹窗 *@
-    <SaveManagerModal Visible="_showSaveManager"
-                      RomId="@_romId"
-                      GameName="@(_romInfo?.GameName)"
-                      Slots="@_saveSlots"
-                      CurrentSlot="@_currentSlot"
-                      OnClose="CloseSaveManager"
-                      OnSave="HandleSaveState"
-                      OnLoad="HandleLoadState"
-                      OnSlotChange="s => _currentSlot = s"
-                      OnDelete="HandleDeleteSlot" />
 
     @* 错误提示 *@
     <ErrorToast @ref="_errorToast" />
@@ -133,9 +114,6 @@
     private bool _isPaused;
     private bool _showFps = true;
     private bool _isMobile;
-    private bool _showShortcuts;
-    private bool _showSaveManager;
-    private bool _modalAutoPaused;
     private string _romId = "";
     private int _canvasScale = 0;
     private string _aspectRatio = "8:7";
@@ -305,6 +283,7 @@
             {
                 _isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth < 768");
                 await JS.InvokeVoidAsync("initNesInput", _dotNetRef);
+                await PushKeyMapToJs();
                 await JS.InvokeVoidAsync("startInputPush");
                 await JS.InvokeVoidAsync("startGamepadPolling");
                 await JS.InvokeVoidAsync("initAudio", 48000);
@@ -786,46 +765,6 @@
         await JS.InvokeVoidAsync("downloadScreenshot", _currentFrame, 256, 224);
     }
 
-    // ===== 存档弹窗 =====
-
-    private void CloseSaveManager()
-    {
-        _showSaveManager = false;
-        if (_modalAutoPaused)
-        {
-            _isPaused = false;
-            if (_mode != EmulatorMode.Multiplayer)
-                NesHost.Resume();
-            _modalAutoPaused = false;
-        }
-    }
-
-    private void ToggleSavePanel()
-    {
-        _showSaveManager = !_showSaveManager;
-        if (_showSaveManager)
-        {
-            if (!_isPaused)
-            {
-                _isPaused = true;
-                Interlocked.Exchange(ref _framePending, 0);
-                if (_mode != EmulatorMode.Multiplayer)
-                    NesHost.Pause();
-                _modalAutoPaused = true;
-            }
-        }
-        else
-        {
-            if (_modalAutoPaused)
-            {
-                _isPaused = false;
-                if (_mode != EmulatorMode.Multiplayer)
-                    NesHost.Resume();
-                _modalAutoPaused = false;
-            }
-        }
-    }
-
     // ===== 存档 =====
 
     private void LoadAllSaveSlots()
@@ -863,7 +802,6 @@
                 frameCount: _mode == EmulatorMode.Multiplayer ? 0 : NesHost.FrameCount);
             _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
             LoadAllSaveSlots();
-            CloseSaveManager();
             await InvokeAsync(StateHasChanged);
         }
     }
@@ -904,7 +842,6 @@
             {
                 NesHost.LoadSaveState(data);
             }
-            CloseSaveManager();
         }
     }
 
@@ -919,6 +856,22 @@
     }
 
     // ===== 输入 =====
+
+    /// <summary>将配置中的键位映射序列化为 JSON 并推送到 JS 端（仅在首次初始化时调用）。</summary>
+    private async Task PushKeyMapToJs()
+    {
+        try
+        {
+            var keyMap = ConfigService.GetConfig().webKeyMap.Player1;
+            var json = System.Text.Json.JsonSerializer.Serialize(keyMap);
+            await JS.InvokeVoidAsync("setKeyMap", json);
+        }
+        catch (Exception ex)
+        {
+            // 配置推送失败不影响模拟器运行（JS 端将使用默认映射）
+            System.Diagnostics.Debug.WriteLine($"PushKeyMapToJs failed: {ex.Message}");
+        }
+    }
 
     [JSInvokable]
     public void OnInputChange(uint buttonFlags)
@@ -977,30 +930,6 @@
             _audioResumed = true;
             _ = JS.InvokeVoidAsync("resumeAudio");
         }
-    }
-
-    // ===== 快捷键 =====
-
-    [JSInvokable]
-    public async Task OnKeyDown(string key)
-    {
-        switch (key)
-        {
-            case "Space": TogglePause(); break;
-            case "F5": await HandleSaveState(); break;
-            case "F7": HandleLoadState(); break;
-            case "F6": HandleSoftReset(); break;
-            case "Tab": OnSpeedMultiplierChanged(4); break;
-            case "F1": _showShortcuts = !_showShortcuts; break;
-            case "Escape": CloseSaveManager(); _showShortcuts = false; break;
-            case "F11": ToggleFullscreen(); break;
-            case "F12": TakeScreenshot(); break;
-            default:
-                if (int.TryParse(key, out var slot) && slot >= 0 && slot <= 9)
-                    _currentSlot = slot;
-                break;
-        }
-        StateHasChanged();
     }
 
     // ===== 生命周期 =====

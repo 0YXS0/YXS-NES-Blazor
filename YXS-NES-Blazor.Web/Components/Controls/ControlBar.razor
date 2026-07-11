@@ -8,13 +8,13 @@
             <span class="nes-ctrl-label">控制</span>
             <button class="nes-ctrl-btn @(IsPaused ? "nes-ctrl-play" : "nes-ctrl-pause")"
                     @onclick="OnTogglePause"
-                    title="@(IsPaused ? "开始 (Space)" : "暂停 (Space)")">
+                    title="@(IsPaused ? "开始" : "暂停")">
                 @(IsPaused ? "▶" : "⏸")
             </button>
             <button class="nes-ctrl-btn" @onclick="OnSoftReset"
-                    title="软复位 (F6)">↺</button>
+                    title="软复位">↺</button>
             <button class="nes-ctrl-btn" @onclick="OnHardReset"
-                    title="硬复位 (Ctrl+R)">↻</button>
+                    title="硬复位">↻</button>
         </div>
 
         <span class="nes-ctrl-divider"></span>
@@ -62,11 +62,9 @@
     @* 功能按钮组 *@
     <div class="nes-ctrl-group">
         <button class="nes-ctrl-btn" @onclick="OnFullscreen"
-                title="全屏 (F11 / 双击画面)">🗖</button>
+                title="全屏 (双击画面)">🗖</button>
         <button class="nes-ctrl-btn" @onclick="OnScreenshot"
-                title="截图 (F12)">📷</button>
-        <button class="nes-ctrl-btn" @onclick="OnToggleSavePanel"
-                title="存档管理 (F5)">💾</button>
+                title="截图">📷</button>
     </div>
 
     @* ROM 状态信息条（可通过 ShowRomInfo 控制显隐） *@
@@ -95,8 +93,6 @@
     [Parameter] public EventCallback OnHardReset { get; set; }
     [Parameter] public EventCallback OnFullscreen { get; set; }
     [Parameter] public EventCallback OnScreenshot { get; set; }
-    [Parameter] public EventCallback OnToggleSavePanel { get; set; }
-
     [Parameter] public EventCallback<double> SpeedMultiplierChanged { get; set; }
     [Parameter] public EventCallback<int> ScaleChanged { get; set; }
     [Parameter] public EventCallback<string> AspectRatioChanged { get; set; }

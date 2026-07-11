@@ -35,7 +35,7 @@
         @* 右侧内容区 *@
         <div class="settings-content">
             <div class="settings-crt">
-                <div class="settings-crt-screen">
+                <div class="settings-crt-screen" @key="_resetKey">
                     @switch (_activeTab)
                     {
                         case "video":
@@ -49,9 +49,6 @@
                             break;
                         case "input":
                             <InputConfigPanel />
-                            break;
-                        case "shortcut":
-                            <ShortcutConfigPanel />
                             break;
                         case "user":
                             <UserSettingsPanel OnSwitchUserRequested="OpenUserSelector"
@@ -90,11 +87,11 @@
         ("audio",     "声音",   "🔊"),
         ("emulator",  "模拟器", "⚡"),
         ("input",     "控制器", "🎮"),
-        ("shortcut",  "快捷键", "⌨"),
         ("user",   "用户",   "👤"),
     };
 
     private bool _showUserSelector;
+    private int _resetKey;
 
     private void OpenUserSelector() => _showUserSelector = true;
     private void CloseUserSelector() => _showUserSelector = false;
@@ -111,5 +108,9 @@
     }
 
     private void SaveSettings() => ConfigService.SaveConfig();
-    private void ResetDefaults() => ConfigService.ResetToDefaults();
+    private void ResetDefaults()
+    {
+        ConfigService.ResetToDefaults();
+        _resetKey++;
+    }
 }

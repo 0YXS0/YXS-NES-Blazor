@@ -96,11 +96,11 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 | 页面 | 路由 | 功能 |
 |------|------|------|
 | Home | `/` | 首页/模拟器入口 |
-| Emulator | `/emulator` `/emulator/{romId}` `?room={roomId}` | **统一**模拟器页面：单机模式（本地 NESHostService）+ 联机模式（RoomService 帧循环），上下两层布局 + 三栏面板 |
+| Emulator | `/emulator` `/emulator/{romId}` `?room={roomId}` | **统一**模拟器页面：单机（本地 NESHostService）+ 联机（RoomService 帧循环），三栏布局（左侧 ROM/房间 | 中间 Canvas | 右侧存档管理/玩家列表），底部 ControlBar |
 | RomLibrary | `/library` | ROM 库管理（上传/收藏/历史） |
 | Lobby | `/lobby` | 联机大厅（房间列表/创建/加入，点击跳转 `/emulator?room=xxx`） |
 | Room | `/room/{roomId}` | **兼容重定向** → `/emulator?room={roomId}` |
-| Settings | `/settings` | 全局快捷键/输入配置 |
+| Settings | `/settings` | 输入/视频/音频/模拟器/控制器/用户设置 |
 | About | `/about` | 关于页面 |
 
 **核心控件 (Controls/):**
@@ -109,14 +109,13 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 |------|------|
 | `NESCanvas` | 渲染 NES 帧画面（Canvas 2D，JS 互操作） |
 | `VirtualGamepad` | 虚拟手柄触控/点击输入 |
-| `SaveStatePanel` / `SaveManagerModal` / `SaveThumbnail` | 存档竖排槽位列表（10 项）/ 弹窗管理 / 缩略图 Canvas 渲染 |
-| `ControlBar` | 模拟器控制栏（播放/暂停/重置/倍速等，联机非房主隐藏敏感按钮） |
+| `SaveStatePanel` / `SaveThumbnail` | 存档卡片网格列表（10 项 CRT 缩略图 + 底部固定操作栏：存档/读档/删除）|
+| `ControlBar` | 模拟器控制栏（播放/暂停/复位/倍速等，联机非房主隐藏敏感按钮）|
 | `LeftPanel` [新] | 左侧面板：单机=ROM列表，联机=房间信息+ROM列表 |
 | `RightPanel` [新] | 右侧面板：单机=存档管理，联机=玩家列表+聊天（标签切换） |
 | `RomList` [新] | ROM 列表组件（全部/收藏/最近标签 + 搜索过滤） |
 | `RomUploader` | ROM 文件拖拽上传 |
-| `InputConfigPanel` / `VideoConfigPanel` / `AudioConfigPanel` | 输入/视频/音频配置面板 |
-| `ShortcutConfigPanel` / `ShortcutReferenceModal` | 快捷键配置与参考表 |
+| `InputConfigPanel` / `VideoConfigPanel` / `AudioConfigPanel` | 控制器按键映射（读写 `CfgWebKeyMap`，变更实时持久化）/ 视频/音频配置面板 |
 | `UserSelector` / `UserSettingsPanel` / `NavUserButton` | 用户切换 / PIN 管理 / 导航栏用户按钮 |
 | `PlayerList` / `ChatPanel` | 联机房间玩家列表与聊天 |
 | `FpsOverlay` / `ErrorToast` | FPS 实时叠加层 / 错误 Toast 提示 |
@@ -132,7 +131,7 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 |------|------|
 | `js/emulatorCanvas.js` | Canvas 像素渲染 JS 互操作 |
 | `js/emulatorAudio.js` | Web Audio API 音频流 JS 互操作 |
-| `js/emulatorInput.js` | 键盘/手柄输入捕获 JS 互操作 |
+| `js/emulatorInput.js` | 键盘/手柄输入 + 键位映射动态加载 JS 互操作（setKeyMap, currentKeyMap, Numpad 兼容, Tab 焦点禁用, Button blur） |
 | `js/fullscreen.js` | 全屏 API |
 | `css/app.css` | NES 复古主题（CRT 暗色背景、NES 红/金配色） |
 | `fonts/press-start-2p.woff2` | 自托管像素字体（无 Google Fonts CDN 依赖） |
@@ -184,14 +183,13 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 
 - **上下两层布局**：`emulator-shell` → `emulator-upper`（LeftPanel + Canvas + RightPanel）+ `emulator-lower`（ControlBar）
 - **左侧面板**（LeftPanel）：单机=RomList（可切 ROM），联机=房间信息卡片+RomList（非房主只读）
-- **右侧面板**（RightPanel）：单机=SaveStatePanel（竖排 10 槽位），联机=PlayerList+ChatPanel（标签切换）
+- **右侧面板**（RightPanel）：单机=SaveStatePanel（卡片网格 10 槽位，CRT 缩略图 + 底部固定存档/读档/删除按钮），联机=PlayerList+ChatPanel（标签切换）
 - **模式检测**：`?room=` 参数 → Multiplayer；`NesHost.IsRomLoaded` → Single
 - **输入路由**：单机→`NesHost.SetControllerState`，联机→`RoomService.ProcessPlayerInput`
 - **帧来源**：单机→`NesHost.OnFrameReady`（本地 NESRunner），联机→`RoomService.OnFrameReady`→`NESInstanceManager.GetRunner().GetFramePixels()`
 - **切页暂停/恢复**：`Dispose`→`NesHost.Pause()`；`OnInit`→恢复 `_romId`/`_isPaused`；`OnAfterRender`→暂停时推送最后一帧防黑屏
 - **联机切页保留**：`Dispose` 不退出房间（仅取消事件订阅），`_myConnectionId` 稳定不重置
-- `SaveThumbnail` 缩略图：Uint8Array 方式传递（C# 端 `Convert.FromBase64String`，JS `imgData.data.set()`），`SaveStatePanel` 每项加 `@key`
-
+- `SaveThumbnail` 缩略图：Uint8Array 方式传递（C# 端 `Convert.FromBase64String`，JS `imgData.data.set()`），`SaveStatePanel` 卡片网格每项加 `@key`
 ### 联机架构（Phase 4，8/9 完成）
 
 - **INESInstanceManager / NESInstanceManager** (Singleton) — `ConcurrentDictionary<string, NESRunner>` 管理房间级 NESRunner
@@ -223,7 +221,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **旧格式迁移**: `data/state/{romId}_slot{n}.vns` → `data/state/Default/{romId}/`，启动时一次性执行（`.migrated_v2` 标记）
 - **原子写入**: `Utilities/AtomicFileWriter.cs` 应用于所有存档操作（写 .tmp + File.Move）
 - `ISaveStateService` 所有方法含 `userName` 参数。SaveStateService 为 Singleton——调用方传 userName，不注入 Scoped 依赖
-- **SaveStatePanel**: 竖排 10 槽位列表（含缩略图+删除按钮），缩略图由 `GenerateThumbnail`（128×112 RGBA→base64）→`SaveThumbnail`（Uint8Array 方式渲染）
+- **SaveStatePanel**: 卡片网格 10 槽位（CRT 缩略图 + 底部固定操作栏），缩略图由 `GenerateThumbnail`（128×112 RGBA→base64）→`SaveThumbnail`（Uint8Array 方式渲染）
 
 ### 工具类（Server/Utilities/）
 
@@ -263,6 +261,20 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - `ShortSourceContextEnricher` 简化 `{SourceContext}` 为类名
 - `LogCleanupHostedService`（IHostedService）每 6 小时清理 rooms(7d)/single(3d) 过期目录
 - `Web/GlobalUsings.cs` 含 `global using Serilog; Serilog.Context; Serilog.Events;`
+### 按键映射系统（Web 运行时）
+
+`CfgWebKeyMap`（Core 层新增）替代了废弃的 `CfgShortCut`，存储 NES 按钮名 → 浏览器 `KeyboardEvent.code` 字符串映射。
+
+- **配置层**: `CfgWebKeyMap.Player1` — `Dictionary<string,string>`，默认 WASD 方向 + K/J AB + Enter START + Shift SELECT
+- **UI 层**: `InputConfigPanel.razor` — `@onchange` 绑定下拉框修改键位，立即通过 `Config.UpdateConfig()` 持久化到 `emulator.json` → `webKeyMap` 字段
+- **JS 桥接**: `Emulator.razor` 初始化时调用 `PushKeyMapToJs()` → 序列化 Player1 → `window.setKeyMap(json)` → JS 反转为 `KeyboardEvent.code → NES按钮` 并存入 `currentKeyMap`
+- **运行时**: `emulatorInput.js` keydown handler 查询 `currentKeyMap[key]`（代替已删除的硬编码 `defaultKeyMap`），未匹配时回退到 `defaultKeyMap`
+- **Numpad 兼容**: `setKeyMap()` 自动补充 `NumpadEnter→START`、`Numpad8/2/4/6→方向键`
+- **焦点保护**: keydown 时若 `activeElement` 为 BUTTON 则先 `blur()` 再处理输入，防止 Enter/Space 触发按钮点击
+- **Tab 禁用**: `Tab` 加入 `preventDefault` 列表，阻止浏览器焦点流转
+- **用户切换**: `ConfigurationService.CopyConfigFields` 包含 `webKeyMap` 字段复制
+
+### 重要约定
 
 ### 重要约定
 

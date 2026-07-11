@@ -1,5 +1,6 @@
 @* 控制器设置面板 — NES 复古风格 *@
 @inject IConfigurationService Config
+@implements IDisposable
 
 <div class="nes-settings-section">
     <h3 class="nes-section-title">
@@ -15,10 +16,12 @@
         {
             <div class="nes-keymap-item">
                 <span class="nes-keymap-role">@btn.Label</span>
-                <select class="nes-select nes-select-sm">
+                <select class="nes-select nes-select-sm"
+                        value="@_currentMap[btn.Button]"
+                        @onchange="@(e => OnKeyChanged(btn.Button, e))">
                     @foreach (var key in _availableKeys)
                     {
-                        <option selected="@(key == btn.Default)">@key</option>
+                        <option value="@key">@FormatKeyLabel(key)</option>
                     }
                 </select>
             </div>
@@ -58,16 +61,92 @@
 </div>
 
 @code {
-    private readonly (string Label, string Default)[] _buttons =
+    /// <summary>NES 按钮名 → KeyboardEvent.code 的当前映射（可变状态）</summary>
+    private Dictionary<string, string> _currentMap = new();
+
+    /// <summary>按钮列表：NES 按钮名 + 显示标签</summary>
+    private static readonly (string Button, string Label)[] _buttons =
     {
-        ("↑", "ArrowUp"), ("↓", "ArrowDown"), ("←", "ArrowLeft"), ("→", "ArrowRight"),
-        ("A", "KeyK"), ("B", "KeyJ"), ("SELECT", "ShiftLeft"), ("START", "Enter")
+        ("UP", "↑"), ("DOWN", "↓"), ("LEFT", "←"), ("RIGHT", "→"),
+        ("A", "A"), ("B", "B"), ("SELECT", "SELECT"), ("START", "START")
     };
-    private readonly string[] _availableKeys = {
+
+    /// <summary>可选按键列表（KeyboardEvent.code 值）</summary>
+    private static readonly string[] _availableKeys =
+    {
         "ArrowUp","ArrowDown","ArrowLeft","ArrowRight",
         "KeyA","KeyB","KeyC","KeyD","KeyE","KeyF","KeyG","KeyH","KeyI","KeyJ",
         "KeyK","KeyL","KeyM","KeyN","KeyO","KeyP","KeyQ","KeyR","KeyS","KeyT",
         "KeyU","KeyV","KeyW","KeyX","KeyY","KeyZ",
         "Space","Enter","ShiftLeft","ShiftRight","ControlLeft","ControlRight","Tab"
+    };
+
+    protected override void OnInitialized()
+    {
+        // 从配置中加载当前键位映射（深拷贝以避免直接修改配置引用）
+        var player1 = Config.GetConfig().webKeyMap.Player1;
+        _currentMap = new Dictionary<string, string>(player1);
+
+        // 确保所有 8 个按钮都有映射
+        foreach (var btn in _buttons)
+        {
+            if (!_currentMap.ContainsKey(btn.Button))
+                _currentMap[btn.Button] = GetDefaultKey(btn.Button);
+        }
+    }
+
+    /// <summary>当用户修改下拉框选择时更新状态并立即持久化到配置。</summary>
+    private void OnKeyChanged(string nesButton, ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString();
+        if (string.IsNullOrEmpty(value)) return;
+
+        _currentMap[nesButton] = value;
+        SaveMapping();
+    }
+
+    /// <summary>将当前键位映射写入 EmulatorConfig 并持久化。</summary>
+    private void SaveMapping()
+    {
+        Config.UpdateConfig(cfg =>
+        {
+            foreach (var kv in _currentMap)
+                cfg.webKeyMap.Player1[kv.Key] = kv.Value;
+        });
+    }
+
+    /// <summary>在组件释放时确保最新映射已保存。</summary>
+    public void Dispose()
+    {
+        SaveMapping();
+    }
+
+    private static string FormatKeyLabel(string code) => code switch
+    {
+        "ArrowUp" => "↑ (ArrowUp)",
+        "ArrowDown" => "↓ (ArrowDown)",
+        "ArrowLeft" => "← (ArrowLeft)",
+        "ArrowRight" => "→ (ArrowRight)",
+        "Space" => "Space",
+        "Enter" => "Enter",
+        "ShiftLeft" => "L-Shift",
+        "ShiftRight" => "R-Shift",
+        "ControlLeft" => "L-Ctrl",
+        "ControlRight" => "R-Ctrl",
+        "Tab" => "Tab",
+        _ => code.Replace("Key", "")
+    };
+
+    private static string GetDefaultKey(string nesButton) => nesButton switch
+    {
+        "UP" => "KeyW",
+        "DOWN" => "KeyS",
+        "LEFT" => "KeyA",
+        "RIGHT" => "KeyD",
+        "A" => "KeyK",
+        "B" => "KeyJ",
+        "SELECT" => "ShiftLeft",
+        "START" => "Enter",
+        _ => ""
     };
 }

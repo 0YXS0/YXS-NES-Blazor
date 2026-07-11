@@ -7,72 +7,82 @@ const NES_BUTTONS = {
     MIC: 256
 };
 
-// 默认键位映射
+// 默认键位映射（KeyboardEvent.code → NES 按钮名）
 const defaultKeyMap = {
-    'ArrowUp': 'UP', 'KeyW': 'UP',
-    'ArrowDown': 'DOWN', 'KeyS': 'DOWN',
-    'ArrowLeft': 'LEFT', 'KeyA': 'LEFT',
-    'ArrowRight': 'RIGHT', 'KeyD': 'RIGHT',
+    'ArrowUp': 'UP', 'KeyW': 'UP', 'Numpad8': 'UP',
+    'ArrowDown': 'DOWN', 'KeyS': 'DOWN', 'Numpad2': 'DOWN',
+    'ArrowLeft': 'LEFT', 'KeyA': 'LEFT', 'Numpad4': 'LEFT',
+    'ArrowRight': 'RIGHT', 'KeyD': 'RIGHT', 'Numpad6': 'RIGHT',
     'KeyK': 'A', 'KeyX': 'A',
     'KeyJ': 'B', 'KeyZ': 'B',
-    'Enter': 'START', 'ShiftRight': 'START',
+    'Enter': 'START', 'NumpadEnter': 'START', 'ShiftRight': 'START',
     'ShiftLeft': 'SELECT', 'ShiftRight': 'SELECT'
 };
 
-// 快捷键映射 (不产生输入标志，而是触发页面功能)
-const shortcutKeys = {
-    'Space': 'Space',       // 开始/暂停
-    'F5': 'F5',            // 存档
-    'F6': 'F6',            // 软复位
-    'F7': 'F7',            // 读档
-    'F1': 'F1',            // 快捷键参考
-    'F11': 'F11',          // 全屏
-    'F12': 'F12',          // 截图
-    'Tab': 'Tab',          // 快进
-    'Escape': 'Escape',    // 关闭弹窗
-    'Digit0': '0', 'Digit1': '1', 'Digit2': '2', 'Digit3': '3', 'Digit4': '4',
-    'Digit5': '5', 'Digit6': '6', 'Digit7': '7', 'Digit8': '8', 'Digit9': '9'
-};
+// 当前生效的键位映射（初始为默认映射的副本，可通过 setKeyMap 动态替换）
+let currentKeyMap = Object.assign({}, defaultKeyMap);
 
 let currentFlags = 0;
 let dotNetRef = null;
+
+/// <summary>
+/// 从 C# 端接收键位映射配置并更新运行时映射。
+/// </summary>
+/// <param name="keyMapJson">
+/// JSON 字符串，格式：{ "UP": "ArrowUp", "DOWN": "ArrowDown", ... }
+/// NES 按钮名 → KeyboardEvent.code 的正向映射。
+/// </param>
+window.setKeyMap = function (keyMapJson) {
+    try {
+        var map = JSON.parse(keyMapJson);
+        // 反转为 KeyboardEvent.code → NES 按钮名（与 defaultKeyMap 格式一致）
+        var newMap = {};
+        for (var nesButton in map) {
+            if (map.hasOwnProperty(nesButton)) {
+                newMap[map[nesButton]] = nesButton;
+            }
+        }
+        // 反转映射后，自动补充 Numpad 键位别名（物理上相同的按键，不同 code）
+        if (newMap['Enter']) newMap['NumpadEnter'] = newMap['Enter'];
+        if (newMap['ArrowUp']) newMap['Numpad8'] = 'UP';
+        if (newMap['ArrowDown']) newMap['Numpad2'] = 'DOWN';
+        if (newMap['ArrowLeft']) newMap['Numpad4'] = 'LEFT';
+        if (newMap['ArrowRight']) newMap['Numpad6'] = 'RIGHT';
+
+        currentKeyMap = newMap;
+    } catch (e) {
+        // 解析失败时回退到默认映射
+        currentKeyMap = Object.assign({}, defaultKeyMap);
+    }
+};
 
 window.initNesInput = function (dotNetObjectRef) {
     dotNetRef = dotNetObjectRef;
 
     // 键盘按下
     document.addEventListener('keydown', function (e) {
-        // 如果焦点在输入框中，跳过游戏按键处理（允许正常文字输入）
+        // 如果焦点在按钮上，先移除焦点（防止 Enter/Space 触发按钮点击而非游戏输入）
         var active = document.activeElement;
+        if (active && active.tagName === 'BUTTON') {
+            active.blur();
+        }
+
+        // 如果焦点在输入框中，跳过游戏按键处理（允许正常文字输入）
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) {
             return;
         }
 
         const key = e.code;
 
-        // 先检查是否是快捷键
-        if (shortcutKeys[key]) {
-            e.preventDefault();
-            if (dotNetRef) {
-                dotNetRef.invokeMethodAsync('OnKeyDown', shortcutKeys[key])
-                    .catch(function () { /* 静默处理过期引用 */ });
-            }
-            // Tab/F1/F5/F6/F7/F11/F12 不作为游戏输入
-            // 注：Space 从排除列表中移除——它既触发暂停又作为 SELECT 按键
-            if (['F1', 'F5', 'F6', 'F7', 'F11', 'F12', 'Tab', 'Escape'].includes(key)) {
-                return;
-            }
-        }
-
         // 游戏按键映射
-        const btn = defaultKeyMap[key];
+        const btn = currentKeyMap[key];
         if (btn && NES_BUTTONS[btn]) {
             currentFlags |= NES_BUTTONS[btn];
             e.preventDefault();
         }
 
         // 阻止方向键和空格的默认行为
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(key)) {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Numpad8', 'Numpad2', 'Numpad4', 'Numpad6', 'Space', 'Enter', 'NumpadEnter', 'Tab'].includes(key)) {
             e.preventDefault();
         }
     });
@@ -91,10 +101,6 @@ window.initNesInput = function (dotNetObjectRef) {
             currentFlags &= ~NES_BUTTONS[btn];
         }
 
-        // Tab 释放时恢复速度
-        if (key === 'Tab' && dotNetRef) {
-            // 速度恢复由页面端处理
-        }
     });
 };
 

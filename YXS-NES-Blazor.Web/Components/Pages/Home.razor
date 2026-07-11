@@ -111,17 +111,6 @@
             </div>
         </section>
     }
-
-    @* 快捷操作 *@
-    <section class="home-quick">
-        <button class="home-btn home-btn-primary"
-                @onclick="ContinueLastGame" disabled="@(!_recentRoms.Any())">
-            <span class="home-btn-emoji">🎮</span> 继续上次游戏
-        </button>
-        <a href="library" class="home-btn home-btn-secondary">
-            📚 浏览游戏库
-        </a>
-    </section>
 </div>
 
 @code {
@@ -211,9 +200,4 @@
         if (e.Key == "Enter") JoinRoom();
     }
 
-    private void ContinueLastGame()
-    {
-        var last = _recentRoms.FirstOrDefault();
-        if (last is not null) Nav.NavigateTo($"/emulator?rom={last.RomId}");
-    }
 }
