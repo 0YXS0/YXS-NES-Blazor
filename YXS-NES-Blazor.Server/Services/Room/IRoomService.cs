@@ -33,6 +33,9 @@ public interface IRoomService
     /// <summary>根据连接 ID 查找所在房间</summary>
     string? FindRoomIdByConnection(string connectionId);
 
+    /// <summary>标记玩家断开（Circuit断开/刷新时调用，不立即移除，保留重连宽限期）</summary>
+    void MarkDisconnected(string connectionId);
+
     Task KickPlayerAsync(string roomId, string targetConnectionId, string requestorConnectionId);
 
     // === 游戏流程（含房主验证） ===

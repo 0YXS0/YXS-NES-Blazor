@@ -19,6 +19,7 @@ public class RoomService : IRoomService, IDisposable
 {
     private readonly ConcurrentDictionary<string, GameRoom> _rooms = new();
     private readonly ConcurrentDictionary<string, string> _connToRoom = new();
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _roomLocks = new();
     private readonly IHubContext<MultiplayerHub, IMultiplayerClient> _hubContext;
     private readonly INESInstanceManager _nesInstanceManager;
     private readonly ISaveStateService _saveStateService;
@@ -116,139 +117,242 @@ public class RoomService : IRoomService, IDisposable
         _rooms[roomId] = room;
         _connToRoom[connectionId] = roomId;
 
+        info.Slots = room.Players.Values.ToList();
         _ = BroadcastRoomListUpdated();
             NotifyRoomUpdated(room);
-            info.Slots = room.Players.Values.ToList();
         _logger.LogInformation("房间已创建：{RoomId}，房主={Host}", roomId, hostUserName);
         return Task.FromResult(info);
     }
 
     public async Task<RoomInfo> JoinRoomAsync(string connectionId, JoinRoomRequest request)
     {
-        // ★ 防止重复加入：已在任何房间中则返回当前房间信息
+        // ★ 清理孤立的 _connToRoom 条目（房间已不存在但映射残留）
         if (_connToRoom.TryGetValue(connectionId, out var currentRoomId))
         {
-            if (_rooms.TryGetValue(currentRoomId, out var currentRoom))
-                return currentRoom.Info;
+            if (!_rooms.TryGetValue(currentRoomId, out _))
+            {
+                _connToRoom.TryRemove(connectionId, out _);
+            }
+            else if (currentRoomId == request.RoomId)
+            {
+                // 同房间重入（导航返回、事件重订阅等场景）→ 返回当前房间信息
+                return _rooms[currentRoomId].Info;
+            }
+            else
+            {
+                // 已在不同房间中，阻止加入
+                throw new InvalidOperationException("你已在另一个房间中，请先退出");
+            }
         }
 
         if (!_rooms.TryGetValue(request.RoomId, out var room))
             throw new InvalidOperationException("房间不存在");
 
-        var info = room.Info;
-
-        if (info.State == RoomState.Closing)
-            throw new InvalidOperationException("房间正在关闭");
-
-        // 密码验证
-        if (info.IsPrivate)
+        // ★ 房间级锁：保护满员检查+槽位分配的原子性
+        var roomLock = _roomLocks.GetOrAdd(request.RoomId, _ => new SemaphoreSlim(1, 1));
+        await roomLock.WaitAsync();
+        try
         {
-            if (string.IsNullOrEmpty(info.PasswordHash))
-                throw new InvalidOperationException("房间密码未设置");
-            if (string.IsNullOrEmpty(request.Password) ||
-                HashPassword(request.Password, request.RoomId) != info.PasswordHash)
-                throw new InvalidOperationException("密码错误");
-        }
+            var info = room.Info;
 
-        if (info.State != RoomState.Waiting)
-        {
-            // 游戏进行中——观战模式
-            var spectatorSlot = new PlayerSlot
+            if (info.State == RoomState.Closing)
+                throw new InvalidOperationException("房间正在关闭");
+
+            // 密码验证
+            if (info.IsPrivate)
             {
-                SlotIndex = 4, // 观战槽位
+                if (string.IsNullOrEmpty(info.PasswordHash))
+                    throw new InvalidOperationException("房间密码未设置");
+                if (string.IsNullOrEmpty(request.Password) ||
+                    HashPassword(request.Password, request.RoomId) != info.PasswordHash)
+                    throw new InvalidOperationException("密码错误");
+            }
+
+            // ★ 恢复断开的连接（Circuit 断开后重连：同用户名 + IsConnected=false）
+            // ★ 必须在去重之前执行，防止去重误删待恢复的条目
+            if (!string.IsNullOrEmpty(request.UserName))
+            {
+                var disconnectedEntry = room.Players
+                    .FirstOrDefault(p => p.Value.Nickname == request.UserName && !p.Value.IsConnected && p.Key != connectionId);
+                if (disconnectedEntry.Key != null)
+                {
+                    var oldSlot = disconnectedEntry.Value;
+                    _connToRoom.TryRemove(disconnectedEntry.Key, out _);
+                    room.Players.TryRemove(disconnectedEntry.Key, out _);
+                    oldSlot.ConnectionId = connectionId;
+                    oldSlot.IsConnected = true;
+                    oldSlot.DisconnectedAt = null;
+                    room.Players[connectionId] = oldSlot;
+                    _connToRoom[connectionId] = request.RoomId;
+                    info.CurrentPlayers = room.ConnectedPlayerCount;
+
+                    info.Slots = room.Players.Values.ToList();
+                    await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
+                    _ = BroadcastRoomListUpdated();
+                    NotifyRoomUpdated(room);
+                    _logger.LogInformation("玩家重连恢复 {RoomId}：User={User}，Slot={Slot}，Role={Role}",
+                        request.RoomId, request.UserName, oldSlot.SlotIndex, oldSlot.Role);
+                    return info;
+                }
+            }
+
+            // ★ 清理同一用户名的旧断开条目（仅 IsConnected=false + 非房主）
+            if (!string.IsNullOrEmpty(request.UserName))
+            {
+                var staleEntries = room.Players
+                    .Where(p => p.Value.Nickname == request.UserName && p.Key != connectionId
+                        && !p.Value.IsConnected && p.Value.Role != PlayerRole.Host)
+                    .Select(p => p.Key)
+                    .ToList();
+                foreach (var staleConnId in staleEntries)
+                {
+                    room.Players.TryRemove(staleConnId, out _);
+                    _connToRoom.TryRemove(staleConnId, out _);
+                    _logger.LogDebug("清理旧条目：Room={RoomId}，User={User}，OldConnId={ConnId}",
+                        request.RoomId, request.UserName, staleConnId);
+                }
+            }
+
+            if (info.State != RoomState.Waiting)
+            {
+                // 游戏进行中——观战模式
+                var spectatorSlot = new PlayerSlot
+                {
+                    SlotIndex = 4,
+                    ConnectionId = connectionId,
+                    Nickname = $"Spectator",
+                    IsConnected = true,
+                    Role = PlayerRole.Spectator
+                };
+                room.Players[connectionId] = spectatorSlot;
+                _connToRoom[connectionId] = request.RoomId;
+                info.Slots = room.Players.Values.ToList();
+                await _hubContext.Clients.Group(room.RoomGroupName).PlayerJoined(spectatorSlot);
+                OnPlayerJoined?.Invoke(room.RoomId, spectatorSlot);
+                _ = BroadcastRoomListUpdated();
+                NotifyRoomUpdated(room);
+                _logger.LogInformation("观战者加入房间 {RoomId}：ConnId={ConnId}", request.RoomId, connectionId);
+                return info;
+            }
+
+            // 检查是否为房主回连
+            // Case 1: 旧 hostSlot 仍在 Players 中 → 替换 connectionId
+            // Case 2: 旧 hostSlot 已被清理（刷新等）但无人是房主 → 以新房主身份加入
+            if (!string.IsNullOrEmpty(request.UserName)
+                && room.HostUserName == request.UserName
+                && info.HostConnectionId != connectionId
+                && (room.Players.TryGetValue(info.HostConnectionId, out var hostSlot) && hostSlot.Role == PlayerRole.Host
+                    || !room.Players.Values.Any(p => p.Role == PlayerRole.Host)))
+            {
+                bool isHostSlotReconnect = hostSlot != null && hostSlot.Role == PlayerRole.Host;
+
+                if (isHostSlotReconnect)
+                {
+                    // Case 1: 旧条目仍在 → 更新为新的 connectionId
+                    _connToRoom.TryRemove(info.HostConnectionId, out _);
+                    room.Players.TryRemove(info.HostConnectionId, out _);
+                    hostSlot.ConnectionId = connectionId;
+                    hostSlot.IsConnected = true;
+                    room.Players[connectionId] = hostSlot;
+                }
+                else
+                {
+                    // Case 2: 旧条目已清理且无人是房主 → 创建新房主槽位
+                    var newHostSlot = new PlayerSlot
+                    {
+                        SlotIndex = 0,
+                        ConnectionId = connectionId,
+                        Nickname = request.UserName,
+                        IsConnected = true,
+                        Role = PlayerRole.Host
+                    };
+                    room.Players[connectionId] = newHostSlot;
+                }
+
+                info.HostConnectionId = connectionId;
+                _connToRoom[connectionId] = request.RoomId;
+                room.HostDisconnectedAt = null;
+                info.CurrentPlayers = room.ConnectedPlayerCount;
+                OnHostChanged?.Invoke(room.RoomId, connectionId);
+
+                info.Slots = room.Players.Values.ToList();
+                await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
+                _ = BroadcastRoomListUpdated();
+                NotifyRoomUpdated(room);
+                _logger.LogInformation("房主回连 {RoomId}：ConnId={ConnId}", request.RoomId, connectionId);
+                return info;
+            }
+
+            // 满员检查（使用 ConnectedPlayerCount 而非 CurrentPlayers）
+            var connectedCount = room.ConnectedPlayerCount;
+            if (connectedCount >= info.MaxPlayers)
+                throw new InvalidOperationException("房间已满");
+
+            // 分配下一个槽位
+            int slotIndex = Enumerable.Range(0, info.MaxPlayers)
+                .First(i => !room.Players.Values.Any(p => p.SlotIndex == i));
+
+            var player = new PlayerSlot
+            {
+                SlotIndex = slotIndex,
                 ConnectionId = connectionId,
-                Nickname = $"Spectator",
+                Nickname = request.UserName ?? $"Player{slotIndex + 1}",
                 IsConnected = true,
-                Role = PlayerRole.Spectator
+                Role = PlayerRole.Guest
             };
-            room.Players[connectionId] = spectatorSlot;
+            room.Players[connectionId] = player;
             _connToRoom[connectionId] = request.RoomId;
-            await _hubContext.Clients.Group(room.RoomGroupName).PlayerJoined(spectatorSlot);
-            OnPlayerJoined?.Invoke(room.RoomId, spectatorSlot);
-            _ = BroadcastRoomListUpdated();
-            NotifyRoomUpdated(room);
+            info.CurrentPlayers = room.ConnectedPlayerCount;
+
+            // 初始化对应槽位的输入状态
+            room.InputStates[slotIndex] = new PlayerInputState();
+
             info.Slots = room.Players.Values.ToList();
-            _logger.LogInformation("观战者加入房间 {RoomId}：ConnId={ConnId}", request.RoomId, connectionId);
-            return info;
-        }
-
-        // 检查是否为房主回连（从 Lobby 创建房间后，房主以 Hub 真实连接加入）
-        if (!string.IsNullOrEmpty(request.UserName)
-            && room.HostUserName == request.UserName
-            && info.HostConnectionId != connectionId
-            && room.Players.TryGetValue(info.HostConnectionId, out var hostSlot)
-            && hostSlot.Role == PlayerRole.Host)
-        {
-            // 移除旧的占位连接映射，更新为真实连接
-            _connToRoom.TryRemove(info.HostConnectionId, out _);
-            room.Players.Remove(info.HostConnectionId);
-            hostSlot.ConnectionId = connectionId;
-            room.Players[connectionId] = hostSlot;
-            info.HostConnectionId = connectionId;
-            _connToRoom[connectionId] = request.RoomId;
-            room.HostDisconnectedAt = null; // 清除断线标记
-            OnHostChanged?.Invoke(room.RoomId, connectionId);
-
+            await _hubContext.Clients.Group(room.RoomGroupName).PlayerJoined(player);
+            OnPlayerJoined?.Invoke(room.RoomId, player);
             await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
             _ = BroadcastRoomListUpdated();
             NotifyRoomUpdated(room);
-            info.Slots = room.Players.Values.ToList();
-            _logger.LogInformation("房主回连 {RoomId}：ConnId={ConnId}", request.RoomId, connectionId);
+
+            _logger.LogInformation("玩家加入 {RoomId}：Slot={Slot}，User={User}",
+                request.RoomId, slotIndex, request.UserName);
             return info;
         }
-
-        // 满员检查（非观战）
-        if (info.CurrentPlayers >= info.MaxPlayers)
-            throw new InvalidOperationException("房间已满");
-
-        // 分配下一个槽位
-        int slotIndex = Enumerable.Range(0, info.MaxPlayers)
-            .First(i => !room.Players.Values.Any(p => p.SlotIndex == i));
-
-        var player = new PlayerSlot
+        finally
         {
-            SlotIndex = slotIndex,
-            ConnectionId = connectionId,
-            Nickname = $"Player{slotIndex + 1}",
-            IsConnected = true,
-            Role = PlayerRole.Guest
-        };
-        room.Players[connectionId] = player;
-        _connToRoom[connectionId] = request.RoomId;
-        info.CurrentPlayers = room.ConnectedPlayerCount;
-
-        // 初始化对应槽位的输入状态（防止 ProcessPlayerInput 空引用）
-        room.InputStates[slotIndex] = new PlayerInputState();
-
-        await _hubContext.Clients.Group(room.RoomGroupName).PlayerJoined(player);
-            OnPlayerJoined?.Invoke(room.RoomId, player);
-        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
-        _ = BroadcastRoomListUpdated();
-            NotifyRoomUpdated(room);
-            info.Slots = room.Players.Values.ToList();
-
-        _logger.LogInformation("玩家加入 {RoomId}：Slot={Slot}", request.RoomId, slotIndex);
-        return info;
+            roomLock.Release();
+        }
     }
 
     public async Task LeaveRoomAsync(string connectionId)
     {
-        if (!_connToRoom.TryRemove(connectionId, out var roomId))
+        if (!_connToRoom.TryGetValue(connectionId, out var roomId))
             return;
+
         if (!_rooms.TryGetValue(roomId, out var room))
+        {
+            // 房间已不存在，清理孤立的 _connToRoom 映射
+            _connToRoom.TryRemove(connectionId, out _);
             return;
+        }
 
-        room.Players.TryGetValue(connectionId, out var leavingPlayer);
-        int slotIndex = leavingPlayer?.SlotIndex ?? -1;
-        room.Players.Remove(connectionId);
+        // ★ 获取房间锁，保护 Players 的并发修改
+        var roomLock = _roomLocks.GetOrAdd(roomId, _ => new SemaphoreSlim(1, 1));
+        await roomLock.WaitAsync();
+        try
+        {
+            room.Players.TryGetValue(connectionId, out var leavingPlayer);
+            int slotIndex = leavingPlayer?.SlotIndex ?? -1;
+            room.Players.TryRemove(connectionId, out _);
+            _connToRoom.TryRemove(connectionId, out _);
 
-        var info = room.Info;
-        if (leavingPlayer?.Role != PlayerRole.Spectator)
-            info.CurrentPlayers = room.ConnectedPlayerCount;
+            var info = room.Info;
+            if (leavingPlayer?.Role != PlayerRole.Spectator)
+                info.CurrentPlayers = room.ConnectedPlayerCount;
 
-        // 清除输入
-        if (slotIndex >= 0 && slotIndex < 4)
-            room.InputStates[slotIndex] = new PlayerInputState();
+            // 清除输入
+            if (slotIndex >= 0 && slotIndex < 4)
+                room.InputStates[slotIndex] = new PlayerInputState();
 
         await _hubContext.Clients.Group(room.RoomGroupName)
             .PlayerLeft(connectionId, slotIndex);
@@ -265,37 +369,60 @@ public class RoomService : IRoomService, IDisposable
                 room.HostUserName = nextHost.Nickname ?? "Default";
                 await _hubContext.Clients.Group(room.RoomGroupName)
                     .HostChanged(nextHost.ConnectionId!);
+                OnHostChanged?.Invoke(room.RoomId, nextHost.ConnectionId!);
                 _logger.LogInformation("房主转移：{Old} → {New}", connectionId, nextHost.ConnectionId);
             }
             else
             {
-                // 房主断线但无其他玩家 → 标记断线等待重连，而非立即销毁
-                // 清理循环会在 HostReconnectGraceSeconds 后检查并销毁
+                // 房主断线但无其他玩家 → 先清理幽灵条目，再标记断线等待重连
+                var ghostPlayers = room.Players.Where(p => !p.Value.IsConnected).Select(p => p.Key).ToList();
+                foreach (var ghostConnId in ghostPlayers)
+                {
+                    room.Players.TryRemove(ghostConnId, out _);
+                    _connToRoom.TryRemove(ghostConnId, out _);
+                }
+
+                // 如果清理后房间已无玩家，直接销毁
+                if (!room.HasPlayers)
+                {
+                    _logger.LogInformation("房主离开且无其他活跃玩家，自动销毁房间：Room={RoomId}", roomId);
+                    _ = DestroyRoom(roomId, "房主离开且无其他玩家");
+                    return;
+                }
+
                 room.HostDisconnectedAt = DateTime.UtcNow;
                 _logger.LogInformation("房主断线，等待 {Grace}s 重连：Room={RoomId}", HostReconnectGraceSeconds, roomId);
+                info.Slots = room.Players.Values.ToList();
                 await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
                 _ = BroadcastRoomListUpdated();
                 NotifyRoomUpdated(room);
-            info.Slots = room.Players.Values.ToList();
                 return;
             }
         }
 
+        // ★ 清理已断开连接的残留条目（IsConnected == false 的幽灵玩家）
+        var disconnected = room.Players.Where(p => !p.Value.IsConnected).Select(p => p.Key).ToList();
+        foreach (var dc in disconnected)
+        {
+            room.Players.TryRemove(dc, out _);
+            _connToRoom.TryRemove(dc, out _);
+        }
+
+        info.Slots = room.Players.Values.ToList();
         await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
         _ = BroadcastRoomListUpdated();
         NotifyRoomUpdated(room);
-        info.Slots = room.Players.Values.ToList();
-
-        // ★ 清理已断开连接的残留条目
-        var disconnected = room.Players.Where(p => !p.Value.IsConnected).Select(p => p.Key).ToList();
-        foreach (var dc in disconnected)
-            room.Players.Remove(dc);
 
         // 如果房间已无玩家，立即销毁
         if (!room.HasPlayers)
         {
             _logger.LogInformation("所有玩家已离开，自动销毁房间：Room={RoomId}", roomId);
             _ = DestroyRoom(roomId, "所有玩家已离开");
+        }
+        }
+        finally
+        {
+            roomLock.Release();
         }
     }
 
@@ -325,28 +452,62 @@ public class RoomService : IRoomService, IDisposable
     public string? FindRoomIdByConnection(string connectionId)
         => _connToRoom.TryGetValue(connectionId, out var roomId) ? roomId : null;
 
+    /// <summary>
+    /// 标记玩家断开连接（不立即移除，保留重连宽限期）。
+    /// Circuit 断开（刷新/关闭标签页）时调用，而非 LeaveRoomAsync。
+    /// </summary>
+    public void MarkDisconnected(string connectionId)
+    {
+        if (!_connToRoom.TryGetValue(connectionId, out var roomId)) return;
+        if (!_rooms.TryGetValue(roomId, out var room)) return;
+        if (room.Players.TryGetValue(connectionId, out var player))
+        {
+            player.IsConnected = false;
+            player.DisconnectedAt = DateTime.UtcNow;
+            room.Info.CurrentPlayers = room.ConnectedPlayerCount;
+            room.Info.Slots = room.Players.Values.ToList();
+
+            // ★ 广播房间更新，通知其他玩家有人断线
+            _ = _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(room.Info);
+            _ = BroadcastRoomListUpdated();
+            NotifyRoomUpdated(room);
+
+            _logger.LogInformation("玩家断开连接：Room={RoomId}，ConnId={ConnId}，Slot={Slot}",
+                roomId, connectionId, player.SlotIndex);
+        }
+    }
+
     public async Task KickPlayerAsync(string roomId, string targetConnectionId, string requestorConnectionId)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return;
         if (requestorConnectionId != room.Info.HostConnectionId)
             throw new InvalidOperationException("仅房主可踢出玩家");
 
-        if (!room.Players.TryGetValue(targetConnectionId, out var player)) return;
+        var roomLock = _roomLocks.GetOrAdd(roomId, _ => new SemaphoreSlim(1, 1));
+        await roomLock.WaitAsync();
+        try
+        {
+            if (!room.Players.TryGetValue(targetConnectionId, out var player)) return;
 
-        await _hubContext.Clients.Client(targetConnectionId).Kicked("你已被房主移出房间");
-        await _hubContext.Clients.Group(room.RoomGroupName)
-            .PlayerLeft(targetConnectionId, player.SlotIndex);
+            await _hubContext.Clients.Client(targetConnectionId).Kicked("你已被房主移出房间");
+            await _hubContext.Clients.Group(room.RoomGroupName)
+                .PlayerLeft(targetConnectionId, player.SlotIndex);
 
-        room.Players.Remove(targetConnectionId);
-        _connToRoom.TryRemove(targetConnectionId, out _);
+            room.Players.TryRemove(targetConnectionId, out _);
+            _connToRoom.TryRemove(targetConnectionId, out _);
 
-        if (player.Role != PlayerRole.Spectator)
-            room.Info.CurrentPlayers = room.ConnectedPlayerCount;
+            if (player.Role != PlayerRole.Spectator)
+                room.Info.CurrentPlayers = room.ConnectedPlayerCount;
 
-        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(room.Info);
-        _ = BroadcastRoomListUpdated();
-            NotifyRoomUpdated(room);
             room.Info.Slots = room.Players.Values.ToList();
+            await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(room.Info);
+            _ = BroadcastRoomListUpdated();
+                NotifyRoomUpdated(room);
+        }
+        finally
+        {
+            roomLock.Release();
+        }
     }
 
     // === 游戏流程 ===
@@ -439,6 +600,7 @@ public class RoomService : IRoomService, IDisposable
 
         room.Runner = runner;
         room.Info.RomId = romId;
+        room.IsRunning = true;  // ★ 修复：设置 IsRunning 使帧循环正常执行
         // 重置输入状态
         for (int i = 0; i < 4; i++)
             room.InputStates[i] = new PlayerInputState();
@@ -654,14 +816,13 @@ public class RoomService : IRoomService, IDisposable
 
         _nesInstanceManager.Destroy(roomId);
 
-        // 清理 _connToRoom 映射
-        foreach (var connId in room.Players.Keys)
+        // ★ 使用快照迭代，避免并发修改异常
+        var playerKeys = room.Players.Keys.ToList();
+        foreach (var connId in playerKeys)
             _connToRoom.TryRemove(connId, out _);
 
         _rooms.TryRemove(roomId, out _);
         _ = BroadcastRoomListUpdated();
-            NotifyRoomUpdated(room);
-            room.Info.Slots = room.Players.Values.ToList();
         _logger.LogInformation("房间已销毁：{RoomId}", roomId);
     }
 
@@ -684,10 +845,38 @@ public class RoomService : IRoomService, IDisposable
     {
         var now = DateTime.UtcNow;
 
+        // ★ 清理孤立的 _connToRoom 条目（房间已不存在但映射残留）
+        foreach (var (connId, roomId) in _connToRoom)
+        {
+            if (!_rooms.ContainsKey(roomId))
+                _connToRoom.TryRemove(connId, out _);
+        }
+
         foreach (var (roomId, room) in _rooms)
         {
             try
             {
+                // ★ 获取房间锁，保护 Players 并发修改
+                var roomLock = _roomLocks.GetOrAdd(roomId, _ => new SemaphoreSlim(1, 1));
+                roomLock.Wait();
+                try
+                {
+                // ★ 清理已断开连接超过 30s 的幽灵玩家
+                var stalePlayers = room.Players
+                    .Where(p => !p.Value.IsConnected && p.Value.DisconnectedAt.HasValue
+                        && now - p.Value.DisconnectedAt.Value > TimeSpan.FromSeconds(30))
+                    .Select(p => p.Key)
+                    .ToList();
+                foreach (var staleConnId in stalePlayers)
+                {
+                    room.Players.TryRemove(staleConnId, out _);
+                    _connToRoom.TryRemove(staleConnId, out _);
+                    _logger.LogDebug("清理幽灵玩家：Room={RoomId}，ConnId={ConnId}", roomId, staleConnId);
+                }
+
+                // 更新 CurrentPlayers（清理后重新计算）
+                room.Info.CurrentPlayers = room.ConnectedPlayerCount;
+
                 // Closing 状态超时 → 强制销毁
                 if (room.Info.State == RoomState.Closing &&
                     room.ClosingAt.HasValue &&
@@ -715,13 +904,17 @@ public class RoomService : IRoomService, IDisposable
                     continue;
                 }
 
-                // 所有玩家断开超过 2 分钟 → 自动关闭
-                if (room.Info.State is RoomState.Playing or RoomState.Paused &&
-                    !room.HasPlayers &&
+                // 所有玩家断开 → 自动关闭（Playing/Paused 状态也适用）
+                if (!room.HasPlayers &&
                     room.GameStartedAt.HasValue &&
                     now - room.GameStartedAt.Value > TimeSpan.FromMinutes(2))
                 {
                     _ = DestroyRoom(roomId, "所有玩家断线超时");
+                }
+                }
+                finally
+                {
+                    roomLock.Release();
                 }
             }
             catch (Exception ex)

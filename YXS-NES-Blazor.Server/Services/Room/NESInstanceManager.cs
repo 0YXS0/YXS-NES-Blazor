@@ -42,13 +42,23 @@ public class NESInstanceManager : INESInstanceManager
         var romInfo = _romStorage.ParseRomHeader(romId);
 
         var runner = new NESRunner(null, _supporter);
-        // CurrentRomId 由 NESRunner.CreateAsync 在 _createLock 内原子设置，此处无需重复
         var (success, error) = await runner.CreateAsync(romBytes, fourPlayer, romInfo, romId);
         if (!success)
         {
             _logger.LogError("NESInstanceManager.CreateAsync：NESRunner 创建失败 {RoomId}：{Error}", roomId, error);
             _supporter.CurrentRomId = null;
+            runner.SoundBuffer.ResetBuffer(); // 释放 Channel 资源
+            runner.Dispose();                 // ★ 修复：创建失败时释放 NESRunner（SemaphoreSlim + 临时文件等）
             return null;
+        }
+
+        // ★ 防御：如果同一 roomId 已存在 runner，先释放旧的
+        if (_runners.TryGetValue(roomId, out var oldRunner))
+        {
+            _logger.LogWarning("NESInstanceManager：房间 {RoomId} 已有 NESRunner，先释放旧实例", roomId);
+            _runners.TryRemove(roomId, out _);
+            try { oldRunner.Dispose(); }
+            catch (Exception ex) { _logger.LogWarning(ex, "释放旧 NESRunner 失败"); }
         }
 
         _runners[roomId] = runner;
@@ -69,10 +79,8 @@ public class NESInstanceManager : INESInstanceManager
         {
             try
             {
-                // 超时保护：最多等待 3 秒完成释放
-                var disposeTask = Task.Run(() => runner.Dispose());
-                if (!disposeTask.Wait(TimeSpan.FromSeconds(3)))
-                    _logger.LogWarning("NESInstanceManager.Destroy：释放 NESRunner 超时 {RoomId}", roomId);
+                // ★ 直接同步释放（NESRunner.Dispose 内部已有 3s 超时保护）
+                runner.Dispose();
             }
             catch (Exception ex)
             {

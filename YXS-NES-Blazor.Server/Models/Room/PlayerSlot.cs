@@ -8,4 +8,6 @@ public class PlayerSlot
     public bool IsConnected { get; set; }
     public int LatencyMs { get; set; }
     public PlayerRole Role { get; set; } = PlayerRole.Guest;
+    /// <summary>断开连接的时间（用于重连宽限期判断）</summary>
+    public DateTime? DisconnectedAt { get; set; }
 }

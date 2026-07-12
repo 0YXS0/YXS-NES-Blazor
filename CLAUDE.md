@@ -154,7 +154,7 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 | 生命周期 | 服务 | 原因 |
 |---------|------|------|
 | **Singleton** | DebugerImpl, SupporterImpl, ConfigurationService, RomStorageService, SaveStateService, NESInstanceManager, RoomService（7 项） | 静态 Core 依赖或全局共享 |
-| **Scoped** | NESHostService, AudioService, InputPollingService, FrameTimerService, AudioLoopService, AutoSaveService, UserService（7 项） | 每个浏览器标签页独立 NES 实例和配置 |
+| **Scoped** | NESHostService, AudioService, InputPollingService, FrameTimerService, AudioLoopService, AutoSaveService, UserService, CircuitConnectionState（7+1 项） | 每个浏览器标签页独立 NES 实例和配置 |
 
 - **WebSoundDataBuffer**: 已从 DI 移除——由 NESRunner 内部创建，通过 `INESHostService.SoundBuffer` 暴露。
 - **AudioService**: 通过工厂方法注册，从 `INESHostService.SoundBuffer` 获取音频缓冲引用。
@@ -185,22 +185,29 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **左侧面板**（LeftPanel）：单机=RomList（可切 ROM），联机=房间信息卡片+RomList（非房主只读）
 - **右侧面板**（RightPanel）：单机=SaveStatePanel（卡片网格 10 槽位，CRT 缩略图 + 底部固定存档/读档/删除按钮），联机=PlayerList+ChatPanel（标签切换）
 - **移动端面板**: ≤768px 时左右面板默认滑出屏幕（`transform: translateX(-100%/100%)`），通过 ControlBar 的 📋/💾 按钮切换显隐。`panel-open` CSS 类滑入，展开时显示半透明遮罩（`.panel-backdrop`），点击遮罩关闭
-- **移动端检测**: `_isMobile = window.innerWidth < 768`
+- **移动端检测**: UA 优先 + 触屏能力 + UA 客户端双重验证（`maxTouchPoints > 0` 或 UA 匹配移动端关键字），不依赖窗口宽度
 - **模式检测**：`?room=` 参数 → Multiplayer；`NesHost.IsRomLoaded` → Single
 - **输入路由**：单机→`NesHost.SetControllerState`，联机→`RoomService.ProcessPlayerInput`
 - **帧来源**：单机→`NesHost.OnFrameReady`（本地 NESRunner），联机→`RoomService.OnFrameReady`→`NESInstanceManager.GetRunner().GetFramePixels()`
 - **切页暂停/恢复**：`Dispose`→`NesHost.Pause()`；`OnInit`→恢复 `_romId`/`_isPaused`；`OnAfterRender`→暂停时推送最后一帧防黑屏
-- **联机切页保留**：`Dispose` 不退出房间（仅取消事件订阅），`_myConnectionId` 稳定不重置
+- **联机切页保留**：`DisposeAsync` 通过 URI 比对区分"页面内导航"（仅取消事件订阅，保留房间连接）与"Circuit 断开"（调用 `MarkDisconnected` 标记离线，保留重连宽限期）
+- **联机连接 ID**：`CircuitConnectionState`（Scoped）提供跨组件实例稳定的 ID，同一 Circuit 内导航返回时 ID 不变
+- **刷新恢复**：断线标记（`IsConnected=false`）→ `JoinRoomAsync` 断线恢复块恢复原槽位/角色 → 30s 宽限期后 `PerformCleanup` 清理幽灵条目
 - `SaveThumbnail` 缩略图：Uint8Array 方式传递（C# 端 `Convert.FromBase64String`，JS `imgData.data.set()`），`SaveStatePanel` 卡片网格每项加 `@key`
 ### 联机架构（Phase 4，8/9 完成）
 
-- **INESInstanceManager / NESInstanceManager** (Singleton) — `ConcurrentDictionary<string, NESRunner>` 管理房间级 NESRunner
-- **GameRoom** — 内部类，持有 `NESRunner Runner`、`PlayerInputState[4]`、`ManualResetEventSlim PauseEvent`、`HostUserName`。无独立 NesLock/AudioCollector
-- **IRoomService / RoomService** (Singleton) — 房间 CRUD + `RunFrameLoop`（PeriodicTimer + 帧债务补偿 double + try-catch + OCE）。含观战支持、房主验证、房间限制(20)、`_connToRoom` 字典、`RoomListUpdated` 广播。**关键保护**：`JoinRoomAsync` 防止重复加入、`LeaveRoomAsync` 空房间立即销毁 + 清理离线条目、后台清理循环(5min)
-- **IMultiplayerClient** — 联机客户端回调（13 方法：RoomUpdated/RoomListUpdated/PlayerJoined/PlayerLeft/ReceiveFrame/HostChanged/Kicked/RoomClosed/GameStarted/Paused/Resumed/Reset/Error）
-- **IEmulatorClient** — 单机客户端回调（帧推送/音频推送/状态变更等）
-- **MultiplayerHub** (`/hubs/multiplayer`) — 15 Hub 方法 + OnDisconnectedAsync 自动 LeaveRoom。注入 UserService + ISaveStateService
-- **EmulatorHub** (`/hubs/emulator`) — 单机 Hub，注入 NESHostService + IUserService + ISaveStateService，处理输入/存档/配置同步
+- **INESInstanceManager / NESInstanceManager** (Singleton) — `ConcurrentDictionary<string, NESRunner>` 管理房间级 NESRunner。`CreateAsync` 防御重复 roomId + 失败时 Dispose runner
+- **GameRoom** — 内部类：`ConcurrentDictionary<string, PlayerSlot> Players`、`PlayerInputState[4]`、`ManualResetEventSlim PauseEvent`、`HostUserName`。无独立 NesLock/AudioCollector
+- **IRoomService / RoomService** (Singleton) — 房间 CRUD + `RunFrameLoop`。关键机制：
+  - `_connToRoom`：connectionId → roomId 映射
+  - `_roomLocks`：每个房间一个 `SemaphoreSlim`，保护 Join/Leave/Kick 对 Players 的并发修改
+  - **断线恢复**：`MarkDisconnected`（标记 IsConnected=false，保留重连宽限期）→ `JoinRoomAsync` 断线恢复块（先于去重执行）→ 恢复原槽位和角色
+  - **房主回连**：Case 1（旧条目仍在 Players） + Case 2（旧条目已清但无人是房主→自动提升）
+  - **后台清理**：`PerformCleanup` (5min) 清理 DisconnectedAt > 30s 的幽灵条目、孤立的 `_connToRoom` 映射、Closing 超时/空闲/房主断线超时的房间
+  - `LeaveRoomAsync` 空房间立即 DestroyRoom、`HasPlayers` 基于 `IsConnected` 过滤
+- **IMultiplayerClient** — 联机客户端回调（13 方法）
+- **MultiplayerHub** (`/hubs/multiplayer`) — 15 Hub 方法 + OnDisconnectedAsync。注：Blazor 页面直接调 RoomService 不走 Hub，`Context.ConnectionId` 与 `CircuitConnectionState.ConnectionId` 是不同的 ID 体系
+- **EmulatorHub** (`/hubs/emulator`) — 单机 Hub，注入 NESHostService + IUserService + ISaveStateService
 - **FrameBufferEncoder** — 纯 C# JPEG 编码器（无外部依赖），联机帧广播用
 - 联机存档：`data/rooms/{roomId}/state/{romId}/`，DestroyRoom 时 MigrateRoomSavesToUser
 
@@ -251,6 +258,8 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 * **Singleton 不能注入 Scoped 依赖**。SaveStateService 通过调用方传 `userName`；SupporterImpl 通过 `NesUserContext.Current` (AsyncLocal) 获取 userName
 * 联机 `PlayerInputState.ButtonFlags` 为 `volatile uint`（x64 原子读写）
 * `RoomService._connToRoom` 为 `ConcurrentDictionary<string, string>`（O(1) 连接→房间查找）
+* `GameRoom.Players` 为 `ConcurrentDictionary<string, PlayerSlot>` — Join/Leave/Kick 并发安全
+* `RoomService._roomLocks`（`ConcurrentDictionary<string, SemaphoreSlim>`）— 每个房间一把锁，JoinRoomAsync/LeaveRoomAsync/KickPlayerAsync/PerformCleanup 在操作 Players 前获取
 
 ### 多实例隔离 ⚠️
 
@@ -322,7 +331,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 ⑩ MapRazorComponents<App>().AddInteractiveServerRenderMode()
 ```
 
-**Dispose 模式：** `Emulator.razor` 必须 `IAsyncDisposable` + `async ValueTask DisposeAsync()`，每个后台服务 StopAsync 独立 try-catch。NESRunner 为同步 `IDisposable`（SemaphoreSlim.Wait 3s 超时保护）。
+**Dispose 模式：** `Emulator.razor` 必须 `IAsyncDisposable` + `async ValueTask DisposeAsync()`，每个后台服务 StopAsync 独立 try-catch。NESRunner 为同步 `IDisposable`（SemaphoreSlim.Wait 3s 超时保护，finally 始终释放 `_nesLock` 防泄漏）。
 
 **初始化顺序：** `CoreIntegrationExtensions.InitializeNesCore()`：① `Debuger.Setup` → ② `LoadConfig` → ③ `Supporter.Setup` → ④ 创建 data 子目录（roms/save/state/config/bios/users/logs）→ ⑤ 存档迁移 `MigrateFromFlatFormat()`
 

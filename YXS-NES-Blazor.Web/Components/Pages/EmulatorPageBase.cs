@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.JSInterop;
 using YXS_NES_Blazor.Web.Components.Controls;
 using YXS_NES_Blazor.Web.Models;
+using YXS_NES_Blazor.Server.Services;
 using YXS_NES_Blazor.Server.Services.NES;
 using YXS_NES_Blazor.Server.Services.Room;
 using YXS_NES_Blazor.Server.Services.RomStorage;
@@ -42,6 +43,8 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     [Inject] internal IJSRuntime JS { get; set; } = default!;
     [Inject] internal IRoomService RoomService { get; set; } = default!;
     [Inject] internal INESInstanceManager NESInstanceManager { get; set; } = default!;
+    [Inject] internal CircuitConnectionState CircuitState { get; set; } = default!;
+    [Inject] internal NavigationManager NavigationManager { get; set; } = default!;
     [Inject] internal IHttpContextAccessor HttpContextAccessor { get; set; } = default!;
 
     // ============================================================
@@ -113,6 +116,9 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal string? _pendingRom;
     internal bool _userChangedSubscribed;
 
+    // Circuit 生命周期（区分页面内导航与 circuit 断开）
+    private string? _initialUri;
+
     // ============================================================
     //  面板控制（虚方法，移动端子类覆写）
     // ============================================================
@@ -155,6 +161,9 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     {
         // _currentInstance 由子类（Emulator.razor）管理
 
+        // ★ 记录初始 URI，用于在 DisposeAsync 中区分"页面内导航"与"circuit 断开"
+        _initialUri = NavigationManager.Uri;
+
         // ★ SSR 预渲染时通过 User-Agent 预判移动端，避免桌面布局闪现
         DetectMobileFromServer();
 
@@ -164,9 +173,8 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             _userChangedSubscribed = true;
         }
 
-        // ★ 稳定联机连接 ID（同一 Circuit 内不变）
-        if (string.IsNullOrEmpty(_myConnectionId))
-            _myConnectionId = $"emu_{Guid.NewGuid():N}"[..16];
+        // ★ 稳定联机连接 ID（Scoped 服务，同一 Circuit 内组件重建也不变）
+        _myConnectionId = CircuitState.ConnectionId;
 
         // ★ 模式判断：URL 参数或检测已加入的房间
         if (!string.IsNullOrEmpty(room))
@@ -204,11 +212,15 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     protected override async Task OnInitializedAsync()
     {
-        // SSR：OnInitialized 已通过 User-Agent 预估 → 此处跳过
-        // 交互式：JS 可用 → 精确检测窗口宽度，覆盖服务端预估值
+        // OnInitialized 已通过 User-Agent 预估 → UA 检测为移动端则跳过 JS 检测
+        // （避免真实手机横屏时被 isMobileDevice 错误判定为非移动端）
+        // JS 检测作为补充：UA 未命中时，通过触屏+UA 客户端双重验证
         try
         {
-            _isMobile = await JS.InvokeAsync<bool>("eval", "window.innerWidth <= 1024");
+            if (!_isMobile)
+            {
+                _isMobile = await JS.InvokeAsync<bool>("isMobileDevice");
+            }
         }
         catch
         {
@@ -411,25 +423,28 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal void CleanupMultiplayer()
     {
         _multiplayerEventsSubscribed = false;
-
-        if (RoomService != null)
-        {
-            RoomService.OnFrameReady -= OnMultiplayerFrame;
-            RoomService.OnPlayerJoined -= OnMultiplayerPlayerJoined;
-            RoomService.OnPlayerLeft -= OnMultiplayerPlayerLeft;
-            RoomService.OnRoomUpdated -= OnMultiplayerRoomUpdated;
-            RoomService.OnHostChanged -= OnMultiplayerHostChanged;
-            RoomService.OnRoomClosed -= OnMultiplayerRoomClosed;
-            RoomService.OnGameStarted -= OnMultiplayerGameStarted;
-            RoomService.OnGamePaused -= OnMultiplayerGamePaused;
-            RoomService.OnGameResumed -= OnMultiplayerGameResumed;
-            RoomService.OnGameReset -= OnMultiplayerGameReset;
-        }
+        UnsubscribeMultiplayerEvents();
 
         if (!string.IsNullOrEmpty(_myConnectionId))
         {
             _ = RoomService.LeaveRoomAsync(_myConnectionId);
         }
+    }
+
+    /// <summary>取消所有 RoomService 事件订阅（不离开房间）</summary>
+    private void UnsubscribeMultiplayerEvents()
+    {
+        if (RoomService == null) return;
+        RoomService.OnFrameReady -= OnMultiplayerFrame;
+        RoomService.OnPlayerJoined -= OnMultiplayerPlayerJoined;
+        RoomService.OnPlayerLeft -= OnMultiplayerPlayerLeft;
+        RoomService.OnRoomUpdated -= OnMultiplayerRoomUpdated;
+        RoomService.OnHostChanged -= OnMultiplayerHostChanged;
+        RoomService.OnRoomClosed -= OnMultiplayerRoomClosed;
+        RoomService.OnGameStarted -= OnMultiplayerGameStarted;
+        RoomService.OnGamePaused -= OnMultiplayerGamePaused;
+        RoomService.OnGameResumed -= OnMultiplayerGameResumed;
+        RoomService.OnGameReset -= OnMultiplayerGameReset;
     }
 
     internal async Task LeaveRoom()
@@ -1006,22 +1021,31 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             AudioLoop.OnAudioData -= OnAudioFromService;
         }
 
-        // 联机模式：不在此退出房间（页面导航不应触发离开房间，
-        // 仅用户点击"离开房间"或电路断开时通过 MultiplayerHub.OnDisconnectedAsync 处理）
+        // 联机模式清理
         if (_mode == EmulatorMode.Multiplayer)
         {
-            // 仅取消事件订阅，不离开房间
+            // 取消事件订阅
             _multiplayerEventsSubscribed = false;
-            RoomService.OnFrameReady -= OnMultiplayerFrame;
-            RoomService.OnPlayerJoined -= OnMultiplayerPlayerJoined;
-            RoomService.OnPlayerLeft -= OnMultiplayerPlayerLeft;
-            RoomService.OnRoomUpdated -= OnMultiplayerRoomUpdated;
-            RoomService.OnHostChanged -= OnMultiplayerHostChanged;
-            RoomService.OnRoomClosed -= OnMultiplayerRoomClosed;
-            RoomService.OnGameStarted -= OnMultiplayerGameStarted;
-            RoomService.OnGamePaused -= OnMultiplayerGamePaused;
-            RoomService.OnGameResumed -= OnMultiplayerGameResumed;
-            RoomService.OnGameReset -= OnMultiplayerGameReset;
+            UnsubscribeMultiplayerEvents();
+
+            // ★ 区分"页面内导航"与"circuit 断开"
+            // 导航时 URI 已变更为目标页面 → 保留房间连接
+            // Circuit 断开时 URI 不变 → 离开房间
+            bool isNavigatingAway = _initialUri != null && _initialUri != NavigationManager.Uri;
+            if (isNavigatingAway)
+            {
+                // 页面内导航（切换到 Lobby/Settings 等）→ 保留房间连接
+                System.Diagnostics.Debug.WriteLine($"Emulator disposed via navigation, keeping room: {_roomId}");
+            }
+            else
+            {
+                // Circuit 断开（关闭标签页、刷新、超时）→ 标记断开，保留重连宽限期
+                System.Diagnostics.Debug.WriteLine($"Emulator disposed via circuit teardown, marking disconnected: {_roomId}");
+                if (!string.IsNullOrEmpty(_myConnectionId))
+                {
+                    RoomService.MarkDisconnected(_myConnectionId);
+                }
+            }
         }
 
         UserService.OnUserChanged -= OnUserChanged;

@@ -288,26 +288,35 @@ public class NESRunner : IDisposable
         NesUserContext.Current.Value = _userName;
         try
         {
-            // 超时等待获取锁（防止死锁）
-            if (!_nesLock.Wait(TimeSpan.FromSeconds(3)))
+            try
             {
-                _logger?.LogWarning("NESRunner.Dispose 无法在超时内获取 _nesLock，跳过 NES 释放");
+                // 超时等待获取锁（防止死锁）
+                if (!_nesLock.Wait(TimeSpan.FromSeconds(3)))
+                {
+                    _logger?.LogWarning("NESRunner.Dispose 无法在超时内获取 _nesLock，跳过 NES 释放");
+                }
+                else
+                {
+                    try
+                    {
+                        _nes?.Dispose();
+                        _nes = null;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogError(ex, "NESRunner.Dispose 释放 NES 实例时异常");
+                    }
+                    finally
+                    {
+                        _nesLock.Release();
+                    }
+                }
             }
-            else
+            finally
             {
-                try
-                {
-                    _nes?.Dispose();  // 内部 SaveSRAM → SupporterImpl → NesUserContext
-                    _nes = null;
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogError(ex, "NESRunner.Dispose 释放 NES 实例时异常");
-                }
-                finally
-                {
-                    _nesLock.Release();
-                }
+                // ★ 始终释放 _nesLock，防止 SemaphoreSlim 泄漏
+                try { _nesLock.Dispose(); }
+                catch (Exception ex) { _logger?.LogWarning(ex, "释放 _nesLock 时异常"); }
             }
         }
         finally
@@ -319,9 +328,6 @@ public class NESRunner : IDisposable
         FrameCount = 0;
         _frameBuffer = [];
         _soundBuffer.ResetBuffer();
-
-        try { _nesLock.Dispose(); }
-        catch (Exception ex) { _logger?.LogWarning(ex, "释放 _nesLock 时异常"); }
 
         CleanupTempFile();
         GC.SuppressFinalize(this);
@@ -378,8 +384,10 @@ public class NESRunner : IDisposable
             var handler = OnFrameReady;
             if (handler != null)
             {
-                var clone = new byte[_frameBuffer.Length];
-                Array.Copy(_frameBuffer, clone, _frameBuffer.Length);
+                // ★ 快照 _frameBuffer 引用，防止 Dispose 在两次读取间替换数组
+                var buffer = _frameBuffer;
+                var clone = new byte[buffer.Length];
+                Array.Copy(buffer, clone, buffer.Length);
                 handler.Invoke(clone);
             }
         }
@@ -435,11 +443,13 @@ public class NESRunner : IDisposable
     /// <returns>256×224 RGBA 字节数组的副本，未加载 ROM 时返回 null</returns>
     public byte[]? GetFramePixels()
     {
-        if (_frameBuffer.Length == 0)
+        // ★ 快照引用，防止 Dispose 在检查与复制间替换数组
+        var buffer = _frameBuffer;
+        if (buffer.Length == 0)
             return null;
 
-        var copy = new byte[_frameBuffer.Length];
-        Array.Copy(_frameBuffer, copy, _frameBuffer.Length);
+        var copy = new byte[buffer.Length];
+        Array.Copy(buffer, copy, buffer.Length);
         return copy;
     }
 

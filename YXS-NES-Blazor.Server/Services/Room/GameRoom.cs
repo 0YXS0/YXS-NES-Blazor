@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Services.NES;
@@ -20,8 +21,8 @@ public class GameRoom
     public string RoomGroupName { get; }
 
     // === 玩家管理 ===
-    /// <summary>connectionId → PlayerSlot 映射</summary>
-    public Dictionary<string, PlayerSlot> Players { get; } = new();
+    /// <summary>connectionId → PlayerSlot 映射（线程安全）</summary>
+    public ConcurrentDictionary<string, PlayerSlot> Players { get; } = new();
 
     // === 输入 ===
     /// <summary>4 个玩家的最新输入状态（槽位索引 0-3），构造时初始化为非 null 实例</summary>

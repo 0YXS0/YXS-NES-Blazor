@@ -1,4 +1,5 @@
 using YXS_NES_Blazor.Server.Impl;
+using YXS_NES_Blazor.Server.Services;
 using YXS_NES_Blazor.Server.Services.Audio;
 using YXS_NES_Blazor.Server.Services.Background;
 using YXS_NES_Blazor.Server.Services.Configuration;
@@ -53,6 +54,9 @@ public static class ServiceCollectionExtensions
 
         // 用户服务（Scoped，每电路独立用户状态）
         services.AddScoped<UserService>();
+
+        // 联机连接状态（Scoped，跨组件实例稳定 connectionId）
+        services.AddScoped<CircuitConnectionState>();
 
         // 帧循环/音频/自动存档（Scoped，由 Emulator.razor 组件生命周期管理）
         services.AddScoped<FrameTimerService>();

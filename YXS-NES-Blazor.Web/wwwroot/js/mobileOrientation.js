@@ -60,3 +60,15 @@ window.stopOrientationListener = function () {
         window._orientationCleanups = [];
     }
 };
+
+/**
+ * 检测是否为移动端设备（触屏能力 + UA 双重判断，不依赖窗口宽度）
+ * @returns {boolean}
+ */
+window.isMobileDevice = function () {
+    // 触屏检测 — 移动端最本质的特征
+    if (navigator.maxTouchPoints > 0) return true;
+    // UA 检测 — 桌面模式平板等边缘场景
+    var ua = navigator.userAgent || '';
+    return /Mobi|Android|iPhone|iPad|iPod/i.test(ua);
+};
