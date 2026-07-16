@@ -8,6 +8,7 @@ using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.Room;
 using YXS_NES_Blazor.Server.Services.SaveState;
+using YXS_NES_Blazor.Server.Security;
 
 namespace YXS_NES_Blazor.Server.Extensions;
 
@@ -33,10 +34,15 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IConfigurationService, ConfigurationService>();
         services.AddSingleton<IRomStorageService, RomStorageService>();
         services.AddSingleton<ISaveStateService, SaveStateService>();
+        services.AddSingleton<CookieSigner>();
+        services.AddSingleton<IMultiplayerTicketService, MultiplayerTicketService>();
+        services.AddSingleton<MultiplayerHubFilter>();
 
         // === 联机服务（Singleton：跨房间共享） ===
         services.AddSingleton<INESInstanceManager, NESInstanceManager>();
-        services.AddSingleton<IRoomService, RoomService>();
+        services.AddSingleton<RoomService>();
+        services.AddSingleton<IRoomService>(sp => sp.GetRequiredService<RoomService>());
+        services.AddHostedService(sp => sp.GetRequiredService<RoomService>());
 
         // === NES 管道服务（Scoped：每个浏览器标签页独立实例） ===
         // WebSoundDataBuffer 不再注册 DI → 由 NESRunner 内部创建，通过 INESHostService.SoundBuffer 暴露
@@ -55,9 +61,6 @@ public static class ServiceCollectionExtensions
         // 用户服务（Scoped，每电路独立用户状态）
         services.AddScoped<UserService>();
 
-        // 联机连接状态（Scoped，跨组件实例稳定 connectionId）
-        services.AddScoped<CircuitConnectionState>();
-
         // 帧循环/音频/自动存档（Scoped，由 Emulator.razor 组件生命周期管理）
         services.AddScoped<FrameTimerService>();
         services.AddScoped<AudioLoopService>();
@@ -73,7 +76,9 @@ public static class ServiceCollectionExtensions
     {
         services.AddSignalR(options =>
         {
-            options.MaximumReceiveMessageSize = 64 * 1024; // 64KB（JPEG 帧 + 元数据）
+            options.MaximumReceiveMessageSize = 8 * 1024 * 1024; // 房主上传即时存档上限 8 MiB
+            options.MaximumParallelInvocationsPerClient = 1;
+            options.AddFilter<MultiplayerHubFilter>();
         }).AddMessagePackProtocol(); // 二进制序列化，避免 byte[] 的 Base64 膨胀（+33% 体积 + CPU 编解码）
         return services;
     }

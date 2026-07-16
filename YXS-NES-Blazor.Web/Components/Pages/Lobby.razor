@@ -1,5 +1,7 @@
 @page "/lobby"
 @rendermode InteractiveServer
+@implements IAsyncDisposable
+@using YXS_NES_Blazor.Web.Services.Multiplayer
 
 <PageTitle>联机大厅 - YXS-NES</PageTitle>
 
@@ -249,14 +251,38 @@
     </div>
 }
 
+@if (_showJoinPasswordModal)
+{
+    <div class="modal-backdrop-custom" @onclick="() => _showJoinPasswordModal = false">
+        <div class="modal-custom lobby-create-modal" @onclick:stopPropagation="true">
+            <div class="modal-custom-header">
+                <h6 class="lobby-modal-title">🔒 加入私密房间</h6>
+                <button class="lobby-modal-close" @onclick="() => _showJoinPasswordModal = false">&times;</button>
+            </div>
+            <div class="modal-custom-body">
+                <div class="lobby-form-group">
+                    <label class="lobby-form-label">房间密码</label>
+                    <input class="lobby-form-input" type="password" @bind="_joinPassword" maxlength="64" />
+                </div>
+            </div>
+            <div class="modal-custom-footer">
+                <button class="lobby-btn lobby-btn-secondary" @onclick="() => _showJoinPasswordModal = false">取消</button>
+                <button class="lobby-btn lobby-btn-join" @onclick="ConfirmPrivateJoin">加入</button>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
-    [Inject] private IRoomService RoomService { get; set; } = default!;
+    [Inject] private IMultiplayerClientService Multiplayer { get; set; } = default!;
     [Inject] private IRomStorageService RomStorage { get; set; } = default!;
     [Inject] private UserService UserService { get; set; } = default!;
     [Inject] private ILogger<Lobby> Logger { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
 
     private bool _showCreateModal;
+    private bool _showJoinPasswordModal;
+    private string _pendingJoinRoomId = "", _joinPassword = "";
     private string _search = "", _roomCode = "", _statusFilter = "all";
     private string _newRoomName = "", _newPassword = "", _newRomId = "";
     private int _newMaxPlayers = 2;
@@ -265,9 +291,10 @@
     private List<RoomListItem> _filteredRooms = new();
     private List<RomFileInfo> _romList = new();
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
-        _allRooms = RoomService.GetRoomList();
+        Multiplayer.RoomListUpdated += OnRoomListUpdated;
+        _allRooms = (await Multiplayer.GetRoomListAsync()).ToList();
         _romList = RomStorage.GetRomList();
         ApplyFilter();
     }
@@ -317,13 +344,10 @@
                 RomId = string.IsNullOrEmpty(_newRomId) ? null : _newRomId
             };
 
-            // 使用临时连接 ID（Lobby 页面没有 MultiplayerHub SignalR 连接）
-            // 房主进入 Room 页面后通过 Hub JoinRoom 回连，RoomService 会自动更新为真实连接
-            var tempConnId = $"lobby_{Guid.NewGuid():N}";
-            var info = await RoomService.CreateRoomAsync(tempConnId, request, UserService.CurrentUserName);
+            var result = await Multiplayer.CreateRoomAsync(request);
 
             _showCreateModal = false;
-            Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(info.RoomId)}");
+            Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(result.Room.RoomId)}");
         }
         catch (Exception ex)
         {
@@ -331,21 +355,60 @@
         }
     }
 
-    private void JoinRoom(string roomId)
+    private async Task JoinRoom(string roomId)
     {
-        if (!string.IsNullOrWhiteSpace(roomId))
-            Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(roomId)}");
+        if (string.IsNullOrWhiteSpace(roomId)) return;
+        var item = _allRooms.FirstOrDefault(r => r.RoomId == roomId);
+        if (item?.HasPassword == true)
+        {
+            _pendingJoinRoomId = roomId;
+            _joinPassword = "";
+            _showJoinPasswordModal = true;
+            return;
+        }
+        await JoinAndNavigate(roomId, null);
     }
 
     private async Task OnRoomCodeKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key == "Enter") JoinRoom(_roomCode);
+        if (e.Key == "Enter") await JoinRoom(_roomCode);
     }
 
-    private void QuickJoin()
+    private async Task QuickJoin()
     {
-        var room = _filteredRooms.FirstOrDefault();
-        if (room is not null) Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(room.RoomId)}");
+        var candidate = _filteredRooms.FirstOrDefault(r => !r.HasPassword && r.Players < r.MaxPlayers);
+        if (candidate is not null) await JoinAndNavigate(candidate.RoomId, null);
+    }
+
+    private Task ConfirmPrivateJoin()
+        => JoinAndNavigate(_pendingJoinRoomId, _joinPassword);
+
+    private async Task JoinAndNavigate(string roomId, string? password)
+    {
+        try
+        {
+            await Multiplayer.JoinRoomAsync(roomId, password);
+            _showJoinPasswordModal = false;
+            Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(roomId)}");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "加入房间失败：{RoomId}", roomId);
+        }
+    }
+
+    private Task OnRoomListUpdated(List<RoomListItem> rooms)
+        => InvokeAsync(() =>
+        {
+            _allRooms = rooms;
+            ApplyFilter();
+            StateHasChanged();
+        });
+
+    public ValueTask DisposeAsync()
+    {
+        Multiplayer.RoomListUpdated -= OnRoomListUpdated;
+        return ValueTask.CompletedTask;
     }
 
     private void ShowCreateRoom() => _showCreateModal = true;

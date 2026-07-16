@@ -6,6 +6,9 @@ namespace YXS_NES_Blazor.Server.Models.User;
 /// </summary>
 public class UserInfo
 {
+    /// <summary>服务器生成的稳定用户 ID，不用于界面展示或直接拼接路径。</summary>
+    public string Id { get; set; } = "";
+
     /// <summary>用户名称（唯一标识，大小写敏感）</summary>
     public string Name { get; set; } = "";
 

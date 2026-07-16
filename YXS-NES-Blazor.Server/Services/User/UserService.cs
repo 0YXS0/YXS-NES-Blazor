@@ -16,6 +16,8 @@ public class UserService
 {
     private readonly ILogger<UserService> _logger;
     private readonly string _usersDir;
+    private readonly CookieSigner _cookieSigner;
+    private readonly string _anonymousSessionId = Guid.NewGuid().ToString("N");
 
     /// <summary>当前设备标识（来自 nes_device Cookie）</summary>
     private string _currentDeviceId = "";
@@ -30,6 +32,22 @@ public class UserService
 
     /// <summary>当前用户名</summary>
     public string CurrentUserName { get; private set; } = DefaultUserName;
+
+    /// <summary>联机身份使用的稳定 ID。Default 用户按设备/会话隔离，避免所有访客共享同一主体。</summary>
+    public string CurrentUserId
+    {
+        get
+        {
+            if (CurrentUserName == DefaultUserName)
+            {
+                var source = string.IsNullOrWhiteSpace(_currentDeviceId) ? _anonymousSessionId : _currentDeviceId;
+                return $"default-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)))[..24]}";
+            }
+
+            var user = LoadUser(CurrentUserName);
+            return user?.Id ?? throw new InvalidOperationException("当前用户不存在");
+        }
+    }
 
     /// <summary>当前用户是否有 PIN</summary>
     public bool HasPin
@@ -47,9 +65,10 @@ public class UserService
     /// <summary>用户切换时触发。订阅者重新加载配置/存档/收藏</summary>
     public event Action<string>? OnUserChanged;
 
-    public UserService(ILogger<UserService> logger, IWebHostEnvironment env)
+    public UserService(ILogger<UserService> logger, IWebHostEnvironment env, CookieSigner cookieSigner)
     {
         _logger = logger;
+        _cookieSigner = cookieSigner;
         _usersDir = Path.Combine(env.ContentRootPath, "data", "users");
         EnsureDefaultUser();
     }
@@ -57,7 +76,7 @@ public class UserService
     // === 初始化 ===
 
     /// <summary>
-    /// 从 Cookie（带 HMAC 签名验证）加载当前用户。
+    /// 从 Cookie（由 ASP.NET Core Data Protection 保护）加载当前用户。
     /// Cookie 签名不匹配或用户不存在 → 回退 Default。
     /// </summary>
     public void InitializeFromCookie(string? cookieValue, string? deviceId = null)
@@ -66,7 +85,7 @@ public class UserService
 
         if (!string.IsNullOrEmpty(cookieValue))
         {
-            if (CookieSigner.Verify(cookieValue, out var userName) &&
+            if (_cookieSigner.Verify(cookieValue, out var userName) &&
                 UserExists(userName))
             {
                 CurrentUserName = userName;
@@ -183,7 +202,7 @@ public class UserService
     public string GetSignedCookieValue()
     {
         // 返回原始值（冒号不编码），由 JS 端 encodeURIComponent 统一编码
-        return $"{CurrentUserName}:{CookieSigner.Sign(CurrentUserName)}";
+        return $"{CurrentUserName}:{_cookieSigner.Sign(CurrentUserName)}";
     }
 
     /// <summary>创建新用户。Default 不可设置 PIN。</summary>
@@ -210,6 +229,7 @@ public class UserService
 
         var user = new UserInfo
         {
+            Id = Guid.NewGuid().ToString("N"),
             Name = userName,
             PinHash = string.IsNullOrEmpty(pin) ? null : UserPinHasher.Hash(pin, userName),
             CreatedAt = DateTime.UtcNow,
@@ -316,6 +336,7 @@ public class UserService
         {
             var defaultUser = new UserInfo
             {
+                Id = Guid.NewGuid().ToString("N"),
                 Name = DefaultUserName,
                 PinHash = null,
                 CreatedAt = DateTime.UtcNow,
@@ -331,7 +352,7 @@ public class UserService
 
     /// <summary>获取用户私有数据目录路径</summary>
     private string GetUserDir(string userName) =>
-        Path.Combine(_usersDir, userName);
+        SafeStoragePath.CombineUnderRoot(_usersDir, userName);
 
     private bool UserExists(string userName)
     {
@@ -356,10 +377,16 @@ public class UserService
         return File.Exists(path) ? LoadUserFromFile(path) : null;
     }
 
-    private static UserInfo? LoadUserFromFile(string path)
+    private UserInfo? LoadUserFromFile(string path)
     {
         var json = File.ReadAllText(path);
-        return JsonSerializer.Deserialize<UserInfo>(json);
+        var user = JsonSerializer.Deserialize<UserInfo>(json);
+        if (user is not null && string.IsNullOrWhiteSpace(user.Id))
+        {
+            user.Id = Guid.NewGuid().ToString("N");
+            SaveUser(user);
+        }
+        return user;
     }
 
     private void SaveUser(UserInfo user)

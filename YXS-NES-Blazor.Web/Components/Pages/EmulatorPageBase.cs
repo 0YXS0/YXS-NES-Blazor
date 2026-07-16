@@ -18,6 +18,7 @@ using YXS_NES_Blazor.Server.Models.User;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Storage;
+using YXS_NES_Blazor.Web.Services.Multiplayer;
 using VirtualNes.Core;
 
 namespace YXS_NES_Blazor.Web.Components.Pages;
@@ -41,9 +42,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     [Inject] internal AutoSaveService AutoSave { get; set; } = default!;
     [Inject] internal UserService UserService { get; set; } = default!;
     [Inject] internal IJSRuntime JS { get; set; } = default!;
-    [Inject] internal IRoomService RoomService { get; set; } = default!;
-    [Inject] internal INESInstanceManager NESInstanceManager { get; set; } = default!;
-    [Inject] internal CircuitConnectionState CircuitState { get; set; } = default!;
+    [Inject] internal IMultiplayerClientService Multiplayer { get; set; } = default!;
     [Inject] internal NavigationManager NavigationManager { get; set; } = default!;
     [Inject] internal IHttpContextAccessor HttpContextAccessor { get; set; } = default!;
 
@@ -85,7 +84,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     //  联机状态
     // ============================================================
 
-    internal string _myConnectionId = "";
+    internal string _myParticipantId = "";
     internal RoomInfo? _roomInfo;
     internal bool _isHost;
     internal List<PlayerSlot> _players = new();
@@ -102,6 +101,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     // FPS 计数器
     internal int _frameCount;
     internal long _lastFpsTimestamp = Stopwatch.GetTimestamp();
+    internal long _lastRemoteFrameNumber;
 
     // Canvas / 音频 / 事件标志
     internal bool _canvasReady;
@@ -115,9 +115,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal string? _lastLoadedRom;
     internal string? _pendingRom;
     internal bool _userChangedSubscribed;
-
-    // Circuit 生命周期（区分页面内导航与 circuit 断开）
-    private string? _initialUri;
 
     // ============================================================
     //  面板控制（虚方法，移动端子类覆写）
@@ -161,9 +158,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     {
         // _currentInstance 由子类（Emulator.razor）管理
 
-        // ★ 记录初始 URI，用于在 DisposeAsync 中区分"页面内导航"与"circuit 断开"
-        _initialUri = NavigationManager.Uri;
-
         // ★ SSR 预渲染时通过 User-Agent 预判移动端，避免桌面布局闪现
         DetectMobileFromServer();
 
@@ -173,24 +167,16 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             _userChangedSubscribed = true;
         }
 
-        // ★ 稳定联机连接 ID（Scoped 服务，同一 Circuit 内组件重建也不变）
-        _myConnectionId = CircuitState.ConnectionId;
-
-        // ★ 模式判断：URL 参数或检测已加入的房间
+        // 联机模式只由 URL 或当前 Hub 会话决定，不再使用 Blazor Circuit ID。
         if (!string.IsNullOrEmpty(room))
         {
             _mode = EmulatorMode.Multiplayer;
         }
-        else if (_mode != EmulatorMode.Multiplayer)
+        else if (Multiplayer.CurrentRoom is not null)
         {
-            // 检测是否仍在联机房间中（跨导航返回）
-            var existingRoom = RoomService.FindRoomIdByConnection(_myConnectionId);
-            if (!string.IsNullOrEmpty(existingRoom))
-            {
-                _mode = EmulatorMode.Multiplayer;
-                _roomId = existingRoom;
-                room = existingRoom; // 用于后续 InitMultiplayer 查找
-            }
+            _mode = EmulatorMode.Multiplayer;
+            _roomId = Multiplayer.CurrentRoom.RoomId;
+            room = _roomId;
         }
 
         // SSR 预渲染已加载 ROM → 同步状态
@@ -198,7 +184,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         {
             _isRomLoaded = true;
             _lastLoadedRom = NesHost.CurrentRomId;
-            _romId = NesHost.CurrentRomId;       // ★ 恢复 ROM ID
+            _romId = NesHost.CurrentRomId ?? ""; // ★ 恢复 ROM ID
             _romInfo = NesHost.CurrentRomInfo;
             _isPaused = NesHost.IsPaused;        // ★ 同步暂停状态
             if (_mode == EmulatorMode.None)
@@ -282,7 +268,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
             if (_mode == EmulatorMode.Multiplayer)
             {
-                // 联机模式：订阅 RoomService 事件，加入房间
+                // 联机模式：订阅独立 MultiplayerHub 客户端事件并加入房间
                 await InitMultiplayer();
             }
             else
@@ -340,7 +326,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         {
             _canvasReady = true;
 
-            // ★ 返回暂停页面时推送最后一帧画面（防止黑屏）
+            // ★ 联机模式：Canvas 就绪后渲染缓存的帧（避免 Canvas 创建前的帧被丢弃）
             if (_isPaused && _mode != EmulatorMode.Multiplayer)
             {
                 var lastFrame = NesHost.GetCurrentFramePixels();
@@ -349,6 +335,10 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                     _currentFrame = lastFrame;
                     _ = JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", lastFrame, 256, 224);
                 }
+            }
+            else if (_mode == EmulatorMode.Multiplayer)
+            {
+                _ = JS.InvokeVoidAsync("multiplayerClient.renderPendingFrame");
             }
         }
 
@@ -378,40 +368,48 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             _currentFrame = null;
         }
 
-        // 订阅 RoomService 事件（注意事件签名含 roomId 首参）
-        RoomService.OnFrameReady += OnMultiplayerFrame;
-        RoomService.OnPlayerJoined += OnMultiplayerPlayerJoined;
-        RoomService.OnPlayerLeft += OnMultiplayerPlayerLeft;
-        RoomService.OnRoomUpdated += OnMultiplayerRoomUpdated;
-        RoomService.OnHostChanged += OnMultiplayerHostChanged;
-        RoomService.OnRoomClosed += OnMultiplayerRoomClosed;
-        RoomService.OnGameStarted += OnMultiplayerGameStarted;
-        RoomService.OnGamePaused += OnMultiplayerGamePaused;
-        RoomService.OnGameResumed += OnMultiplayerGameResumed;
-        RoomService.OnGameReset += OnMultiplayerGameReset;
+        Multiplayer.FrameStatsUpdated += OnMultiplayerFrameStats;
+        Multiplayer.PlayerJoined += OnMultiplayerPlayerJoined;
+        Multiplayer.PlayerLeft += OnMultiplayerPlayerLeft;
+        Multiplayer.RoomUpdated += OnMultiplayerRoomUpdated;
+        Multiplayer.HostChanged += OnMultiplayerHostChanged;
+        Multiplayer.RoomClosed += OnMultiplayerRoomClosed;
+        Multiplayer.Kicked += OnMultiplayerKicked;
+        Multiplayer.GameStarted += OnMultiplayerGameStarted;
+        Multiplayer.GamePaused += OnMultiplayerGamePaused;
+        Multiplayer.GameResumed += OnMultiplayerGameResumed;
+        Multiplayer.GameReset += OnMultiplayerGameReset;
+        Multiplayer.ChatMessageReceived += OnMultiplayerChatMessage;
+        Multiplayer.Error += OnMultiplayerError;
 
         try
         {
-            var request = new JoinRoomRequest
+            JoinRoomResult result;
+            if (Multiplayer.CurrentRoom?.RoomId == room && !string.IsNullOrWhiteSpace(Multiplayer.ParticipantId))
             {
-                RoomId = room!,
-                UserName = UserService.CurrentUserName
-            };
-            var result = await RoomService.JoinRoomAsync(_myConnectionId, request);
-            if (result != null)
-            {
-                _roomInfo = result;
-                _roomId = result.RoomId;
-                _players = result.Slots.Where(s => !string.IsNullOrEmpty(s.ConnectionId)).ToList();
-                _isHost = result.HostConnectionId == _myConnectionId;
-                _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"加入了房间 \"{result.RoomName}\"", Time = DateTime.Now.ToString("HH:mm") });
-                StateHasChanged();
+                result = new JoinRoomResult
+                {
+                    Room = Multiplayer.CurrentRoom!,
+                    ParticipantId = Multiplayer.ParticipantId!
+                };
             }
             else
             {
-                _errorToast.Show("加入房间失败", "房间不存在或已关闭。");
-                _mode = EmulatorMode.Single;
+                result = await Multiplayer.JoinRoomAsync(room!);
             }
+
+            if (result?.Room is null)
+                throw new InvalidOperationException("Hub 未返回有效的房间快照");
+            _roomInfo = result.Room;
+            _roomId = result.Room.RoomId;
+            _myParticipantId = result.ParticipantId;
+            _players = result.Room.Slots.ToList();
+            _isHost = result.Room.HostParticipantId == _myParticipantId;
+            _romId = result.Room.RomId ?? "";
+            _isRomLoaded = result.Room.State is RoomState.Starting or RoomState.Playing or RoomState.Paused;
+            _isPaused = result.Room.State == RoomState.Paused;
+            _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"加入了房间 \"{result.Room.RoomName}\"", Time = DateTime.Now.ToString("HH:mm") });
+            StateHasChanged();
         }
         catch (Exception ex)
         {
@@ -420,36 +418,34 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal void CleanupMultiplayer()
+    internal async Task CleanupMultiplayer()
     {
         _multiplayerEventsSubscribed = false;
         UnsubscribeMultiplayerEvents();
-
-        if (!string.IsNullOrEmpty(_myConnectionId))
-        {
-            _ = RoomService.LeaveRoomAsync(_myConnectionId);
-        }
+        await Multiplayer.LeaveRoomAsync();
     }
 
-    /// <summary>取消所有 RoomService 事件订阅（不离开房间）</summary>
+    /// <summary>取消 Hub 客户端事件订阅（不主动离开房间）。</summary>
     private void UnsubscribeMultiplayerEvents()
     {
-        if (RoomService == null) return;
-        RoomService.OnFrameReady -= OnMultiplayerFrame;
-        RoomService.OnPlayerJoined -= OnMultiplayerPlayerJoined;
-        RoomService.OnPlayerLeft -= OnMultiplayerPlayerLeft;
-        RoomService.OnRoomUpdated -= OnMultiplayerRoomUpdated;
-        RoomService.OnHostChanged -= OnMultiplayerHostChanged;
-        RoomService.OnRoomClosed -= OnMultiplayerRoomClosed;
-        RoomService.OnGameStarted -= OnMultiplayerGameStarted;
-        RoomService.OnGamePaused -= OnMultiplayerGamePaused;
-        RoomService.OnGameResumed -= OnMultiplayerGameResumed;
-        RoomService.OnGameReset -= OnMultiplayerGameReset;
+        Multiplayer.FrameStatsUpdated -= OnMultiplayerFrameStats;
+        Multiplayer.PlayerJoined -= OnMultiplayerPlayerJoined;
+        Multiplayer.PlayerLeft -= OnMultiplayerPlayerLeft;
+        Multiplayer.RoomUpdated -= OnMultiplayerRoomUpdated;
+        Multiplayer.HostChanged -= OnMultiplayerHostChanged;
+        Multiplayer.RoomClosed -= OnMultiplayerRoomClosed;
+        Multiplayer.Kicked -= OnMultiplayerKicked;
+        Multiplayer.GameStarted -= OnMultiplayerGameStarted;
+        Multiplayer.GamePaused -= OnMultiplayerGamePaused;
+        Multiplayer.GameResumed -= OnMultiplayerGameResumed;
+        Multiplayer.GameReset -= OnMultiplayerGameReset;
+        Multiplayer.ChatMessageReceived -= OnMultiplayerChatMessage;
+        Multiplayer.Error -= OnMultiplayerError;
     }
 
     internal async Task LeaveRoom()
     {
-        CleanupMultiplayer();
+        await CleanupMultiplayer();
         _chatMessages.Clear();
         _players.Clear();
         _roomInfo = null;
@@ -465,135 +461,105 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     //  联机事件回调
     // ============================================================
 
-    internal void OnMultiplayerFrame(string roomId, byte[] jpegData, byte[]? audioBlock)
+    internal Task OnMultiplayerFrameStats(long frameNumber)
     {
-        if (_mode != EmulatorMode.Multiplayer || roomId != _roomId) return;
-        if (!_canvasReady || _isPaused || _framePending > 2) return;
-
-        // 从 NESInstanceManager 获取 RGBA 像素用于 Canvas 渲染
-        var runner = NESInstanceManager.Get(_roomId);
-        var pixelData = runner?.GetFramePixels();
-        if (pixelData == null) return;
-
-        _currentFrame = pixelData;
-        _frameCount++;
-
         var now = Stopwatch.GetTimestamp();
         var elapsed = (now - _lastFpsTimestamp) / (double)Stopwatch.Frequency;
-        if (elapsed >= 1.0)
-        {
-            _currentFps = (int)(_frameCount / elapsed);
-            _frameCount = 0;
-            _lastFpsTimestamp = now;
-        }
-
-        // 音频暂存
-        if (audioBlock != null && audioBlock.Length > 0)
-        {
-            _pendingAudioChunks.Enqueue(audioBlock);
-            while (_pendingAudioChunks.Count > 8)
-                _pendingAudioChunks.TryDequeue(out _);
-        }
-
-        Interlocked.Increment(ref _framePending);
-        _ = InvokeAsync(async () =>
-        {
-            try
-            {
-                if (_isPaused) return;
-                await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 256, 224);
-
-                // 推送音频
-                var chunks = new List<byte[]>();
-                while (_pendingAudioChunks.TryDequeue(out var c))
-                    chunks.Add(c);
-                int total = chunks.Sum(c => c.Length);
-                if (total > 0)
-                {
-                    var merged = new byte[total];
-                    int off = 0;
-                    foreach (var c in chunks) { Array.Copy(c, 0, merged, off, c.Length); off += c.Length; }
-                    try { await JS.InvokeVoidAsync("pushAudioData", merged); }
-                    catch (JSDisconnectedException) { }
-                }
-            }
-            catch (JSDisconnectedException) { _canvasReady = false; }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"renderNesFrame failed: {ex.Message}"); }
-            finally { Interlocked.Decrement(ref _framePending); }
-        });
+        if (_lastRemoteFrameNumber > 0 && elapsed > 0)
+            _currentFps = (int)Math.Round((frameNumber - _lastRemoteFrameNumber) / elapsed);
+        _lastRemoteFrameNumber = frameNumber;
+        _lastFpsTimestamp = now;
+        return InvokeAsync(StateHasChanged);
     }
 
-    internal void OnMultiplayerPlayerJoined(string roomId, PlayerSlot player)
+    internal Task OnMultiplayerPlayerJoined(PlayerSlot player)
     {
-        if (_mode != EmulatorMode.Multiplayer || roomId != _roomId) return;
-        _players = _roomInfo?.Slots.Where(s => !string.IsNullOrEmpty(s.ConnectionId)).ToList() ?? _players;
+        if (_mode != EmulatorMode.Multiplayer) return Task.CompletedTask;
+        _players = _roomInfo?.Slots.ToList() ?? _players;
         _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"{player.Nickname} 加入了房间", Time = DateTime.Now.ToString("HH:mm") });
-        InvokeAsync(StateHasChanged);
+        return InvokeAsync(StateHasChanged);
     }
 
-    internal void OnMultiplayerPlayerLeft(string roomId, int slotIndex)
+    internal Task OnMultiplayerPlayerLeft(string participantId, int slotIndex)
     {
-        if (roomId != _roomId) return;
-        _players = _roomInfo?.Slots.Where(s => !string.IsNullOrEmpty(s.ConnectionId)).ToList() ?? _players;
-        InvokeAsync(StateHasChanged);
+        _players.RemoveAll(p => p.ParticipantId == participantId);
+        return InvokeAsync(StateHasChanged);
     }
 
-    internal void OnMultiplayerRoomUpdated(RoomInfo info)
+    internal Task OnMultiplayerRoomUpdated(RoomInfo info)
     {
-        if (info.RoomId != _roomId) return;
+        if (info.RoomId != _roomId) return Task.CompletedTask;
         _roomInfo = info;
-        _players = info.Slots.Where(s => !string.IsNullOrEmpty(s.ConnectionId)).ToList();
-        _isHost = info.HostConnectionId == _myConnectionId;
-        InvokeAsync(StateHasChanged);
+        _players = info.Slots.ToList();
+        _isHost = info.HostParticipantId == _myParticipantId;
+        _romId = info.RomId ?? _romId;
+        return InvokeAsync(StateHasChanged);
     }
 
-    internal void OnMultiplayerHostChanged(string roomId, string newHostConnId)
+    internal Task OnMultiplayerHostChanged(string newHostParticipantId)
     {
-        if (roomId != _roomId) return;
-        _isHost = newHostConnId == _myConnectionId;
+        _isHost = newHostParticipantId == _myParticipantId;
         _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = "房主已变更", Time = DateTime.Now.ToString("HH:mm") });
-        InvokeAsync(StateHasChanged);
+        return InvokeAsync(StateHasChanged);
     }
 
-    internal void OnMultiplayerRoomClosed(string roomId, string reason)
+    internal Task OnMultiplayerRoomClosed(string reason)
     {
-        if (roomId != _roomId) return;
         _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"房间已关闭: {reason}", Time = DateTime.Now.ToString("HH:mm") });
-        _ = LeaveRoom();
+        return LeaveRoom();
     }
 
-    internal void OnMultiplayerGameStarted(string roomId)
+    internal Task OnMultiplayerKicked(string reason)
     {
-        if (roomId != _roomId) return;
+        _errorToast.Show("已离开房间", reason);
+        return LeaveRoom();
+    }
+
+    internal Task OnMultiplayerGameStarted()
+    {
         _isRomLoaded = true;
         _isPaused = false;
         _romInfo = _roomInfo?.RomId != null ? RomStorage.ParseRomHeader(_roomInfo.RomId) : null;
         _canvasReady = false;
         _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = "游戏已开始!", Time = DateTime.Now.ToString("HH:mm") });
-        InvokeAsync(StateHasChanged);
+        return InvokeAsync(StateHasChanged);
     }
 
-    internal void OnMultiplayerGamePaused(string roomId)
+    internal Task OnMultiplayerGamePaused()
     {
-        if (roomId != _roomId) return;
         _isPaused = true;
         Interlocked.Exchange(ref _framePending, 0);
-        InvokeAsync(StateHasChanged);
+        return InvokeAsync(StateHasChanged);
     }
 
-    internal void OnMultiplayerGameResumed(string roomId)
+    internal Task OnMultiplayerGameResumed()
     {
-        if (roomId != _roomId) return;
         _isPaused = false;
-        InvokeAsync(StateHasChanged);
+        return InvokeAsync(StateHasChanged);
     }
 
-    internal void OnMultiplayerGameReset(string roomId)
+    internal Task OnMultiplayerGameReset()
     {
-        if (roomId != _roomId) return;
         _isPaused = false;
         _frameCount = 0;
-        InvokeAsync(StateHasChanged);
+        return InvokeAsync(StateHasChanged);
+    }
+
+    internal Task OnMultiplayerChatMessage(ChatMessagePayload message)
+    {
+        _chatMessages.Add(new ChatMessage
+        {
+            Sender = message.Sender,
+            Text = message.Text,
+            Time = message.SentAt.ToLocalTime().ToString("HH:mm")
+        });
+        return InvokeAsync(StateHasChanged);
+    }
+
+    internal Task OnMultiplayerError(string message)
+    {
+        _errorToast.Show("联机错误", message);
+        return InvokeAsync(StateHasChanged);
     }
 
     // ============================================================
@@ -606,7 +572,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         {
             // 联机模式：只有房主可切换 ROM
             if (!_isHost) return;
-            await RoomService.ChangeGameAsync(_roomId, _myConnectionId, romId);
+            await Multiplayer.ChangeGameAsync(romId);
         }
         else
         {
@@ -621,13 +587,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal async Task SendChat(string message)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
-        _chatMessages.Add(new ChatMessage
-        {
-            Sender = UserService.CurrentUserName,
-            Text = message,
-            Time = DateTime.Now.ToString("HH:mm")
-        });
-        await InvokeAsync(StateHasChanged);
+        await Multiplayer.SendChatAsync(message);
     }
 
     // ============================================================
@@ -689,15 +649,26 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     //  播放控制
     // ============================================================
 
-    internal void TogglePause()
+    internal async void TogglePause()
     {
         if (_mode == EmulatorMode.Multiplayer)
         {
             if (!_isHost) return;
-            if (_isPaused)
-                _ = RoomService.ResumeGameAsync(_roomId, _myConnectionId);
+            if (_roomInfo?.State == RoomState.Waiting)
+            {
+                try { await Multiplayer.StartGameAsync(); }
+                catch (Exception ex) { _errorToast.Show("启动游戏失败", ex.Message); return; }
+            }
+            else if (_isPaused)
+            {
+                try { await Multiplayer.ResumeGameAsync(); }
+                catch (Exception ex) { _errorToast.Show("恢复游戏失败", ex.Message); return; }
+            }
             else
-                _ = RoomService.PauseGameAsync(_roomId, _myConnectionId);
+            {
+                try { await Multiplayer.PauseGameAsync(); }
+                catch (Exception ex) { _errorToast.Show("暂停游戏失败", ex.Message); return; }
+            }
             return;
         }
 
@@ -719,7 +690,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         if (_mode == EmulatorMode.Multiplayer)
         {
             if (!_isHost) return;
-            _ = RoomService.ResetGameAsync(_roomId, _myConnectionId);
+            _ = Multiplayer.ResetGameAsync();
             return;
         }
         EnsureAudioResumed();
@@ -732,7 +703,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         if (_mode == EmulatorMode.Multiplayer)
         {
             if (!_isHost) return;
-            _ = RoomService.ResetGameAsync(_roomId, _myConnectionId);
+            _ = Multiplayer.ResetGameAsync();
             return;
         }
         EnsureAudioResumed();
@@ -822,6 +793,11 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     internal async void TakeScreenshot()
     {
+        if (_mode == EmulatorMode.Multiplayer)
+        {
+            await JS.InvokeVoidAsync("downloadCanvasScreenshot", "nes-canvas");
+            return;
+        }
         if (_currentFrame is null) return;
         await JS.InvokeVoidAsync("downloadScreenshot", _currentFrame, 256, 224);
     }
@@ -844,28 +820,35 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal async Task HandleSaveState()
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
-        byte[]? data;
-        if (_mode == EmulatorMode.Multiplayer)
+        try
         {
-            data = RoomService.GetRoomSaveState(_roomId);
+            byte[]? data;
+            if (_mode == EmulatorMode.Multiplayer)
+            {
+                data = await Multiplayer.RequestSaveStateAsync();
+            }
+            else
+            {
+                data = NesHost.GetSaveState();
+            }
+            if (data != null)
+            {
+                // 优先从 NES 引擎获取当前帧（最可靠），_currentFrame 为 fallback
+                var frameForThumb = NesHost.GetCurrentFramePixels() ?? _currentFrame;
+                string? thumb = GenerateThumbnail(frameForThumb);
+                var userName = UserService.CurrentUserName;
+                SaveStateService.SaveToSlot(userName, _romId, _currentSlot, data,
+                    gameName: _romInfo?.GameName ?? _romId,
+                    thumbnailBase64: thumb,
+                    frameCount: _mode == EmulatorMode.Multiplayer ? 0 : NesHost.FrameCount);
+                _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
+                LoadAllSaveSlots();
+                await InvokeAsync(StateHasChanged);
+            }
         }
-        else
+        catch (Exception ex)
         {
-            data = NesHost.GetSaveState();
-        }
-        if (data != null)
-        {
-            // 优先从 NES 引擎获取当前帧（最可靠），_currentFrame 为 fallback
-            var frameForThumb = NesHost.GetCurrentFramePixels() ?? _currentFrame;
-            string? thumb = GenerateThumbnail(frameForThumb);
-            var userName = UserService.CurrentUserName;
-            SaveStateService.SaveToSlot(userName, _romId, _currentSlot, data,
-                gameName: _romInfo?.GameName ?? _romId,
-                thumbnailBase64: thumb,
-                frameCount: _mode == EmulatorMode.Multiplayer ? 0 : NesHost.FrameCount);
-            _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
-            LoadAllSaveSlots();
-            await InvokeAsync(StateHasChanged);
+            _errorToast.Show("存档失败", ex.Message);
         }
     }
 
@@ -891,31 +874,45 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         return Convert.ToBase64String(thumb);
     }
 
-    internal void HandleLoadState()
+    internal async Task HandleLoadState()
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
-        var data = SaveStateService.LoadFromSlot(UserService.CurrentUserName, _romId, _currentSlot);
-        if (data != null)
+        try
         {
-            if (_mode == EmulatorMode.Multiplayer)
+            var data = SaveStateService.LoadFromSlot(UserService.CurrentUserName, _romId, _currentSlot);
+            if (data != null)
             {
-                RoomService.LoadRoomSaveState(_roomId, data);
+                if (_mode == EmulatorMode.Multiplayer)
+                {
+                    await Multiplayer.ApplySaveStateAsync(data);
+                }
+                else
+                {
+                    NesHost.LoadSaveState(data);
+                }
             }
-            else
-            {
-                NesHost.LoadSaveState(data);
-            }
+        }
+        catch (Exception ex)
+        {
+            _errorToast.Show("读档失败", ex.Message);
         }
     }
 
     internal async Task HandleDeleteSlot(int slotIndex)
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
-        var userName = UserService.CurrentUserName;
-        SaveStateService.DeleteSlot(userName, _romId, slotIndex);
-        _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
-        LoadAllSaveSlots();
-        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var userName = UserService.CurrentUserName;
+            SaveStateService.DeleteSlot(userName, _romId, slotIndex);
+            _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
+            LoadAllSaveSlots();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            _errorToast.Show("删除存档失败", ex.Message);
+        }
     }
 
     // ============================================================
@@ -952,8 +949,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
         if (_mode == EmulatorMode.Multiplayer)
         {
-            // 联机模式：输入发送到 RoomService
-            RoomService.ProcessPlayerInput(_roomId, _myConnectionId, new GameInputPayload
+            _ = Multiplayer.SendInputAsync(new GameInputPayload
             {
                 PlayerIndex = 0,
                 ButtonFlags = buttonFlags
@@ -978,7 +974,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
         if (_mode == EmulatorMode.Multiplayer)
         {
-            RoomService.ProcessPlayerInput(_roomId, _myConnectionId, new GameInputPayload
+            _ = Multiplayer.SendInputAsync(new GameInputPayload
             {
                 PlayerIndex = 0,
                 ButtonFlags = flags
@@ -1028,24 +1024,8 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             _multiplayerEventsSubscribed = false;
             UnsubscribeMultiplayerEvents();
 
-            // ★ 区分"页面内导航"与"circuit 断开"
-            // 导航时 URI 已变更为目标页面 → 保留房间连接
-            // Circuit 断开时 URI 不变 → 离开房间
-            bool isNavigatingAway = _initialUri != null && _initialUri != NavigationManager.Uri;
-            if (isNavigatingAway)
-            {
-                // 页面内导航（切换到 Lobby/Settings 等）→ 保留房间连接
-                System.Diagnostics.Debug.WriteLine($"Emulator disposed via navigation, keeping room: {_roomId}");
-            }
-            else
-            {
-                // Circuit 断开（关闭标签页、刷新、超时）→ 标记断开，保留重连宽限期
-                System.Diagnostics.Debug.WriteLine($"Emulator disposed via circuit teardown, marking disconnected: {_roomId}");
-                if (!string.IsNullOrEmpty(_myConnectionId))
-                {
-                    RoomService.MarkDisconnected(_myConnectionId);
-                }
-            }
+            // 页面卸载只取消 UI 订阅；Scoped Hub 客户端在 Circuit 销毁时断开，
+            // 服务端 OnDisconnectedAsync 统一进入重连宽限期。
         }
 
         UserService.OnUserChanged -= OnUserChanged;

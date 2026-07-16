@@ -24,6 +24,20 @@ window.renderNesFrame = (function () {
     };
 })();
 
+// 联机模式直接解码 SignalR 二进制 JPEG，避免通过 Blazor Circuit 传输 RGBA 原始帧。
+window.renderNesJpeg = async function (canvasId, jpegData) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !jpegData) return;
+    const blob = new Blob([jpegData], { type: 'image/jpeg' });
+    const bitmap = await createImageBitmap(blob);
+    try {
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    } finally {
+        bitmap.close();
+    }
+};
+
 // 将 Canvas 缩放到适应父容器（保持原始宽高比，不超出容器边界）
 // 同时启动 ResizeObserver 监听容器大小变化，自动重新适配
 window.fitCanvasToContainer = function (canvasId, containerSelector) {
@@ -104,6 +118,20 @@ window.downloadScreenshot = function (pixelData, width, height) {
     ctx.putImageData(imageData, 0, 0);
 
     canvas.toBlob(function (blob) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'nes-screenshot-' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') + '.png';
+        a.click();
+        URL.revokeObjectURL(url);
+    }, 'image/png');
+};
+
+window.downloadCanvasScreenshot = function (canvasId) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    canvas.toBlob(function (blob) {
+        if (!blob) return;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;

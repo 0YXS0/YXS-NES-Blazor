@@ -1,104 +1,243 @@
-using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Channels;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Services.NES;
 
 namespace YXS_NES_Blazor.Server.Services.Room;
 
-/// <summary>
-/// 联机游戏房间。持有 NESRunner 引擎、玩家输入缓冲及房间状态。
-/// 不绑定 DI——由 RoomService 手动创建和管理。
-/// </summary>
-public class GameRoom
+/// <summary>每房间独立运行时。所有成员和状态命令通过单消费者队列串行执行。</summary>
+internal sealed class GameRoom : IAsyncDisposable
 {
-    // === 引擎 ===
-    /// <summary>NESRunner 统一引擎（由 NESInstanceManager 创建）</summary>
-    public NESRunner? Runner { get; set; }
+    private readonly Channel<Func<ValueTask>> _commands = Channel.CreateBounded<Func<ValueTask>>(
+        new BoundedChannelOptions(512)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait
+        });
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly Task _commandLoop;
 
-    // === 房间状态 ===
-    public RoomInfo Info { get; }
-    public string RoomId => Info.RoomId;
-    public string RoomGroupName { get; }
-
-    // === 玩家管理 ===
-    /// <summary>connectionId → PlayerSlot 映射（线程安全）</summary>
-    public ConcurrentDictionary<string, PlayerSlot> Players { get; } = new();
-
-    // === 输入 ===
-    /// <summary>4 个玩家的最新输入状态（槽位索引 0-3），构造时初始化为非 null 实例</summary>
-    public PlayerInputState[] InputStates { get; } = { new(), new(), new(), new() };
-
-    // === 游戏控制 ===
-    /// <summary>暂停信号（帧循环等待）</summary>
-    public ManualResetEventSlim PauseEvent { get; } = new(true); // 初始未暂停
-
-    /// <summary>帧循环取消令牌源</summary>
-    public CancellationTokenSource? FrameCts { get; set; }
-
-    /// <summary>帧循环任务引用</summary>
-    public Task? FrameLoopTask { get; set; }
-
-    // === 游戏状态 ===
-    public string RomId { get; set; } = "";
-    public string HostUserName { get; set; } = "Default";
-    public bool IsRunning { get; set; }
-
-    // === 计时 ===
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    public DateTime? GameStartedAt { get; set; }
-    /// <summary>进入 Closing 状态的时间（用于超时强制销毁计时）</summary>
+    public string RoomId { get; }
+    public string RoomGroupName => $"room_{RoomId}";
+    public string PlayerGroupName => $"room_{RoomId}_players";
+    public string SpectatorGroupName => $"room_{RoomId}_spectators";
+    public string RoomName { get; set; }
+    public int MaxPlayers { get; set; }
+    public int MaxSpectators { get; set; }
+    public bool IsPrivate => Password is not null;
+    public PasswordCredential? Password { get; set; }
+    public string? RomId { get; set; }
+    public RoomState State { get; set; } = RoomState.Waiting;
+    public long Version { get; set; }
+    public DateTime CreatedAt { get; } = DateTime.UtcNow;
+    public DateTime? LastActiveAt { get; set; } = DateTime.UtcNow;
     public DateTime? ClosingAt { get; set; }
-    /// <summary>房主断线时间（用于重连宽限期计时）</summary>
-    public DateTime? HostDisconnectedAt { get; set; }
+    public int Generation { get; set; }
 
-    public GameRoom(RoomInfo info)
+    public string HostParticipantId { get; set; }
+    public string HostUserName { get; set; }
+    public string HostStorageKey { get; set; }
+
+    public Dictionary<string, RoomParticipant> Participants { get; } = new(StringComparer.Ordinal);
+    public PlayerInputState[] InputStates { get; } = { new(), new(), new(), new() };
+    public NESRunner? Runner { get; set; }
+    public CancellationTokenSource? FrameCts { get; set; }
+    public Task? FrameLoopTask { get; set; }
+    public Channel<RawRoomFrame>? FrameChannel { get; set; }
+    public Task? EncodeLoopTask { get; set; }
+    public AsyncManualResetEvent PauseGate { get; } = new(initialState: true);
+    public int ConnectedPlayers;
+    public int ConnectedSpectators;
+
+    public GameRoom(
+        string roomId,
+        string roomName,
+        int maxPlayers,
+        int maxSpectators,
+        string hostParticipantId,
+        string hostUserName,
+        string hostStorageKey)
     {
-        Info = info;
-        RoomGroupName = $"room_{info.RoomId}";
+        RoomId = roomId;
+        RoomName = roomName;
+        MaxPlayers = maxPlayers;
+        MaxSpectators = maxSpectators;
+        HostParticipantId = hostParticipantId;
+        HostUserName = hostUserName;
+        HostStorageKey = hostStorageKey;
+        _commandLoop = Task.Run(RunCommandsAsync);
     }
 
-    /// <summary>
-    /// 将各玩家输入聚合为单个 ControllerState（OR 合并 4 个槽位的按钮）。
-    /// 跳过超过 1 秒无输入的槽位（视为断线）。
-    /// </summary>
+    public async Task<T> EnqueueAsync<T>(Func<ValueTask<T>> command, CancellationToken cancellationToken = default)
+    {
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await _commands.Writer.WriteAsync(async () =>
+        {
+            try { completion.TrySetResult(await command()); }
+            catch (Exception ex) { completion.TrySetException(ex); }
+        }, cancellationToken);
+        return await completion.Task.WaitAsync(cancellationToken);
+    }
+
+    public Task<T> EnqueueAsync<T>(Func<T> command, CancellationToken cancellationToken = default)
+        => EnqueueAsync(() => ValueTask.FromResult(command()), cancellationToken);
+
+    public Task EnqueueAsync(Action command, CancellationToken cancellationToken = default)
+        => EnqueueAsync(() =>
+        {
+            command();
+            return true;
+        }, cancellationToken);
+
+    public RoomInfo CreateSnapshot()
+    {
+        var slots = Participants.Values
+            .OrderBy(p => p.Role == PlayerRole.Spectator ? int.MaxValue : p.SlotIndex)
+            .ThenBy(p => p.JoinedAt)
+            .Select(p => new PlayerSlot
+            {
+                ParticipantId = p.ParticipantId,
+                SlotIndex = p.SlotIndex,
+                Nickname = p.UserName,
+                IsConnected = p.IsConnected,
+                LatencyMs = p.LatencyMs,
+                Role = p.Role
+            })
+            .ToList();
+
+        return new RoomInfo
+        {
+            RoomId = RoomId,
+            RoomName = RoomName,
+            MaxPlayers = MaxPlayers,
+            CurrentPlayers = Volatile.Read(ref ConnectedPlayers),
+            CurrentSpectators = Volatile.Read(ref ConnectedSpectators),
+            IsPrivate = IsPrivate,
+            GameName = RomId,
+            RomId = RomId,
+            HostParticipantId = HostParticipantId,
+            State = State,
+            Slots = slots,
+            CreatedAt = CreatedAt,
+            Version = Version
+        };
+    }
+
     public ControllerState CollectInputs()
     {
         var state = new ControllerState();
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        long timeoutTicks = System.Diagnostics.Stopwatch.Frequency; // 1 秒
-
-        for (int i = 0; i < 4; i++)
+        for (var i = 0; i < InputStates.Length; i++)
         {
-            var input = InputStates[i];
-            if (input != null && input.LastInputTicks > 0 && (now - input.LastInputTicks) < timeoutTicks)
+            if (InputStates[i] == null) continue;
+            var flags = Volatile.Read(ref InputStates[i].ButtonFlags);
+            switch (i)
             {
-                uint flags = input.ButtonFlags;
-                switch (i)
-                {
-                    case 0: state.raw0 |= flags; break;
-                    case 1: state.raw1 |= flags; break;
-                    case 2: state.raw2 |= flags; break;
-                    case 3: state.raw3 |= flags; break;
-                }
-                state.valid = true;
+                case 0: state.raw0 = flags; break;
+                case 1: state.raw1 = flags; break;
+                case 2: state.raw2 = flags; break;
+                case 3: state.raw3 = flags; break;
             }
+            state.valid |= flags != 0;
         }
-
         return state;
     }
 
-    /// <summary>
-    /// 获取非观战在线玩家数
-    /// </summary>
-    public int ConnectedPlayerCount => Players.Count(p => p.Value.IsConnected && p.Value.Role != PlayerRole.Spectator);
+    public void RefreshCounts()
+    {
+        Volatile.Write(ref ConnectedPlayers,
+            Participants.Values.Count(p => p.IsConnected && p.Role != PlayerRole.Spectator));
+        Volatile.Write(ref ConnectedSpectators,
+            Participants.Values.Count(p => p.IsConnected && p.Role == PlayerRole.Spectator));
+    }
 
-    /// <summary>
-    /// 是否有玩家连接
-    /// </summary>
-    public bool HasPlayers => Players.Any(p => p.Value.IsConnected);
+    private async Task RunCommandsAsync()
+    {
+        try
+        {
+            await foreach (var command in _commands.Reader.ReadAllAsync(_lifetimeCts.Token))
+                await command();
+        }
+        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested) { }
+    }
 
-    /// <summary>
-    /// 获取房主 ConnectionId
-    /// </summary>
-    public string? HostConnectionId => Info.HostConnectionId;
+    public async ValueTask DisposeAsync()
+    {
+        _commands.Writer.TryComplete();
+        _lifetimeCts.Cancel();
+        try { await _commandLoop.WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (Exception) { }
+        PauseGate.Dispose();
+        _lifetimeCts.Dispose();
+    }
+}
+
+internal sealed class RoomParticipant
+{
+    public required string ParticipantId { get; init; }
+    public required string UserId { get; init; }
+    public required string UserName { get; init; }
+    public required string StorageKey { get; init; }
+    public required string ConnectionId { get; set; }
+    public required byte[] ReconnectTokenHash { get; set; }
+    public DateTime ReconnectExpiresAt { get; set; }
+    public int SlotIndex { get; set; }
+    public PlayerRole Role { get; set; }
+    public bool IsConnected { get; set; } = true;
+    public int LatencyMs { get; set; } = -1;
+    public DateTime JoinedAt { get; init; } = DateTime.UtcNow;
+    public DateTime? DisconnectedAt { get; set; }
+    public DateTime LastChatAt { get; set; }
+
+    public bool VerifyReconnectToken(string token)
+    {
+        if (ReconnectExpiresAt <= DateTime.UtcNow || string.IsNullOrWhiteSpace(token)) return false;
+        var actual = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        return CryptographicOperations.FixedTimeEquals(actual, ReconnectTokenHash);
+    }
+
+    public static (string Token, byte[] Hash) CreateReconnectToken()
+    {
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return (token, SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    }
+}
+
+internal sealed record PasswordCredential(byte[] Salt, byte[] Hash, int Iterations);
+internal sealed record RawRoomFrame(long FrameNumber, byte[] Pixels, byte[]? AudioData, int PlayerCount);
+
+internal sealed class AsyncManualResetEvent : IDisposable
+{
+    private volatile TaskCompletionSource<bool> _source = CreateSource();
+
+    public AsyncManualResetEvent(bool initialState)
+    {
+        if (initialState) _source.TrySetResult(true);
+    }
+
+    public Task WaitAsync(CancellationToken cancellationToken)
+        => _source.Task.WaitAsync(cancellationToken);
+
+    public void Set() => _source.TrySetResult(true);
+
+    public void Reset()
+    {
+        while (true)
+        {
+            var source = _source;
+            if (!source.Task.IsCompleted) return;
+            var replacement = CreateSource();
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _source, replacement, source), source))
+                return;
+        }
+    }
+
+    private static TaskCompletionSource<bool> CreateSource()
+        => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Dispose() => _source.TrySetCanceled();
 }

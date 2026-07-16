@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Hosting;
 using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
@@ -12,48 +14,33 @@ using YXS_NES_Blazor.Server.Utilities;
 namespace YXS_NES_Blazor.Server.Services.Room;
 
 /// <summary>
-/// 房间管理服务（Singleton）。管理联机房间 CRUD、游戏流程及帧循环广播。
-/// 设计文档 v1.4 对齐：_connToRoom 映射、观战支持、房间限制/清理、房主验证、延迟上报。
+/// 联机房间领域服务。房间内部采用单消费者命令队列；SignalR 是唯一客户端入口。
+/// 模拟、编码和发送分离，帧队列满时只保留最新帧。
 /// </summary>
-public class RoomService : IRoomService, IDisposable
+public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 {
-    private readonly ConcurrentDictionary<string, GameRoom> _rooms = new();
-    private readonly ConcurrentDictionary<string, string> _connToRoom = new();
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _roomLocks = new();
+    private const int MaxRooms = 20;
+    private const int MaxSpectatorsPerRoom = 8;
+    private const uint AllowedButtonMask = 0x1FF;
+    private const int PasswordIterations = 120_000;
+    private static readonly TimeSpan ReconnectGrace = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ReconnectTokenLifetime = TimeSpan.FromHours(12);
+    private static readonly TimeSpan EmptyRoomTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan IdleWaitingRoomTimeout = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan CleanupInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan FrameInterval = TimeSpan.FromMilliseconds(1000.0 / 60.0);
+
+    private readonly ConcurrentDictionary<string, GameRoom> _rooms = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, RoomInfo> _snapshots = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _connectionToRoom = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _userToRoom = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _registryGate = new(1, 1);
+    private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly IHubContext<MultiplayerHub, IMultiplayerClient> _hubContext;
     private readonly INESInstanceManager _nesInstanceManager;
     private readonly ISaveStateService _saveStateService;
     private readonly ILogger<RoomService> _logger;
-
-    // 帧预算补偿
-    private const int MaxFrameDebt = 10;
-    private static readonly TimeSpan FrameInterval = TimeSpan.FromMilliseconds(1000.0 / 60.0);
-
-    // 房间限制与清理
-    private const int MaxRooms = 20;
-    private const int IdleRoomTimeoutMinutes = 30;
-    private const int HostReconnectGraceSeconds = 30;
-    private static readonly TimeSpan ClosingDestroyTimeout = TimeSpan.FromMinutes(3);
-    private static readonly TimeSpan CleanupInterval = TimeSpan.FromMinutes(5);
-
-    // === 服务端事件（供 Blazor 页面直接订阅） ===
-    public event Action<RoomInfo>? OnRoomUpdated;
-    public event Action<List<RoomListItem>>? OnRoomListUpdated;
-    public event Action<string, PlayerSlot>? OnPlayerJoined;
-    public event Action<string, int>? OnPlayerLeft;
-    public event Action<string, string>? OnHostChanged;
-    public event Action<string, string>? OnRoomClosed;
-    public event Action<string>? OnGameStarted;
-    public event Action<string>? OnGamePaused;
-    public event Action<string>? OnGameResumed;
-    public event Action<string>? OnGameReset;
-    public event Action<string, byte[], byte[]?>? OnFrameReady;
-    public event Action<string, string, string>? OnChatMessage;
-
-    private void NotifyRoomUpdated(GameRoom room) => OnRoomUpdated?.Invoke(room.Info);
-
-    private readonly CancellationTokenSource _cleanupCts = new();
-    private readonly Task _cleanupTask;
+    private Task? _cleanupTask;
 
     public RoomService(
         IHubContext<MultiplayerHub, IMultiplayerClient> hubContext,
@@ -65,885 +52,1052 @@ public class RoomService : IRoomService, IDisposable
         _nesInstanceManager = nesInstanceManager;
         _saveStateService = saveStateService;
         _logger = logger;
-
-        // 启动定期清理任务
-        _cleanupTask = Task.Run(() => RunCleanupLoop(_cleanupCts.Token));
     }
 
-    public void Dispose()
+    public Task StartAsync(CancellationToken cancellationToken)
     {
-        _cleanupCts.Cancel();
-        _cleanupCts.Dispose();
+        _cleanupTask = RunCleanupLoopAsync(_lifetimeCts.Token);
+        return Task.CompletedTask;
     }
 
-    // === 房间 CRUD ===
-
-    public Task<RoomInfo> CreateRoomAsync(string connectionId, CreateRoomRequest request, string hostUserName)
+    public async Task StopAsync(CancellationToken cancellationToken)
     {
-        // 房间数量硬限制
-        if (_rooms.Count >= MaxRooms)
-            throw new InvalidOperationException($"房间数已达上限（{MaxRooms}），请稍后再试");
-
-        var roomId = Guid.NewGuid().ToString("N")[..8];
-        var info = new RoomInfo
+        _lifetimeCts.Cancel();
+        if (_cleanupTask is not null)
         {
-            RoomId = roomId,
-            RoomName = request.RoomName,
-            MaxPlayers = Math.Clamp(request.MaxPlayers, 2, 4),
-            IsPrivate = request.IsPrivate,
-            PasswordHash = request.IsPrivate ? HashPassword(request.Password ?? "", roomId) : null,
-            RomId = request.RomId,
-            HostConnectionId = connectionId,
-            CreatedAt = DateTime.UtcNow,
-            State = RoomState.Waiting
-        };
-
-        var room = new GameRoom(info)
-        {
-            HostUserName = hostUserName,
-            RomId = request.RomId ?? ""
-        };
-
-        room.Players[connectionId] = new PlayerSlot
-        {
-            SlotIndex = 0,
-            ConnectionId = connectionId,
-            Nickname = hostUserName,
-            IsConnected = true,
-            Role = PlayerRole.Host
-        };
-        info.CurrentPlayers = 1;
-
-        _rooms[roomId] = room;
-        _connToRoom[connectionId] = roomId;
-
-        info.Slots = room.Players.Values.ToList();
-        _ = BroadcastRoomListUpdated();
-            NotifyRoomUpdated(room);
-        _logger.LogInformation("房间已创建：{RoomId}，房主={Host}", roomId, hostUserName);
-        return Task.FromResult(info);
-    }
-
-    public async Task<RoomInfo> JoinRoomAsync(string connectionId, JoinRoomRequest request)
-    {
-        // ★ 清理孤立的 _connToRoom 条目（房间已不存在但映射残留）
-        if (_connToRoom.TryGetValue(connectionId, out var currentRoomId))
-        {
-            if (!_rooms.TryGetValue(currentRoomId, out _))
-            {
-                _connToRoom.TryRemove(connectionId, out _);
-            }
-            else if (currentRoomId == request.RoomId)
-            {
-                // 同房间重入（导航返回、事件重订阅等场景）→ 返回当前房间信息
-                return _rooms[currentRoomId].Info;
-            }
-            else
-            {
-                // 已在不同房间中，阻止加入
-                throw new InvalidOperationException("你已在另一个房间中，请先退出");
-            }
+            try { await _cleanupTask.WaitAsync(cancellationToken); }
+            catch (OperationCanceledException) { }
         }
+
+        foreach (var roomId in _rooms.Keys.ToArray())
+            await DestroyRoomAsync(roomId, "服务器正在关闭", cancellationToken);
+    }
+
+    public async Task<JoinRoomResult> CreateRoomAsync(
+        MultiplayerActor actor,
+        CreateRoomRequest request,
+        CancellationToken ct = default)
+    {
+        ValidateActor(actor);
+        ValidateCreateRequest(request);
+
+        await _registryGate.WaitAsync(ct);
+        GameRoom room = null!;
+        RoomParticipant host = null!;
+        string reconnectToken;
+        try
+        {
+            if (_rooms.Count >= MaxRooms)
+                throw new InvalidOperationException($"房间数已达上限（{MaxRooms}）");
+            if (_userToRoom.TryGetValue(actor.UserId, out var existingRoomId)
+                && _rooms.ContainsKey(existingRoomId))
+                throw new InvalidOperationException("当前用户已在另一个房间中");
+
+            var roomId = CreateRoomId();
+            var participantId = Guid.NewGuid().ToString("N");
+            var tokenPair = RoomParticipant.CreateReconnectToken();
+            reconnectToken = tokenPair.Token;
+            host = new RoomParticipant
+            {
+                ParticipantId = participantId,
+                UserId = actor.UserId,
+                UserName = actor.UserName,
+                StorageKey = actor.UserName,
+                ConnectionId = actor.ConnectionId,
+                ReconnectTokenHash = tokenPair.Hash,
+                ReconnectExpiresAt = DateTime.UtcNow.Add(ReconnectTokenLifetime),
+                SlotIndex = 0,
+                Role = PlayerRole.Host
+            };
+
+            room = new GameRoom(
+                roomId,
+                request.RoomName.Trim(),
+                Math.Clamp(request.MaxPlayers, 2, 4),
+                MaxSpectatorsPerRoom,
+                participantId,
+                actor.UserName,
+                actor.UserName)
+            {
+                RomId = string.IsNullOrWhiteSpace(request.RomId) ? null : request.RomId,
+                Password = request.IsPrivate ? HashPassword(request.Password!) : null
+            };
+            room.Participants.Add(participantId, host);
+            room.RefreshCounts();
+            room.Version++;
+
+            if (!_rooms.TryAdd(roomId, room))
+                throw new InvalidOperationException("创建房间失败，请重试");
+            _connectionToRoom[actor.ConnectionId] = roomId;
+            _userToRoom[actor.UserId] = roomId;
+            UpdateSnapshot(room);
+        }
+        catch
+        {
+            _userToRoom.TryRemove(actor.UserId, out _);
+            _connectionToRoom.TryRemove(actor.ConnectionId, out _);
+            if (room is not null && room.RoomId is not null)
+                if (_rooms.TryRemove(room.RoomId, out _))
+                    _snapshots.TryRemove(room.RoomId, out _);
+            throw;
+        }
+        finally
+        {
+            _registryGate.Release();
+        }
+
+        try
+        {
+            await BroadcastRoomListUpdatedAsync();
+        }
+        catch
+        {
+            await _registryGate.WaitAsync(CancellationToken.None);
+            try
+            {
+                _userToRoom.TryRemove(actor.UserId, out _);
+                _connectionToRoom.TryRemove(actor.ConnectionId, out _);
+                if (_rooms.TryRemove(room.RoomId, out _))
+                    _snapshots.TryRemove(room.RoomId, out _);
+            }
+            finally
+            {
+                _registryGate.Release();
+            }
+            _logger.LogWarning("创建房间失败（广播异常），已回滚：Room={RoomId}", room.RoomId);
+            throw;
+        }
+        _logger.LogInformation("创建房间：Room={RoomId} HostUserId={UserId}", room.RoomId, actor.UserId);
+        return CreateJoinResult(room, host, reconnectToken);
+    }
+
+    public async Task<JoinRoomResult> JoinRoomAsync(
+        MultiplayerActor actor,
+        JoinRoomRequest request,
+        CancellationToken ct = default)
+    {
+        ValidateActor(actor);
+        ValidateIdentifier(request.RoomId, nameof(request.RoomId));
 
         if (!_rooms.TryGetValue(request.RoomId, out var room))
             throw new InvalidOperationException("房间不存在");
 
-        // ★ 房间级锁：保护满员检查+槽位分配的原子性
-        var roomLock = _roomLocks.GetOrAdd(request.RoomId, _ => new SemaphoreSlim(1, 1));
-        await roomLock.WaitAsync();
+        await _registryGate.WaitAsync(ct);
         try
         {
-            var info = room.Info;
+            if (_userToRoom.TryGetValue(actor.UserId, out var currentRoomId)
+                && currentRoomId != request.RoomId
+                && _rooms.ContainsKey(currentRoomId))
+                throw new InvalidOperationException("当前用户已在另一个房间中");
+            _userToRoom[actor.UserId] = request.RoomId;
+        }
+        finally
+        {
+            _registryGate.Release();
+        }
 
-            if (info.State == RoomState.Closing)
-                throw new InvalidOperationException("房间正在关闭");
-
-            // 密码验证
-            if (info.IsPrivate)
+        try
+        {
+            var join = await room.EnqueueAsync(() =>
             {
-                if (string.IsNullOrEmpty(info.PasswordHash))
-                    throw new InvalidOperationException("房间密码未设置");
-                if (string.IsNullOrEmpty(request.Password) ||
-                    HashPassword(request.Password, request.RoomId) != info.PasswordHash)
+                if (room.State is RoomState.Closing or RoomState.Closed)
+                    throw new InvalidOperationException("房间正在关闭");
+
+                var reconnecting = room.Participants.Values.FirstOrDefault(p =>
+                    p.UserId == actor.UserId
+                    && !p.IsConnected
+                    && p.DisconnectedAt.HasValue
+                    && DateTime.UtcNow - p.DisconnectedAt.Value <= ReconnectGrace
+                    && p.VerifyReconnectToken(request.ReconnectToken ?? ""));
+
+                if (reconnecting is not null)
+                {
+                    _connectionToRoom.TryRemove(reconnecting.ConnectionId, out _);
+                    var reconnectTokenPair = RoomParticipant.CreateReconnectToken();
+                    reconnecting.ConnectionId = actor.ConnectionId;
+                    reconnecting.ReconnectTokenHash = reconnectTokenPair.Hash;
+                    reconnecting.ReconnectExpiresAt = DateTime.UtcNow.Add(ReconnectTokenLifetime);
+                    reconnecting.IsConnected = true;
+                    reconnecting.DisconnectedAt = null;
+                    room.LastActiveAt = DateTime.UtcNow;
+                    room.RefreshCounts();
+                    room.Version++;
+                    return (Participant: reconnecting, Token: reconnectTokenPair.Token, IsReconnect: true);
+                }
+
+                var existingConnected = room.Participants.Values.FirstOrDefault(p => p.UserId == actor.UserId && p.IsConnected);
+                if (existingConnected is not null)
+                {
+                    if (existingConnected.ConnectionId == actor.ConnectionId)
+                    {
+                        // 同连接重入——CreateRoom 客户端反序列化失败后的正常恢复路径
+                        var freshToken = RoomParticipant.CreateReconnectToken();
+                        existingConnected.ReconnectTokenHash = freshToken.Hash;
+                        existingConnected.ReconnectExpiresAt = DateTime.UtcNow.Add(ReconnectTokenLifetime);
+                        room.LastActiveAt = DateTime.UtcNow;
+                        return (Participant: existingConnected, Token: freshToken.Token, IsReconnect: true);
+                    }
+
+                    // Same user but different connection — treat as stale connection migration
+                    _connectionToRoom.TryRemove(existingConnected.ConnectionId, out _);
+                    var reconnectTokenPair = RoomParticipant.CreateReconnectToken();
+                    existingConnected.ConnectionId = actor.ConnectionId;
+                    existingConnected.ReconnectTokenHash = reconnectTokenPair.Hash;
+                    existingConnected.ReconnectExpiresAt = DateTime.UtcNow.Add(ReconnectTokenLifetime);
+                    room.LastActiveAt = DateTime.UtcNow;
+                    room.RefreshCounts();
+                    room.Version++;
+                    return (Participant: existingConnected, Token: reconnectTokenPair.Token, IsReconnect: true);
+                }
+
+                if (room.IsPrivate && !VerifyPassword(request.Password, room.Password!))
                     throw new InvalidOperationException("密码错误");
-            }
 
-            // ★ 恢复断开的连接（Circuit 断开后重连：同用户名 + IsConnected=false）
-            // ★ 必须在去重之前执行，防止去重误删待恢复的条目
-            if (!string.IsNullOrEmpty(request.UserName))
-            {
-                var disconnectedEntry = room.Players
-                    .FirstOrDefault(p => p.Value.Nickname == request.UserName && !p.Value.IsConnected && p.Key != connectionId);
-                if (disconnectedEntry.Key != null)
+                var role = room.State == RoomState.Waiting ? PlayerRole.Guest : PlayerRole.Spectator;
+                int slotIndex;
+                if (role == PlayerRole.Spectator)
                 {
-                    var oldSlot = disconnectedEntry.Value;
-                    _connToRoom.TryRemove(disconnectedEntry.Key, out _);
-                    room.Players.TryRemove(disconnectedEntry.Key, out _);
-                    oldSlot.ConnectionId = connectionId;
-                    oldSlot.IsConnected = true;
-                    oldSlot.DisconnectedAt = null;
-                    room.Players[connectionId] = oldSlot;
-                    _connToRoom[connectionId] = request.RoomId;
-                    info.CurrentPlayers = room.ConnectedPlayerCount;
-
-                    info.Slots = room.Players.Values.ToList();
-                    await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
-                    _ = BroadcastRoomListUpdated();
-                    NotifyRoomUpdated(room);
-                    _logger.LogInformation("玩家重连恢复 {RoomId}：User={User}，Slot={Slot}，Role={Role}",
-                        request.RoomId, request.UserName, oldSlot.SlotIndex, oldSlot.Role);
-                    return info;
-                }
-            }
-
-            // ★ 清理同一用户名的旧断开条目（仅 IsConnected=false + 非房主）
-            if (!string.IsNullOrEmpty(request.UserName))
-            {
-                var staleEntries = room.Players
-                    .Where(p => p.Value.Nickname == request.UserName && p.Key != connectionId
-                        && !p.Value.IsConnected && p.Value.Role != PlayerRole.Host)
-                    .Select(p => p.Key)
-                    .ToList();
-                foreach (var staleConnId in staleEntries)
-                {
-                    room.Players.TryRemove(staleConnId, out _);
-                    _connToRoom.TryRemove(staleConnId, out _);
-                    _logger.LogDebug("清理旧条目：Room={RoomId}，User={User}，OldConnId={ConnId}",
-                        request.RoomId, request.UserName, staleConnId);
-                }
-            }
-
-            if (info.State != RoomState.Waiting)
-            {
-                // 游戏进行中——观战模式
-                var spectatorSlot = new PlayerSlot
-                {
-                    SlotIndex = 4,
-                    ConnectionId = connectionId,
-                    Nickname = $"Spectator",
-                    IsConnected = true,
-                    Role = PlayerRole.Spectator
-                };
-                room.Players[connectionId] = spectatorSlot;
-                _connToRoom[connectionId] = request.RoomId;
-                info.Slots = room.Players.Values.ToList();
-                await _hubContext.Clients.Group(room.RoomGroupName).PlayerJoined(spectatorSlot);
-                OnPlayerJoined?.Invoke(room.RoomId, spectatorSlot);
-                _ = BroadcastRoomListUpdated();
-                NotifyRoomUpdated(room);
-                _logger.LogInformation("观战者加入房间 {RoomId}：ConnId={ConnId}", request.RoomId, connectionId);
-                return info;
-            }
-
-            // 检查是否为房主回连
-            // Case 1: 旧 hostSlot 仍在 Players 中 → 替换 connectionId
-            // Case 2: 旧 hostSlot 已被清理（刷新等）但无人是房主 → 以新房主身份加入
-            if (!string.IsNullOrEmpty(request.UserName)
-                && room.HostUserName == request.UserName
-                && info.HostConnectionId != connectionId
-                && (room.Players.TryGetValue(info.HostConnectionId, out var hostSlot) && hostSlot.Role == PlayerRole.Host
-                    || !room.Players.Values.Any(p => p.Role == PlayerRole.Host)))
-            {
-                bool isHostSlotReconnect = hostSlot != null && hostSlot.Role == PlayerRole.Host;
-
-                if (isHostSlotReconnect)
-                {
-                    // Case 1: 旧条目仍在 → 更新为新的 connectionId
-                    _connToRoom.TryRemove(info.HostConnectionId, out _);
-                    room.Players.TryRemove(info.HostConnectionId, out _);
-                    hostSlot.ConnectionId = connectionId;
-                    hostSlot.IsConnected = true;
-                    room.Players[connectionId] = hostSlot;
+                    if (room.Participants.Values.Count(p => p.IsConnected && p.Role == PlayerRole.Spectator)
+                        >= room.MaxSpectators)
+                        throw new InvalidOperationException("观战人数已达上限");
+                    slotIndex = 4;
                 }
                 else
                 {
-                    // Case 2: 旧条目已清理且无人是房主 → 创建新房主槽位
-                    var newHostSlot = new PlayerSlot
-                    {
-                        SlotIndex = 0,
-                        ConnectionId = connectionId,
-                        Nickname = request.UserName,
-                        IsConnected = true,
-                        Role = PlayerRole.Host
-                    };
-                    room.Players[connectionId] = newHostSlot;
+                    if (room.Participants.Values.Count(p => p.IsConnected && p.Role != PlayerRole.Spectator)
+                        >= room.MaxPlayers)
+                        throw new InvalidOperationException("房间已满");
+                    slotIndex = Enumerable.Range(0, room.MaxPlayers)
+                        .First(i => room.Participants.Values.All(p => p.Role == PlayerRole.Spectator || p.SlotIndex != i));
                 }
 
-                info.HostConnectionId = connectionId;
-                _connToRoom[connectionId] = request.RoomId;
-                room.HostDisconnectedAt = null;
-                info.CurrentPlayers = room.ConnectedPlayerCount;
-                OnHostChanged?.Invoke(room.RoomId, connectionId);
+                var participantId = Guid.NewGuid().ToString("N");
+                var tokenPair = RoomParticipant.CreateReconnectToken();
+                var participant = new RoomParticipant
+                {
+                    ParticipantId = participantId,
+                    UserId = actor.UserId,
+                    UserName = actor.UserName,
+                    StorageKey = actor.UserName,
+                    ConnectionId = actor.ConnectionId,
+                    ReconnectTokenHash = tokenPair.Hash,
+                    ReconnectExpiresAt = DateTime.UtcNow.Add(ReconnectTokenLifetime),
+                    SlotIndex = slotIndex,
+                    Role = role
+                };
+                room.Participants.Add(participantId, participant);
+                if (slotIndex is >= 0 and < 4)
+                    room.InputStates[slotIndex] = new PlayerInputState();
+                room.LastActiveAt = DateTime.UtcNow;
+                room.RefreshCounts();
+                room.Version++;
+                return (Participant: participant, Token: tokenPair.Token, IsReconnect: false);
+            }, ct);
 
-                info.Slots = room.Players.Values.ToList();
-                await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
-                _ = BroadcastRoomListUpdated();
-                NotifyRoomUpdated(room);
-                _logger.LogInformation("房主回连 {RoomId}：ConnId={ConnId}", request.RoomId, connectionId);
-                return info;
-            }
+            _connectionToRoom[actor.ConnectionId] = room.RoomId;
+            var snapshot = UpdateSnapshot(room);
+            await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+            if (!join.IsReconnect)
+                await _hubContext.Clients.Group(room.RoomGroupName).PlayerJoined(ToSnapshot(join.Participant));
+            await BroadcastRoomListUpdatedAsync();
 
-            // 满员检查（使用 ConnectedPlayerCount 而非 CurrentPlayers）
-            var connectedCount = room.ConnectedPlayerCount;
-            if (connectedCount >= info.MaxPlayers)
-                throw new InvalidOperationException("房间已满");
-
-            // 分配下一个槽位
-            int slotIndex = Enumerable.Range(0, info.MaxPlayers)
-                .First(i => !room.Players.Values.Any(p => p.SlotIndex == i));
-
-            var player = new PlayerSlot
+            _logger.LogInformation("加入房间：Room={RoomId} Participant={ParticipantId} Reconnect={Reconnect}",
+                room.RoomId, join.Participant.ParticipantId, join.IsReconnect);
+            return new JoinRoomResult
             {
-                SlotIndex = slotIndex,
-                ConnectionId = connectionId,
-                Nickname = request.UserName ?? $"Player{slotIndex + 1}",
-                IsConnected = true,
-                Role = PlayerRole.Guest
+                Room = snapshot,
+                ParticipantId = join.Participant.ParticipantId,
+                ReconnectToken = join.Token,
+                ReconnectExpiresAt = join.Participant.ReconnectExpiresAt
             };
-            room.Players[connectionId] = player;
-            _connToRoom[connectionId] = request.RoomId;
-            info.CurrentPlayers = room.ConnectedPlayerCount;
-
-            // 初始化对应槽位的输入状态
-            room.InputStates[slotIndex] = new PlayerInputState();
-
-            info.Slots = room.Players.Values.ToList();
-            await _hubContext.Clients.Group(room.RoomGroupName).PlayerJoined(player);
-            OnPlayerJoined?.Invoke(room.RoomId, player);
-            await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
-            _ = BroadcastRoomListUpdated();
-            NotifyRoomUpdated(room);
-
-            _logger.LogInformation("玩家加入 {RoomId}：Slot={Slot}，User={User}",
-                request.RoomId, slotIndex, request.UserName);
-            return info;
         }
-        finally
+        catch
         {
-            roomLock.Release();
+            await _registryGate.WaitAsync(ct);
+            try
+            {
+                if (_userToRoom.TryGetValue(actor.UserId, out var current)
+                    && current == request.RoomId)
+                    _userToRoom.TryRemove(actor.UserId, out _);
+            }
+            finally
+            {
+                _registryGate.Release();
+            }
+            throw;
         }
     }
 
-    public async Task LeaveRoomAsync(string connectionId)
+    public async Task LeaveRoomAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
-        if (!_connToRoom.TryGetValue(connectionId, out var roomId))
-            return;
+        if (!TryGetActorRoom(actor, out var room)) return;
 
-        if (!_rooms.TryGetValue(roomId, out var room))
+        var result = await room.EnqueueAsync(() =>
         {
-            // 房间已不存在，清理孤立的 _connToRoom 映射
-            _connToRoom.TryRemove(connectionId, out _);
-            return;
-        }
+            var participant = FindByConnection(room, actor.ConnectionId);
+            if (participant is null) return (Participant: (RoomParticipant?)null, NewHost: (RoomParticipant?)null, Destroy: false);
 
-        // ★ 获取房间锁，保护 Players 的并发修改
-        var roomLock = _roomLocks.GetOrAdd(roomId, _ => new SemaphoreSlim(1, 1));
-        await roomLock.WaitAsync();
-        try
-        {
-            room.Players.TryGetValue(connectionId, out var leavingPlayer);
-            int slotIndex = leavingPlayer?.SlotIndex ?? -1;
-            room.Players.TryRemove(connectionId, out _);
-            _connToRoom.TryRemove(connectionId, out _);
+            room.Participants.Remove(participant.ParticipantId);
+            ClearInput(room, participant);
+            RoomParticipant? newHost = null;
+            var destroy = false;
+            if (participant.ParticipantId == room.HostParticipantId)
+            {
+                newHost = PromoteNextHost(room);
+                destroy = newHost is null;
+            }
+            room.LastActiveAt = DateTime.UtcNow;
+            room.RefreshCounts();
+            room.Version++;
+            return (Participant: participant, NewHost: newHost, Destroy: destroy);
+        }, ct);
 
-            var info = room.Info;
-            if (leavingPlayer?.Role != PlayerRole.Spectator)
-                info.CurrentPlayers = room.ConnectedPlayerCount;
-
-            // 清除输入
-            if (slotIndex >= 0 && slotIndex < 4)
-                room.InputStates[slotIndex] = new PlayerInputState();
-
+        if (result.Participant is null) return;
+        RemoveParticipantMappings(result.Participant);
+        await RemoveTransportGroupsAsync(room, result.Participant, ct);
         await _hubContext.Clients.Group(room.RoomGroupName)
-            .PlayerLeft(connectionId, slotIndex);
+            .PlayerLeft(result.Participant.ParticipantId, result.Participant.SlotIndex);
+        if (result.NewHost is not null)
+            await _hubContext.Clients.Group(room.RoomGroupName).HostChanged(result.NewHost.ParticipantId);
 
-        // 房主离开 → 主机迁移
-        if (connectionId == info.HostConnectionId)
+        if (result.Destroy)
         {
-            var nextHost = room.Players.Values
-                .FirstOrDefault(p => p.IsConnected && p.Role != PlayerRole.Host && p.Role != PlayerRole.Spectator);
-            if (nextHost != null)
-            {
-                nextHost.Role = PlayerRole.Host;
-                info.HostConnectionId = nextHost.ConnectionId;
-                room.HostUserName = nextHost.Nickname ?? "Default";
-                await _hubContext.Clients.Group(room.RoomGroupName)
-                    .HostChanged(nextHost.ConnectionId!);
-                OnHostChanged?.Invoke(room.RoomId, nextHost.ConnectionId!);
-                _logger.LogInformation("房主转移：{Old} → {New}", connectionId, nextHost.ConnectionId);
-            }
-            else
-            {
-                // 房主断线但无其他玩家 → 先清理幽灵条目，再标记断线等待重连
-                var ghostPlayers = room.Players.Where(p => !p.Value.IsConnected).Select(p => p.Key).ToList();
-                foreach (var ghostConnId in ghostPlayers)
-                {
-                    room.Players.TryRemove(ghostConnId, out _);
-                    _connToRoom.TryRemove(ghostConnId, out _);
-                }
-
-                // 如果清理后房间已无玩家，直接销毁
-                if (!room.HasPlayers)
-                {
-                    _logger.LogInformation("房主离开且无其他活跃玩家，自动销毁房间：Room={RoomId}", roomId);
-                    _ = DestroyRoom(roomId, "房主离开且无其他玩家");
-                    return;
-                }
-
-                room.HostDisconnectedAt = DateTime.UtcNow;
-                _logger.LogInformation("房主断线，等待 {Grace}s 重连：Room={RoomId}", HostReconnectGraceSeconds, roomId);
-                info.Slots = room.Players.Values.ToList();
-                await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
-                _ = BroadcastRoomListUpdated();
-                NotifyRoomUpdated(room);
-                return;
-            }
+            await DestroyRoomAsync(room.RoomId, "房主离开且没有可迁移玩家", ct);
+            return;
         }
 
-        // ★ 清理已断开连接的残留条目（IsConnected == false 的幽灵玩家）
-        var disconnected = room.Players.Where(p => !p.Value.IsConnected).Select(p => p.Key).ToList();
-        foreach (var dc in disconnected)
-        {
-            room.Players.TryRemove(dc, out _);
-            _connToRoom.TryRemove(dc, out _);
-        }
-
-        info.Slots = room.Players.Values.ToList();
-        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(info);
-        _ = BroadcastRoomListUpdated();
-        NotifyRoomUpdated(room);
-
-        // 如果房间已无玩家，立即销毁
-        if (!room.HasPlayers)
-        {
-            _logger.LogInformation("所有玩家已离开，自动销毁房间：Room={RoomId}", roomId);
-            _ = DestroyRoom(roomId, "所有玩家已离开");
-        }
-        }
-        finally
-        {
-            roomLock.Release();
-        }
+        var snapshot = UpdateSnapshot(room);
+        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+        await BroadcastRoomListUpdatedAsync();
     }
 
-    public List<RoomListItem> GetRoomList()
+    public async Task MarkDisconnectedAsync(string connectionId, CancellationToken ct = default)
     {
-        return _rooms.Values
-            .Where(r => r.Info.State != RoomState.Closing)
+        if (!_connectionToRoom.TryGetValue(connectionId, out var roomId)
+            || !_rooms.TryGetValue(roomId, out var room)) return;
+
+        var changed = await room.EnqueueAsync(() =>
+        {
+            var participant = FindByConnection(room, connectionId);
+            if (participant is null || !participant.IsConnected) return false;
+            participant.IsConnected = false;
+            participant.DisconnectedAt = DateTime.UtcNow;
+            ClearInput(room, participant);
+            room.RefreshCounts();
+            room.Version++;
+            return true;
+        }, ct);
+
+        if (!changed) return;
+        var snapshot = UpdateSnapshot(room);
+        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+        await BroadcastRoomListUpdatedAsync();
+    }
+
+    public IReadOnlyList<RoomListItem> GetRoomList()
+        => _snapshots.Values
+            .Where(r => r.State is not RoomState.Closing and not RoomState.Closed)
+            .OrderByDescending(r => r.CreatedAt)
             .Select(r => new RoomListItem
             {
-                RoomId = r.Info.RoomId,
-                RoomName = r.Info.RoomName,
-                Players = r.ConnectedPlayerCount,
-                MaxPlayers = r.Info.MaxPlayers,
-                HasPassword = r.Info.IsPrivate,
-                GameName = r.Info.RomId,
+                RoomId = r.RoomId,
+                RoomName = r.RoomName,
+                Players = r.CurrentPlayers,
+                MaxPlayers = r.MaxPlayers,
+                HasPassword = r.IsPrivate,
+                GameName = r.GameName,
                 CreatedAt = r.CreatedAt,
                 LatencyMs = 0,
-                HostName = r.HostUserName,
-                IsPlaying = r.IsRunning
+                HostName = r.Slots.FirstOrDefault(p => p.ParticipantId == r.HostParticipantId)?.Nickname ?? "---",
+                IsPlaying = r.State is RoomState.Starting or RoomState.Playing or RoomState.Paused
             })
             .ToList();
-    }
 
-    public RoomInfo? GetRoomInfo(string roomId)
-        => _rooms.TryGetValue(roomId, out var room) ? room.Info : null;
+    public Task<RoomInfo?> GetRoomInfoAsync(
+        string roomId,
+        MultiplayerActor actor,
+        CancellationToken ct = default)
+    {
+        ValidateActor(actor);
+        return Task.FromResult(_snapshots.TryGetValue(roomId, out var snapshot)
+            ? CloneSnapshot(snapshot)
+            : null);
+    }
 
     public string? FindRoomIdByConnection(string connectionId)
-        => _connToRoom.TryGetValue(connectionId, out var roomId) ? roomId : null;
+        => _connectionToRoom.TryGetValue(connectionId, out var roomId) ? roomId : null;
 
-    /// <summary>
-    /// 标记玩家断开连接（不立即移除，保留重连宽限期）。
-    /// Circuit 断开（刷新/关闭标签页）时调用，而非 LeaveRoomAsync。
-    /// </summary>
-    public void MarkDisconnected(string connectionId)
+    public async Task KickPlayerAsync(
+        MultiplayerActor actor,
+        string targetParticipantId,
+        CancellationToken ct = default)
     {
-        if (!_connToRoom.TryGetValue(connectionId, out var roomId)) return;
-        if (!_rooms.TryGetValue(roomId, out var room)) return;
-        if (room.Players.TryGetValue(connectionId, out var player))
+        var room = GetActorRoom(actor);
+        var kicked = await room.EnqueueAsync(() =>
         {
-            player.IsConnected = false;
-            player.DisconnectedAt = DateTime.UtcNow;
-            room.Info.CurrentPlayers = room.ConnectedPlayerCount;
-            room.Info.Slots = room.Players.Values.ToList();
+            var requestor = RequireParticipant(room, actor.ConnectionId);
+            RequireHost(room, requestor);
+            if (requestor.ParticipantId == targetParticipantId)
+                throw new InvalidOperationException("房主不能踢出自己，请使用离开或关闭房间");
+            if (!room.Participants.TryGetValue(targetParticipantId, out var target))
+                throw new InvalidOperationException("目标玩家不存在");
+            if (target.Role == PlayerRole.Host)
+                throw new InvalidOperationException("不能踢出房主");
 
-            // ★ 广播房间更新，通知其他玩家有人断线
-            _ = _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(room.Info);
-            _ = BroadcastRoomListUpdated();
-            NotifyRoomUpdated(room);
+            room.Participants.Remove(targetParticipantId);
+            ClearInput(room, target);
+            room.RefreshCounts();
+            room.Version++;
+            return target;
+        }, ct);
 
-            _logger.LogInformation("玩家断开连接：Room={RoomId}，ConnId={ConnId}，Slot={Slot}",
-                roomId, connectionId, player.SlotIndex);
-        }
+        RemoveParticipantMappings(kicked);
+        await RemoveTransportGroupsAsync(room, kicked, ct);
+        await _hubContext.Clients.Client(kicked.ConnectionId).Kicked("你已被房主移出房间");
+        await _hubContext.Clients.Group(room.RoomGroupName).PlayerLeft(kicked.ParticipantId, kicked.SlotIndex);
+        var snapshot = UpdateSnapshot(room);
+        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+        await BroadcastRoomListUpdatedAsync();
     }
 
-    public async Task KickPlayerAsync(string roomId, string targetConnectionId, string requestorConnectionId)
+    public async Task StartGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
-        if (!_rooms.TryGetValue(roomId, out var room)) return;
-        if (requestorConnectionId != room.Info.HostConnectionId)
-            throw new InvalidOperationException("仅房主可踢出玩家");
-
-        var roomLock = _roomLocks.GetOrAdd(roomId, _ => new SemaphoreSlim(1, 1));
-        await roomLock.WaitAsync();
-        try
+        var room = GetActorRoom(actor);
+        await room.EnqueueAsync(async () =>
         {
-            if (!room.Players.TryGetValue(targetConnectionId, out var player)) return;
+            var participant = RequireParticipant(room, actor.ConnectionId);
+            RequireHost(room, participant);
+            if (room.State != RoomState.Waiting)
+                throw new InvalidOperationException("当前房间状态不能开始游戏");
+            if (string.IsNullOrWhiteSpace(room.RomId))
+                throw new InvalidOperationException("未选择 ROM");
+            if (room.ConnectedPlayers < 2)
+                throw new InvalidOperationException("至少需要 2 名玩家才能开始游戏");
 
-            await _hubContext.Clients.Client(targetConnectionId).Kicked("你已被房主移出房间");
-            await _hubContext.Clients.Group(room.RoomGroupName)
-                .PlayerLeft(targetConnectionId, player.SlotIndex);
-
-            room.Players.TryRemove(targetConnectionId, out _);
-            _connToRoom.TryRemove(targetConnectionId, out _);
-
-            if (player.Role != PlayerRole.Spectator)
-                room.Info.CurrentPlayers = room.ConnectedPlayerCount;
-
-            room.Info.Slots = room.Players.Values.ToList();
-            await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(room.Info);
-            _ = BroadcastRoomListUpdated();
-                NotifyRoomUpdated(room);
-        }
-        finally
-        {
-            roomLock.Release();
-        }
-    }
-
-    // === 游戏流程 ===
-
-    public async Task StartGameAsync(string roomId, string connectionId)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room))
-            throw new InvalidOperationException("房间不存在");
-        if (connectionId != room.Info.HostConnectionId)
-            throw new InvalidOperationException("仅房主可开始游戏");
-        if (string.IsNullOrEmpty(room.RomId))
-            throw new InvalidOperationException("未选择 ROM");
-
-        if (room.ConnectedPlayerCount < 2)
-            throw new InvalidOperationException("至少需要 2 名玩家才能开始游戏");
-
-        var runner = await _nesInstanceManager.CreateAsync(roomId, room.RomId, fourPlayer: room.Info.MaxPlayers > 2);
-        if (runner == null)
-            throw new InvalidOperationException("NES 引擎创建失败");
-
-        room.Runner = runner;
-        room.Info.State = RoomState.Playing;
-        room.IsRunning = true;
-        room.GameStartedAt = DateTime.UtcNow;
-        room.PauseEvent.Set();
-
-        room.FrameCts = new CancellationTokenSource();
-        room.FrameLoopTask = Task.Run(() => RunFrameLoop(roomId, room.FrameCts.Token));
-
-        await _hubContext.Clients.Group(room.RoomGroupName).GameStarted();
-            OnGameStarted?.Invoke(roomId);
-        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(room.Info);
-        _logger.LogInformation("游戏开始：Room={RoomId}，ROM={RomId}，Players={Count}",
-            roomId, room.RomId, room.ConnectedPlayerCount);
-    }
-
-    public async Task PauseGameAsync(string roomId, string connectionId)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room)) return;
-        if (connectionId != room.Info.HostConnectionId)
-            throw new InvalidOperationException("仅房主可暂停游戏");
-        room.PauseEvent.Reset();
-        room.Info.State = RoomState.Paused;
-        await _hubContext.Clients.Group(room.RoomGroupName).GamePaused();
-            OnGamePaused?.Invoke(roomId);
-        _logger.LogInformation("游戏暂停：Room={RoomId}", roomId);
-    }
-
-    public async Task ResumeGameAsync(string roomId, string connectionId)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room)) return;
-        if (connectionId != room.Info.HostConnectionId)
-            throw new InvalidOperationException("仅房主可恢复游戏");
-        room.PauseEvent.Set();
-        room.Info.State = RoomState.Playing;
-        await _hubContext.Clients.Group(room.RoomGroupName).GameResumed();
-            OnGameResumed?.Invoke(roomId);
-        _logger.LogInformation("游戏恢复：Room={RoomId}", roomId);
-    }
-
-    public async Task ResetGameAsync(string roomId, string connectionId)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room)) return;
-        if (connectionId != room.Info.HostConnectionId)
-            throw new InvalidOperationException("仅房主可复位游戏");
-        room.Runner?.Reset();
-        await _hubContext.Clients.Group(room.RoomGroupName).GameReset();
-            OnGameReset?.Invoke(roomId);
-        _logger.LogInformation("游戏复位：Room={RoomId}", roomId);
-    }
-
-    public async Task ChangeGameAsync(string roomId, string connectionId, string romId)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room)) return;
-        if (connectionId != room.Info.HostConnectionId)
-            throw new InvalidOperationException("仅房主可更换游戏");
-
-        await StopFrameLoop(room);
-
-        // 切换 ROM 前迁移旧 ROM 的 SRAM 存档到房主（防止进度丢失）
-        if (room.Runner != null && !string.IsNullOrEmpty(room.RomId))
-            _saveStateService.MigrateRoomSavesToUser(roomId, room.RomId, room.HostUserName);
-
-        _nesInstanceManager.Destroy(roomId);
-        room.RomId = romId;
-
-        var runner = await _nesInstanceManager.CreateAsync(roomId, romId, fourPlayer: room.Info.MaxPlayers > 2);
-        if (runner == null)
-            throw new InvalidOperationException($"ROM 加载失败：{romId}");
-
-        room.Runner = runner;
-        room.Info.RomId = romId;
-        room.IsRunning = true;  // ★ 修复：设置 IsRunning 使帧循环正常执行
-        // 重置输入状态
-        for (int i = 0; i < 4; i++)
-            room.InputStates[i] = new PlayerInputState();
-        room.FrameCts = new CancellationTokenSource();
-        room.FrameLoopTask = Task.Run(() => RunFrameLoop(roomId, room.FrameCts.Token));
-
-        _logger.LogInformation("更换游戏：Room={RoomId}，ROM={RomId}", roomId, romId);
-
-        // 通知客户端游戏已开始
-        room.Info.State = RoomState.Playing;
-        OnGameStarted?.Invoke(roomId);
-        OnRoomUpdated?.Invoke(room.Info);
-    }
-
-    // === 输入 ===
-
-    public Task ProcessPlayerInput(string roomId, string connectionId, GameInputPayload input)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room)) return Task.CompletedTask;
-        if (!room.Players.TryGetValue(connectionId, out var player)) return Task.CompletedTask;
-        if (player.Role == PlayerRole.Spectator) return Task.CompletedTask; // 观战者输入忽略
-
-        int slot = player.SlotIndex;
-        if (slot < 0 || slot >= 4) return Task.CompletedTask;
-
-        room.InputStates[slot].ButtonFlags = input.ButtonFlags;
-        room.InputStates[slot].LastInputTicks = Stopwatch.GetTimestamp();
-
-        return Task.CompletedTask;
-    }
-
-    // === 聊天 ===
-
-    public void SendChatMessage(string roomId, string sender, string text)
-    {
-        OnChatMessage?.Invoke(roomId, sender, text);
-    }
-
-    // === 延迟 ===
-
-    public Task UpdateLatency(string roomId, string connectionId, int latencyMs)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room)) return Task.CompletedTask;
-        if (!room.Players.TryGetValue(connectionId, out var player)) return Task.CompletedTask;
-
-        player.LatencyMs = latencyMs;
-        if (player.SlotIndex >= 0 && player.SlotIndex < 4)
-            room.InputStates[player.SlotIndex].LatencyMs = latencyMs;
-
-        return Task.CompletedTask;
-    }
-
-    // === 存档 ===
-
-    public byte[]? GetRoomSaveState(string roomId)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room) || room.Runner == null) return null;
-        return room.Runner.GetState();
-    }
-
-    public void LoadRoomSaveState(string roomId, byte[] stateData)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room) || room.Runner == null) return;
-        room.Runner.LoadState(stateData);
-    }
-
-    // === 帧循环 ===
-
-    private async Task RunFrameLoop(string roomId, CancellationToken ct)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room)) return;
-
-        using var _ = Serilog.Context.LogContext.PushProperty("InstanceTag", $"Room {roomId}");
-        using var timer = new PeriodicTimer(FrameInterval);
-        var stopwatch = new Stopwatch();
-        double frameDebt = 0;
-        var frameBudget = FrameInterval;
-
-        _logger.LogInformation("联机帧循环启动：Room={RoomId}", roomId);
-
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            room.State = RoomState.Starting;
+            room.Version++;
+            var runner = await _nesInstanceManager.CreateAsync(
+                room.RoomId, room.RomId, fourPlayer: room.MaxPlayers > 2);
+            if (runner is null)
             {
-                try
-                {
-                    room.PauseEvent.Wait(ct);
-                }
-                catch (OperationCanceledException) { break; }
+                room.State = RoomState.Waiting;
+                room.Version++;
+                throw new InvalidOperationException("NES 引擎创建失败");
+            }
 
-                if (frameDebt >= 1.0)
+            runner.SetUserName(room.HostStorageKey);
+            room.Runner = runner;
+            room.State = RoomState.Playing;
+            room.PauseGate.Set();
+            room.Version++;
+
+            // ★ 先广播 GameStarted 让客户端有时间创建 Canvas，再启动帧管线
+            var snapshot = UpdateSnapshot(room);
+            await _hubContext.Clients.Group(room.RoomGroupName).GameStarted();
+            await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+            await BroadcastRoomListUpdatedAsync();
+
+            StartFramePipelines(room);
+            return true;
+        }, ct);
+    }
+
+    public async Task PauseGameAsync(MultiplayerActor actor, CancellationToken ct = default)
+    {
+        var room = GetActorRoom(actor);
+        await room.EnqueueAsync(() =>
+        {
+            RequireHost(room, RequireParticipant(room, actor.ConnectionId));
+            if (room.State != RoomState.Playing)
+                throw new InvalidOperationException("游戏当前未运行");
+            room.State = RoomState.Paused;
+            room.PauseGate.Reset();
+            room.Version++;
+        }, ct);
+        await BroadcastStateAsync(room, c => c.GamePaused());
+    }
+
+    public async Task ResumeGameAsync(MultiplayerActor actor, CancellationToken ct = default)
+    {
+        var room = GetActorRoom(actor);
+        await room.EnqueueAsync(() =>
+        {
+            RequireHost(room, RequireParticipant(room, actor.ConnectionId));
+            if (room.State != RoomState.Paused)
+                throw new InvalidOperationException("游戏当前未暂停");
+            room.State = RoomState.Playing;
+            room.PauseGate.Set();
+            room.Version++;
+        }, ct);
+        await BroadcastStateAsync(room, c => c.GameResumed());
+    }
+
+    public async Task ResetGameAsync(MultiplayerActor actor, CancellationToken ct = default)
+    {
+        var room = GetActorRoom(actor);
+        await room.EnqueueAsync(() =>
+        {
+            RequireHost(room, RequireParticipant(room, actor.ConnectionId));
+            if (room.State is not RoomState.Playing and not RoomState.Paused)
+                throw new InvalidOperationException("游戏尚未开始");
+            room.Runner?.Reset();
+        }, ct);
+        await _hubContext.Clients.Group(room.RoomGroupName).GameReset();
+    }
+
+    public async Task ChangeGameAsync(
+        MultiplayerActor actor,
+        string romId,
+        CancellationToken ct = default)
+    {
+        ValidateIdentifier(romId, nameof(romId));
+        var room = GetActorRoom(actor);
+        await room.EnqueueAsync(async () =>
+        {
+            RequireHost(room, RequireParticipant(room, actor.ConnectionId));
+            if (room.State is RoomState.Closing or RoomState.Closed or RoomState.Starting)
+                throw new InvalidOperationException("当前房间状态不能更换游戏");
+
+            await StopFramePipelinesAsync(room);
+            if (room.Runner is not null && !string.IsNullOrWhiteSpace(room.RomId))
+                _saveStateService.MigrateRoomSavesToUser(room.RoomId, room.RomId, room.HostStorageKey);
+            _nesInstanceManager.Destroy(room.RoomId);
+            room.Runner = null;
+            room.RomId = romId;
+
+            var runner = await _nesInstanceManager.CreateAsync(
+                room.RoomId, romId, fourPlayer: room.MaxPlayers > 2);
+            if (runner is null)
+            {
+                room.State = RoomState.Waiting;
+                room.Version++;
+                throw new InvalidOperationException($"ROM 加载失败：{romId}");
+            }
+            runner.SetUserName(room.HostStorageKey);
+            room.Runner = runner;
+            for (var i = 0; i < room.InputStates.Length; i++) room.InputStates[i] = new PlayerInputState();
+            room.State = RoomState.Playing;
+            room.PauseGate.Set();
+            room.Version++;
+
+            // ★ 先广播 GameStarted 让客户端有时间创建 Canvas，再启动帧管线
+            var snapshot = UpdateSnapshot(room);
+            await _hubContext.Clients.Group(room.RoomGroupName).GameStarted();
+            await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+            await BroadcastRoomListUpdatedAsync();
+
+            StartFramePipelines(room);
+            return true;
+        }, ct);
+    }
+
+    public Task ProcessPlayerInputAsync(
+        MultiplayerActor actor,
+        GameInputPayload input,
+        CancellationToken ct = default)
+    {
+        var room = GetActorRoom(actor);
+        if ((input.ButtonFlags & ~AllowedButtonMask) != 0)
+            throw new InvalidOperationException("输入包含未定义的按钮标志");
+
+        return room.EnqueueAsync(() =>
+        {
+            var participant = RequireParticipant(room, actor.ConnectionId);
+            if (!participant.IsConnected || participant.Role == PlayerRole.Spectator) return;
+            if (participant.SlotIndex is < 0 or >= 4) return;
+            var state = room.InputStates[participant.SlotIndex];
+            Volatile.Write(ref state.ButtonFlags, input.ButtonFlags);
+            Interlocked.Exchange(ref state.LastInputTicks, Stopwatch.GetTimestamp());
+        }, ct);
+    }
+
+    public Task UpdateLatencyAsync(
+        MultiplayerActor actor,
+        int latencyMs,
+        CancellationToken ct = default)
+    {
+        var room = GetActorRoom(actor);
+        return room.EnqueueAsync(() =>
+        {
+            var participant = RequireParticipant(room, actor.ConnectionId);
+            participant.LatencyMs = Math.Clamp(latencyMs, 0, 60_000);
+            if (participant.SlotIndex is >= 0 and < 4)
+                Volatile.Write(ref room.InputStates[participant.SlotIndex].LatencyMs, participant.LatencyMs);
+            room.Version++;
+        }, ct);
+    }
+
+    public async Task SendChatMessageAsync(
+        MultiplayerActor actor,
+        string text,
+        CancellationToken ct = default)
+    {
+        var room = GetActorRoom(actor);
+        text = text?.Trim() ?? "";
+        if (text.Length is < 1 or > 256)
+            throw new InvalidOperationException("聊天内容长度必须在 1-256 字符之间");
+
+        var participant = await room.EnqueueAsync(() =>
+        {
+            var p = RequireParticipant(room, actor.ConnectionId);
+            var now = DateTime.UtcNow;
+            if ((now - p.LastChatAt).TotalMilliseconds < 500)
+                throw new InvalidOperationException("发言过于频繁，请稍后再试");
+            p.LastChatAt = now;
+            return p;
+        }, ct);
+        await _hubContext.Clients.Group(room.RoomGroupName).ChatMessageReceived(new ChatMessagePayload
+        {
+            ParticipantId = participant.ParticipantId,
+            Sender = participant.UserName,
+            Text = text,
+            SentAt = DateTime.UtcNow
+        });
+    }
+
+    public Task<byte[]?> GetRoomSaveStateAsync(MultiplayerActor actor, CancellationToken ct = default)
+    {
+        var room = GetActorRoom(actor);
+        return room.EnqueueAsync(() =>
+        {
+            RequireHost(room, RequireParticipant(room, actor.ConnectionId));
+            return room.Runner?.GetState();
+        }, ct);
+    }
+
+    public Task LoadRoomSaveStateAsync(
+        MultiplayerActor actor,
+        byte[] stateData,
+        CancellationToken ct = default)
+    {
+        if (stateData is null or { Length: 0 })
+            throw new ArgumentException("存档数据为空", nameof(stateData));
+        if (stateData.Length > 8 * 1024 * 1024)
+            throw new InvalidOperationException("存档数据超过 8 MiB 上限");
+
+        var room = GetActorRoom(actor);
+        return room.EnqueueAsync(() =>
+        {
+            RequireHost(room, RequireParticipant(room, actor.ConnectionId));
+            if (room.Runner is null) throw new InvalidOperationException("游戏尚未开始");
+            room.Runner.LoadState(stateData);
+        }, ct);
+    }
+
+    private void StartFramePipelines(GameRoom room)
+    {
+        room.Generation++;
+        var generation = room.Generation;
+        room.FrameCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        room.FrameChannel = Channel.CreateBounded<RawRoomFrame>(new BoundedChannelOptions(1)
+        {
+            SingleReader = true,
+            SingleWriter = true,
+            FullMode = BoundedChannelFullMode.DropOldest
+        });
+        room.FrameLoopTask = RunFrameLoopAsync(room, generation, room.FrameCts.Token);
+        room.EncodeLoopTask = RunEncodeLoopAsync(room, generation, room.FrameCts.Token);
+    }
+
+    private async Task RunFrameLoopAsync(GameRoom room, int generation, CancellationToken ct)
+    {
+        using var _ = Serilog.Context.LogContext.PushProperty("InstanceTag", $"Room {room.RoomId}");
+        var intervalTicks = (long)(Stopwatch.Frequency / 60.0);
+        var clock = Stopwatch.StartNew();
+        long nextTick = clock.ElapsedTicks;
+
+        try
+        {
+            while (!ct.IsCancellationRequested && room.Generation == generation)
+            {
+                await room.PauseGate.WaitAsync(ct);
+                var now = clock.ElapsedTicks;
+                if (now < nextTick)
                 {
-                    frameDebt -= 1.0;
-                    continue;
+                    var delay = TimeSpan.FromSeconds((nextTick - now) / (double)Stopwatch.Frequency);
+                    if (delay > TimeSpan.Zero) await Task.Delay(delay, ct);
+                    now = clock.ElapsedTicks;
                 }
 
+                var overdue = Math.Max(0, now - nextTick);
+                var steps = Math.Clamp(1 + (int)(overdue / intervalTicks), 1, 10);
                 var runner = room.Runner;
-                if (runner == null || !room.IsRunning) continue;
+                if (runner is null) break;
+                var input = room.CollectInputs();
+                for (var i = 0; i < steps; i++) runner.Tick(input);
+                nextTick += intervalTicks * steps;
+                if (clock.ElapsedTicks - nextTick > intervalTicks * 10) nextTick = clock.ElapsedTicks;
 
-                try
-                {
-                    stopwatch.Restart();
-
-                    var state = room.CollectInputs();
-                    runner.Tick(state);
-
-                    var framePixels = runner.GetFramePixels();
-                    byte[]? jpegBytes = null;
-                    if (framePixels != null)
-                    {
-                        jpegBytes = await Task.Run(
-                            () => FrameBufferEncoder.EncodeJpeg(framePixels), ct).ConfigureAwait(false);
-                    }
-
-                    var audioBlock = runner.SoundBuffer.TryCollectSamples(2048);
-
-                    await _hubContext.Clients.Group(room.RoomGroupName).ReceiveFrame(
-                        new FrameDataPayload
-                        {
-                            RoomId = roomId,
-                            FrameNumber = runner.FrameCount,
-                            FrameJpeg = jpegBytes,
-                            AudioData = audioBlock.Length > 0 ? audioBlock : null,
-                            PlayerCount = room.ConnectedPlayerCount
-                        }).ConfigureAwait(false);
-
-                    // 触发服务端帧事件（供 Blazor 页面订阅）
-                    OnFrameReady?.Invoke(roomId, jpegBytes, audioBlock.Length > 0 ? audioBlock : null);
-
-                    stopwatch.Stop();
-                    var elapsed = stopwatch.Elapsed;
-                    if (elapsed > frameBudget)
-                    {
-                        frameDebt += elapsed.TotalMilliseconds / frameBudget.TotalMilliseconds;
-                        if (frameDebt > MaxFrameDebt) frameDebt = MaxFrameDebt;
-                    }
-                    else if (frameDebt > 0)
-                    {
-                        frameDebt = Math.Max(0, frameDebt - 1.0);
-                    }
-
-                    // 每 60 帧输出一次帧统计（~每秒一次）
-                    if (runner.FrameCount % 60 == 0)
-                    {
-                        var fps = room.GameStartedAt.HasValue
-                            ? (int)(runner.FrameCount / (DateTime.UtcNow - room.GameStartedAt.Value).TotalSeconds)
-                            : 0;
-                        _logger.LogDebug("帧统计 {FrameCount} {Fps} {JpegBytes} {AudioSamples}",
-                            runner.FrameCount, fps, jpegBytes?.Length ?? 0, audioBlock.Length);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "联机帧循环异常：Room={RoomId}", roomId);
-                }
+                var pixels = runner.GetFramePixels();
+                if (pixels is null) continue;
+                var audio = runner.SoundBuffer.TryCollectSamples(2048);
+                room.FrameChannel?.Writer.TryWrite(new RawRoomFrame(
+                    runner.FrameCount,
+                    pixels,
+                    audio.Length == 0 ? null : audio,
+                    Volatile.Read(ref room.ConnectedPlayers)));
             }
         }
-        catch (OperationCanceledException)
-        {
-            _logger.LogInformation("联机帧循环取消：Room={RoomId}", roomId);
-        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "联机帧循环终止：Room={RoomId}", roomId);
+            _logger.LogError(ex, "联机模拟循环异常：Room={RoomId}", room.RoomId);
         }
         finally
         {
-            _logger.LogInformation("联机帧循环退出：Room={RoomId}", roomId);
+            room.FrameChannel?.Writer.TryComplete();
         }
     }
 
-    // === 房间生命周期 ===
-
-    private async Task StopFrameLoop(GameRoom room)
+    private async Task RunEncodeLoopAsync(GameRoom room, int generation, CancellationToken ct)
     {
-        room.IsRunning = false;
-        try { room.FrameCts?.Cancel(); }
-        catch (ObjectDisposedException) { }
-
-        if (room.FrameLoopTask != null)
+        if (room.FrameChannel is null) return;
+        await foreach (var raw in room.FrameChannel.Reader.ReadAllAsync(ct))
         {
+            if (room.Generation != generation) break;
             try
             {
-                // 3 秒超时等待帧循环退出
-                var timeoutTask = Task.Delay(TimeSpan.FromSeconds(3));
-                var completed = await Task.WhenAny(room.FrameLoopTask, timeoutTask).ConfigureAwait(false);
-                if (completed == timeoutTask)
-                    _logger.LogWarning("StopFrameLoop 超时：Room={RoomId}", room.RoomId);
-            }
-            catch (OperationCanceledException) { }
-        }
-
-        room.FrameCts?.Dispose();
-        room.FrameCts = null;
-    }
-
-    private async Task DestroyRoom(string roomId, string reason)
-    {
-        if (!_rooms.TryGetValue(roomId, out var room)) return;
-
-        _logger.LogInformation("正在销毁房间 {RoomId}：{Reason}", roomId, reason);
-
-        room.Info.State = RoomState.Closing;
-        room.ClosingAt = DateTime.UtcNow;
-        OnRoomClosed?.Invoke(roomId, reason);
-        await _hubContext.Clients.Group(room.RoomGroupName).RoomClosed(reason);
-        await Task.Delay(100);
-
-        await StopFrameLoop(room);
-
-        if (room.Runner != null && !string.IsNullOrEmpty(room.RomId))
-            _saveStateService.MigrateRoomSavesToUser(roomId, room.RomId, room.HostUserName);
-
-        _nesInstanceManager.Destroy(roomId);
-
-        // ★ 使用快照迭代，避免并发修改异常
-        var playerKeys = room.Players.Keys.ToList();
-        foreach (var connId in playerKeys)
-            _connToRoom.TryRemove(connId, out _);
-
-        _rooms.TryRemove(roomId, out _);
-        _ = BroadcastRoomListUpdated();
-        _logger.LogInformation("房间已销毁：{RoomId}", roomId);
-    }
-
-    // === 定期清理 ===
-
-    private async Task RunCleanupLoop(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                await Task.Delay(CleanupInterval, ct).ConfigureAwait(false);
-                PerformCleanup();
-            }
-            catch (OperationCanceledException) { break; }
-        }
-    }
-
-    private void PerformCleanup()
-    {
-        var now = DateTime.UtcNow;
-
-        // ★ 清理孤立的 _connToRoom 条目（房间已不存在但映射残留）
-        foreach (var (connId, roomId) in _connToRoom)
-        {
-            if (!_rooms.ContainsKey(roomId))
-                _connToRoom.TryRemove(connId, out _);
-        }
-
-        foreach (var (roomId, room) in _rooms)
-        {
-            try
-            {
-                // ★ 获取房间锁，保护 Players 并发修改
-                var roomLock = _roomLocks.GetOrAdd(roomId, _ => new SemaphoreSlim(1, 1));
-                roomLock.Wait();
-                try
+                var jpeg = FrameBufferEncoder.EncodeJpeg(raw.Pixels);
+                var playerFrame = new FrameDataPayload
                 {
-                // ★ 清理已断开连接超过 30s 的幽灵玩家
-                var stalePlayers = room.Players
-                    .Where(p => !p.Value.IsConnected && p.Value.DisconnectedAt.HasValue
-                        && now - p.Value.DisconnectedAt.Value > TimeSpan.FromSeconds(30))
-                    .Select(p => p.Key)
-                    .ToList();
-                foreach (var staleConnId in stalePlayers)
+                    RoomId = room.RoomId,
+                    FrameNumber = raw.FrameNumber,
+                    FrameJpeg = jpeg,
+                    AudioData = raw.AudioData,
+                    PlayerCount = raw.PlayerCount,
+                    Timestamp = DateTime.UtcNow
+                };
+                var sends = new List<Task>
                 {
-                    room.Players.TryRemove(staleConnId, out _);
-                    _connToRoom.TryRemove(staleConnId, out _);
-                    _logger.LogDebug("清理幽灵玩家：Room={RoomId}，ConnId={ConnId}", roomId, staleConnId);
-                }
-
-                // 更新 CurrentPlayers（清理后重新计算）
-                room.Info.CurrentPlayers = room.ConnectedPlayerCount;
-
-                // Closing 状态超时 → 强制销毁
-                if (room.Info.State == RoomState.Closing &&
-                    room.ClosingAt.HasValue &&
-                    now - room.ClosingAt.Value > ClosingDestroyTimeout)
+                    _hubContext.Clients.Group(room.PlayerGroupName).ReceiveFrame(playerFrame)
+                };
+                // 观众固定降为 30 FPS 且不传音频，避免观战放大出口带宽。
+                if ((raw.FrameNumber & 1) == 0 && Volatile.Read(ref room.ConnectedSpectators) > 0)
                 {
-                    _ = DestroyRoom(roomId, "Closing 超时强制销毁");
-                    continue;
+                    sends.Add(_hubContext.Clients.Group(room.SpectatorGroupName).ReceiveFrame(new FrameDataPayload
+                    {
+                        RoomId = room.RoomId,
+                        FrameNumber = raw.FrameNumber,
+                        FrameJpeg = jpeg,
+                        AudioData = null,
+                        PlayerCount = raw.PlayerCount,
+                        Timestamp = playerFrame.Timestamp
+                    }));
                 }
-
-                // Waiting 状态超过空闲时间且无玩家 → 自动关闭
-                if (room.Info.State == RoomState.Waiting &&
-                    !room.HasPlayers &&
-                    now - room.CreatedAt > TimeSpan.FromMinutes(IdleRoomTimeoutMinutes))
-                {
-                    _ = DestroyRoom(roomId, "空闲超时自动关闭");
-                    continue;
-                }
-
-                // 房主断线超时无重连 → 销毁房间
-                if (room.HostDisconnectedAt.HasValue &&
-                    room.Info.State == RoomState.Waiting &&
-                    now - room.HostDisconnectedAt.Value > TimeSpan.FromSeconds(HostReconnectGraceSeconds))
-                {
-                    _ = DestroyRoom(roomId, "房主断线超时未重连");
-                    continue;
-                }
-
-                // 所有玩家断开 → 自动关闭（Playing/Paused 状态也适用）
-                if (!room.HasPlayers &&
-                    room.GameStartedAt.HasValue &&
-                    now - room.GameStartedAt.Value > TimeSpan.FromMinutes(2))
-                {
-                    _ = DestroyRoom(roomId, "所有玩家断线超时");
-                }
-                }
-                finally
-                {
-                    roomLock.Release();
-                }
+                await Task.WhenAll(sends);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "清理房间异常：Room={RoomId}", roomId);
+                _logger.LogWarning(ex, "联机帧编码/发送失败：Room={RoomId} Frame={FrameNumber}", room.RoomId, raw.FrameNumber);
             }
         }
     }
 
-    // === 广播 ===
-
-    /// <summary>SHA256(password + ":" + roomId) 房间密码哈希</summary>
-    private static string HashPassword(string password, string roomId)
+    private async Task StopFramePipelinesAsync(GameRoom room)
     {
-        var input = Encoding.UTF8.GetBytes(password + ":" + roomId);
-        var hash = SHA256.HashData(input);
-        return Convert.ToHexStringLower(hash);
+        room.Generation++;
+        room.FrameCts?.Cancel();
+        room.PauseGate.Set();
+        room.FrameChannel?.Writer.TryComplete();
+
+        var tasks = new[] { room.FrameLoopTask, room.EncodeLoopTask }.Where(t => t is not null).Cast<Task>();
+        try { await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (Exception ex) { _logger.LogWarning(ex, "停止房间管线超时：Room={RoomId}", room.RoomId); }
+
+        room.FrameCts?.Dispose();
+        room.FrameCts = null;
+        room.FrameLoopTask = null;
+        room.EncodeLoopTask = null;
+        room.FrameChannel = null;
     }
 
-    private async Task BroadcastRoomListUpdated()
+    private async Task DestroyRoomAsync(string roomId, string reason, CancellationToken ct = default)
     {
+        if (!_rooms.TryRemove(roomId, out var room)) return;
+        _snapshots.TryRemove(roomId, out _);
+
         try
         {
-            var list = GetRoomList();
-            await _hubContext.Clients.All.RoomListUpdated(list);
+            await room.EnqueueAsync(async () =>
+            {
+                if (room.State == RoomState.Closed) return true;
+                room.State = RoomState.Closing;
+                room.ClosingAt = DateTime.UtcNow;
+                room.Version++;
+                await StopFramePipelinesAsync(room);
+                if (room.Runner is not null && !string.IsNullOrWhiteSpace(room.RomId))
+                    _saveStateService.MigrateRoomSavesToUser(room.RoomId, room.RomId, room.HostStorageKey);
+                _nesInstanceManager.Destroy(room.RoomId);
+                room.Runner = null;
+                room.State = RoomState.Closed;
+                room.Version++;
+                return true;
+            }, ct);
+
+            foreach (var participant in room.Participants.Values)
+                RemoveParticipantMappings(participant);
+            await _hubContext.Clients.Group(room.RoomGroupName).RoomClosed(reason);
         }
-        catch (Exception ex)
+        finally
         {
-            _logger.LogWarning(ex, "广播房间列表失败");
+            await room.DisposeAsync();
+            await BroadcastRoomListUpdatedAsync();
+            _logger.LogInformation("房间已销毁：Room={RoomId} Reason={Reason}", roomId, reason);
         }
+    }
+
+    private async Task RunCleanupLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(CleanupInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                foreach (var room in _rooms.Values.ToArray())
+                    await CleanupRoomAsync(room, ct);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async Task CleanupRoomAsync(GameRoom room, CancellationToken ct)
+    {
+        var cleanup = await room.EnqueueAsync(() =>
+        {
+            var now = DateTime.UtcNow;
+            var removed = room.Participants.Values
+                .Where(p => !p.IsConnected && p.DisconnectedAt.HasValue
+                    && now - p.DisconnectedAt.Value > ReconnectGrace)
+                .ToList();
+            foreach (var participant in removed)
+            {
+                room.Participants.Remove(participant.ParticipantId);
+                ClearInput(room, participant);
+            }
+
+            RoomParticipant? newHost = null;
+            if (removed.Any(p => p.ParticipantId == room.HostParticipantId))
+                newHost = PromoteNextHost(room);
+
+            room.RefreshCounts();
+            if (removed.Count > 0) room.Version++;
+            var noConnected = room.ConnectedPlayers == 0 && room.ConnectedSpectators == 0;
+            var destroy = room.State is RoomState.Closing or RoomState.Closed
+                || (noConnected && room.LastActiveAt.HasValue && now - room.LastActiveAt.Value > EmptyRoomTimeout)
+                || (room.State == RoomState.Waiting && now - room.CreatedAt > IdleWaitingRoomTimeout);
+            return (Removed: removed, NewHost: newHost, Destroy: destroy);
+        }, ct);
+
+        foreach (var participant in cleanup.Removed) RemoveParticipantMappings(participant);
+        if (cleanup.Destroy)
+        {
+            await DestroyRoomAsync(room.RoomId, "房间空闲或断线超时", ct);
+            return;
+        }
+        if (cleanup.Removed.Count == 0) return;
+
+        var snapshot = UpdateSnapshot(room);
+        if (cleanup.NewHost is not null)
+            await _hubContext.Clients.Group(room.RoomGroupName).HostChanged(cleanup.NewHost.ParticipantId);
+        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+        await BroadcastRoomListUpdatedAsync();
+    }
+
+    private async Task BroadcastStateAsync(GameRoom room, Func<IMultiplayerClient, Task> notification)
+    {
+        var snapshot = UpdateSnapshot(room);
+        await notification(_hubContext.Clients.Group(room.RoomGroupName));
+        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+        await BroadcastRoomListUpdatedAsync();
+    }
+
+    private async Task BroadcastRoomListUpdatedAsync()
+    {
+        try { await _hubContext.Clients.All.RoomListUpdated(GetRoomList().ToList()); }
+        catch (Exception ex) { _logger.LogWarning(ex, "广播房间列表失败"); }
+    }
+
+    private RoomInfo UpdateSnapshot(GameRoom room)
+    {
+        var snapshot = room.CreateSnapshot();
+        _snapshots[room.RoomId] = snapshot;
+        return CloneSnapshot(snapshot);
+    }
+
+    private static RoomInfo CloneSnapshot(RoomInfo source) => new()
+    {
+        RoomId = source.RoomId,
+        RoomName = source.RoomName,
+        MaxPlayers = source.MaxPlayers,
+        CurrentPlayers = source.CurrentPlayers,
+        CurrentSpectators = source.CurrentSpectators,
+        IsPrivate = source.IsPrivate,
+        GameName = source.GameName,
+        RomId = source.RomId,
+        HostParticipantId = source.HostParticipantId,
+        State = source.State,
+        CreatedAt = source.CreatedAt,
+        Version = source.Version,
+        Slots = source.Slots.Select(p => new PlayerSlot
+        {
+            ParticipantId = p.ParticipantId,
+            SlotIndex = p.SlotIndex,
+            Nickname = p.Nickname,
+            IsConnected = p.IsConnected,
+            LatencyMs = p.LatencyMs,
+            Role = p.Role
+        }).ToList()
+    };
+
+    private static JoinRoomResult CreateJoinResult(GameRoom room, RoomParticipant participant, string token)
+        => new()
+        {
+            Room = room.CreateSnapshot(),
+            ParticipantId = participant.ParticipantId,
+            ReconnectToken = token,
+            ReconnectExpiresAt = participant.ReconnectExpiresAt
+        };
+
+    private static PlayerSlot ToSnapshot(RoomParticipant participant) => new()
+    {
+        ParticipantId = participant.ParticipantId,
+        SlotIndex = participant.SlotIndex,
+        Nickname = participant.UserName,
+        IsConnected = participant.IsConnected,
+        LatencyMs = participant.LatencyMs,
+        Role = participant.Role
+    };
+
+    private GameRoom GetActorRoom(MultiplayerActor actor)
+    {
+        ValidateActor(actor);
+        if (!TryGetActorRoom(actor, out var room))
+            throw new InvalidOperationException("当前连接不在房间中");
+        return room;
+    }
+
+    private bool TryGetActorRoom(MultiplayerActor actor, out GameRoom room)
+    {
+        if (_connectionToRoom.TryGetValue(actor.ConnectionId, out var roomId)
+            && _rooms.TryGetValue(roomId, out var found))
+        {
+            room = found;
+            return true;
+        }
+        room = null!;
+        return false;
+    }
+
+    private static RoomParticipant RequireParticipant(GameRoom room, string connectionId)
+        => FindByConnection(room, connectionId)
+            ?? throw new InvalidOperationException("当前连接不是房间成员");
+
+    private static RoomParticipant? FindByConnection(GameRoom room, string connectionId)
+        => room.Participants.Values.FirstOrDefault(p => p.ConnectionId == connectionId);
+
+    private static void RequireHost(GameRoom room, RoomParticipant participant)
+    {
+        if (participant.ParticipantId != room.HostParticipantId || participant.Role != PlayerRole.Host)
+            throw new InvalidOperationException("仅房主可执行此操作");
+    }
+
+    private static RoomParticipant? PromoteNextHost(GameRoom room)
+    {
+        var next = room.Participants.Values
+            .Where(p => p.IsConnected && p.Role == PlayerRole.Guest)
+            .OrderBy(p => p.JoinedAt)
+            .FirstOrDefault();
+        if (next is null) return null;
+
+        next.Role = PlayerRole.Host;
+        room.HostParticipantId = next.ParticipantId;
+        room.HostUserName = next.UserName;
+        room.HostStorageKey = next.StorageKey;
+        room.Runner?.SetUserName(next.StorageKey);
+        return next;
+    }
+
+    private void RemoveParticipantMappings(RoomParticipant participant)
+    {
+        _connectionToRoom.TryRemove(participant.ConnectionId, out _);
+        if (_userToRoom.TryGetValue(participant.UserId, out var mappedRoomId)
+            && (!_rooms.TryGetValue(mappedRoomId, out var mappedRoom)
+                || !mappedRoom.Participants.Values.Any(p => p.UserId == participant.UserId)))
+            _userToRoom.TryRemove(participant.UserId, out _);
+    }
+
+    private Task RemoveTransportGroupsAsync(
+        GameRoom room,
+        RoomParticipant participant,
+        CancellationToken ct)
+        => Task.WhenAll(
+            _hubContext.Groups.RemoveFromGroupAsync(participant.ConnectionId, room.RoomGroupName, ct),
+            _hubContext.Groups.RemoveFromGroupAsync(
+                participant.ConnectionId,
+                participant.Role == PlayerRole.Spectator
+                    ? room.SpectatorGroupName
+                    : room.PlayerGroupName,
+                ct));
+
+    private static void ClearInput(GameRoom room, RoomParticipant participant)
+    {
+        if (participant.SlotIndex is < 0 or >= 4) return;
+        Volatile.Write(ref room.InputStates[participant.SlotIndex].ButtonFlags, 0);
+        Interlocked.Exchange(ref room.InputStates[participant.SlotIndex].LastInputTicks, 0);
+    }
+
+    private static PasswordCredential HashPassword(string password)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(
+            password, salt, PasswordIterations, HashAlgorithmName.SHA256, 32);
+        return new PasswordCredential(salt, hash, PasswordIterations);
+    }
+
+    private static bool VerifyPassword(string? password, PasswordCredential credential)
+    {
+        if (string.IsNullOrEmpty(password)) return false;
+        var actual = Rfc2898DeriveBytes.Pbkdf2(
+            password, credential.Salt, credential.Iterations, HashAlgorithmName.SHA256, credential.Hash.Length);
+        return CryptographicOperations.FixedTimeEquals(actual, credential.Hash);
+    }
+
+    private static void ValidateCreateRequest(CreateRoomRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.RoomName) || request.RoomName.Trim().Length > 32)
+            throw new InvalidOperationException("房间名称长度必须在 1-32 字符之间");
+        if (request.IsPrivate && (string.IsNullOrEmpty(request.Password) || request.Password.Length > 64))
+            throw new InvalidOperationException("私密房间密码长度必须在 1-64 字符之间");
+        if (!string.IsNullOrWhiteSpace(request.RomId)) ValidateIdentifier(request.RomId, nameof(request.RomId));
+    }
+
+    private static void ValidateActor(MultiplayerActor actor)
+    {
+        if (string.IsNullOrWhiteSpace(actor.UserId)
+            || string.IsNullOrWhiteSpace(actor.UserName)
+            || string.IsNullOrWhiteSpace(actor.ConnectionId))
+            throw new InvalidOperationException("联机身份无效");
+        ValidateIdentifier(actor.UserName, nameof(actor.UserName));
+    }
+
+    private static void ValidateIdentifier(string value, string name)
+    {
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Length > 64
+            || value is "." or ".."
+            || Path.IsPathRooted(value)
+            || value.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0)
+            throw new ArgumentException("标识格式无效", name);
+    }
+
+    private static string CreateRoomId()
+        => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_lifetimeCts.IsCancellationRequested)
+            await StopAsync(CancellationToken.None);
+        _registryGate.Dispose();
+        _lifetimeCts.Dispose();
     }
 }

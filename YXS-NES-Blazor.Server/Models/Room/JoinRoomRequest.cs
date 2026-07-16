@@ -4,6 +4,9 @@ public class JoinRoomRequest
 {
     public string RoomId { get; set; } = "";
     public string? Password { get; set; }
-    /// <summary>加入者的用户名（用于房主回连识别）</summary>
-    public string? UserName { get; set; }
+
+    /// <summary>
+    /// 服务器上次签发的重连令牌。首次加入不传；断线恢复时必须同时匹配参与者和有效期。
+    /// </summary>
+    public string? ReconnectToken { get; set; }
 }

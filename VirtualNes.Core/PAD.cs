@@ -17,6 +17,7 @@ namespace VirtualNes.Core
         private byte[] padbitsync = new byte[4];
         private byte micbitsync;
         private bool bBarcodeWorld;
+        private bool bFourPlayer;
         private int[][] padcnt = new int[4][]
         {
            new int[2],new int[2],new int[2],new int[2],
@@ -46,6 +47,7 @@ namespace VirtualNes.Core
             bSwapButton = false;
             bSwapPlayer = false;
             bZapperMode = false;
+            bFourPlayer = false;
             nVSSwapType = VSType.VS_TYPE0;
 
             padbit[0] = padbit[1] = padbit[2] = padbit[3] = 0;
@@ -181,7 +183,7 @@ namespace VirtualNes.Core
             }
             else
             {
-                if (Supporter.S.Config.emulator.bFourPlayer)
+                if (bFourPlayer)
                 {
                     // NES type
                     pad1bit = padbitsync[0] | ((uint)padbitsync[2] << 8) | 0x00080000;
@@ -196,6 +198,12 @@ namespace VirtualNes.Core
             }
             pad3bit = padbitsync[2];
             pad4bit = padbitsync[3];
+        }
+
+        /// <summary>设置当前 NES 实例是否启用四人适配器，不读取全局可变配置。</summary>
+        public void SetFourPlayer(bool enabled)
+        {
+            bFourPlayer = enabled;
         }
 
         internal void Reset()

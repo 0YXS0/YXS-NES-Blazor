@@ -276,20 +276,20 @@ public static class FrameBufferEncoder
                     }
                 }
 
-                // Cb
+                // Cb（色度平面是 4:2:0 子采样，8x8 块对应原图 16x16 MCU）
                 {
-                    int px = mx * 16;
-                    int py = my * 16;
+                    int px = mx * 8;
+                    int py = my * 8;
                     var block = ExtractBlock(cbPlane, px, py, width / 2, height / 2);
                     DctTransform(block);
                     Quantize(block, cQuant);
                     prevDcCb = EncodeBlock(bits, block, prevDcCb, dcCHuff, acCHuff);
                 }
 
-                // Cr
+                // Cr（色度平面是 4:2:0 子采样，8x8 块对应原图 16x16 MCU）
                 {
-                    int px = mx * 16;
-                    int py = my * 16;
+                    int px = mx * 8;
+                    int py = my * 8;
                     var block = ExtractBlock(crPlane, px, py, width / 2, height / 2);
                     DctTransform(block);
                     Quantize(block, cQuant);
@@ -323,25 +323,6 @@ public static class FrameBufferEncoder
         }
 
         // 4:2:0 子采样 Cb/Cr (2x2 平均)
-        for (int py = 0; py < h / 2; py++)
-        {
-            for (int px = 0; px < w / 2; px++)
-            {
-                int baseIdx = (py * 2 * w + px * 2) * 4;
-
-                float r = (rgba[baseIdx] + rgba[baseIdx + 4] +
-                           rgba[baseIdx + w * 4] + rgba[baseIdx + w * 4 + 4]) / 4f;
-                float g = (rgba[baseIdx + 1] + rgba[baseIdx + 5] +
-                           rgba[baseIdx + w * 4 + 1] + rgba[baseIdx + w * 4 + 5]) / 4f;
-                float b = (rgba[baseIdx + 2] + rgba[baseIdx + 6] +
-                           rgba[baseIdx + w * 4 + 2] + rgba[baseIdx + w * 4 + 6]) / 4f;
-
-                cb[py, px] = -0.168736f * r - 0.331264f * g + 0.5f * b + 128f;
-                cr[py, px] = 0.5f * r - 0.418688f * g - 0.081312f * b + 128f;
-            }
-        }
-
-        // 单独计算 Cb/Cr (避免重复遍历)
         for (int py = 0; py < h / 2; py++)
         {
             for (int px = 0; px < w / 2; px++)
@@ -531,9 +512,9 @@ public static class FrameBufferEncoder
                 _bitCount++;
                 if (_bitCount == 8)
                 {
-                    if (_buffer == 0xFF)
-                        _w.WriteByte(0xFF); // 字节填充
                     _w.WriteByte((byte)_buffer);
+                    if (_buffer == 0xFF)
+                        _w.WriteByte(0x00); // 字节填充（JPEG 标准：0xFF 后跟 0x00）
                     _buffer = 0;
                     _bitCount = 0;
                 }

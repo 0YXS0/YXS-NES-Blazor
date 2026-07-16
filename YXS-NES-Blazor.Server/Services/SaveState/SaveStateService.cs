@@ -317,7 +317,7 @@ public class SaveStateService : ISaveStateService
     // === 路径方法 ===
 
     private string GetStateRomDir(string userName, string romId)
-        => Path.Combine(_stateDir, userName, romId);
+        => SafeStoragePath.CombineUnderRoot(_stateDir, userName, romId);
 
     private string GetSlotFilePath(string userName, string romId, int slotIndex)
         => Path.Combine(GetStateRomDir(userName, romId), $"slot_{slotIndex}.vns");
@@ -326,7 +326,7 @@ public class SaveStateService : ISaveStateService
         => Path.Combine(GetStateRomDir(userName, romId), "meta.json");
 
     private string GetUserSaveDir(string userName)
-        => Path.Combine(_saveDir, userName);
+        => SafeStoragePath.CombineUnderRoot(_saveDir, userName);
 
     private string GetMetaCacheKey(string userName, string romId)
         => $"{userName}|{romId}";
@@ -515,7 +515,7 @@ public class SaveStateService : ISaveStateService
 
     public void DeleteUserStates(string userName)
     {
-        var userStateDir = Path.Combine(_stateDir, userName);
+        var userStateDir = SafeStoragePath.CombineUnderRoot(_stateDir, userName);
         if (Directory.Exists(userStateDir))
         {
             try
@@ -533,7 +533,7 @@ public class SaveStateService : ISaveStateService
 
     public void DeleteUserSram(string userName)
     {
-        var userSaveDir = Path.Combine(_saveDir, userName);
+        var userSaveDir = SafeStoragePath.CombineUnderRoot(_saveDir, userName);
         if (Directory.Exists(userSaveDir))
         {
             try
@@ -552,10 +552,11 @@ public class SaveStateService : ISaveStateService
     // === 房间路径 ===
 
     private string GetRoomDir(string roomId)
-        => Path.Combine(_env.ContentRootPath, "data", "rooms", roomId);
+        => SafeStoragePath.CombineUnderRoot(
+            Path.Combine(_env.ContentRootPath, "data", "rooms"), roomId);
 
     private string GetRoomStateDir(string roomId, string romId)
-        => Path.Combine(GetRoomDir(roomId), "state", romId);
+        => SafeStoragePath.CombineUnderRoot(GetRoomDir(roomId), "state", romId);
 
     // === 工具方法 ===
 

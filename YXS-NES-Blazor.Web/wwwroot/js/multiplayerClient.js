@@ -1,0 +1,210 @@
+(function () {
+    let connection = null, dotNetRef = null, fallbackToken = null;
+    let currentRoom = null, participantId = null, reconnectToken = null, lastStatsAt = 0;
+    let pendingJpeg = null;
+
+    const sessionKey = roomId => 'nes_mp_' + roomId;
+    const notify = (method, ...args) => dotNetRef
+        ? dotNetRef.invokeMethodAsync(method, ...args).catch(() => {})
+        : Promise.resolve();
+
+    // SignalR MessagePack 按 C# 属性名区分大小写；JS 互操作则使用 camelCase。
+    const ROOM_STATE_MAP = {0: 'Waiting', 1: 'Starting', 2: 'Playing', 3: 'Paused', 4: 'Closing', 5: 'Closed'};
+    const PLAYER_ROLE_MAP = {0: 'Host', 1: 'Guest', 2: 'Spectator'};
+
+    function normalizeEnumValues(obj) {
+        if (obj == null || typeof obj !== 'object' || obj instanceof Uint8Array || obj instanceof Date)
+            return obj;
+        if (Array.isArray(obj)) return obj.map(normalizeEnumValues);
+        const result = {};
+        for (const [key, value] of Object.entries(obj)) {
+            if (key === 'state' && typeof value === 'number' && ROOM_STATE_MAP[value] !== undefined)
+                result[key] = ROOM_STATE_MAP[value];
+            else if (key === 'role' && typeof value === 'number' && PLAYER_ROLE_MAP[value] !== undefined)
+                result[key] = PLAYER_ROLE_MAP[value];
+            else
+                result[key] = normalizeEnumValues(value);
+        }
+        return result;
+    }
+
+    function mapObjectKeys(value, keyMapper) {
+        if (value == null || typeof value !== 'object' || value instanceof Uint8Array || value instanceof Date)
+            return value;
+        if (Array.isArray(value)) return value.map(item => mapObjectKeys(item, keyMapper));
+        const result = {};
+        for (const [key, item] of Object.entries(value))
+            result[keyMapper(key)] = mapObjectKeys(item, keyMapper);
+        return result;
+    }
+
+    const toPascalCase = value => mapObjectKeys(value,
+        key => key.length ? key[0].toUpperCase() + key.slice(1) : key);
+    const toCamelCase = value => mapObjectKeys(value,
+        key => key.length ? key[0].toLowerCase() + key.slice(1) : key);
+    const invoke = async (method, ...args) => normalizeEnumValues(toCamelCase(
+        await connection.invoke(method, ...args.map(toPascalCase))));
+    const send = (method, ...args) => connection.send(method, ...args.map(toPascalCase));
+
+    function saveSession(result) {
+        currentRoom = result.room;
+        participantId = result.participantId;
+        reconnectToken = result.reconnectToken;
+        sessionStorage.setItem(sessionKey(result.room.roomId), JSON.stringify({
+            participantId: result.participantId,
+            reconnectToken: result.reconnectToken,
+            expiresAt: result.reconnectExpiresAt
+        }));
+    }
+
+    function loadSession(roomId) {
+        const value = sessionStorage.getItem(sessionKey(roomId));
+        if (!value) return null;
+        try {
+            const session = JSON.parse(value);
+            if (new Date(session.expiresAt) <= new Date()) {
+                sessionStorage.removeItem(sessionKey(roomId));
+                return null;
+            }
+            return session;
+        } catch (_) {
+            sessionStorage.removeItem(sessionKey(roomId));
+            return null;
+        }
+    }
+
+    function clearSession() {
+        if (currentRoom) sessionStorage.removeItem(sessionKey(currentRoom.roomId));
+        currentRoom = null;
+        participantId = null;
+        reconnectToken = null;
+    }
+
+    function base64ToBytes(value) {
+        if (!value) return null;
+        if (value instanceof Uint8Array) return value;
+        const binary = atob(value);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+    }
+
+    function registerHandlers() {
+        connection.on('RoomUpdated', value => {
+            const room = normalizeEnumValues(toCamelCase(value));
+            currentRoom = room;
+            notify('OnRoomUpdated', room);
+        });
+        connection.on('RoomListUpdated', rooms => notify('OnRoomListUpdated', normalizeEnumValues(toCamelCase(rooms))));
+        connection.on('PlayerJoined', player => notify('OnPlayerJoined', normalizeEnumValues(toCamelCase(player))));
+        connection.on('PlayerLeft', (id, slot) => notify('OnPlayerLeft', id, slot));
+        connection.on('HostChanged', id => notify('OnHostChanged', id));
+        connection.on('Kicked', reason => { clearSession(); notify('OnKicked', reason); });
+        connection.on('RoomClosed', reason => { clearSession(); notify('OnRoomClosed', reason); });
+        connection.on('GameStarted', () => notify('OnGameStarted'));
+        connection.on('GamePaused', () => notify('OnGamePaused'));
+        connection.on('GameResumed', () => notify('OnGameResumed'));
+        connection.on('GameReset', () => notify('OnGameReset'));
+        connection.on('ChatMessageReceived', message => notify('OnChatMessageReceived', toCamelCase(message)));
+        connection.on('Error', message => notify('OnError', message));
+        connection.on('ReceiveFrame', value => {
+            const frame = toCamelCase(value);
+            const jpeg = base64ToBytes(frame.frameJpeg);
+            if (jpeg && window.renderNesJpeg) {
+                if (document.getElementById('nes-canvas')) {
+                    window.renderNesJpeg('nes-canvas', jpeg).catch(() => {});
+                    pendingJpeg = null;
+                } else {
+                    pendingJpeg = jpeg; // canvas 尚未就绪，缓存最新帧
+                }
+            }
+            const audio = base64ToBytes(frame.audioData);
+            if (audio && window.pushAudioData) window.pushAudioData(audio);
+
+            const now = performance.now();
+            if (now - lastStatsAt >= 1000) {
+                lastStatsAt = now;
+                notify('OnFrameStatsUpdated', frame.frameNumber || 0);
+            }
+        });
+        connection.onreconnecting(() => notify('OnConnectionStateChanged', false));
+        connection.onreconnected(async () => {
+            notify('OnConnectionStateChanged', true);
+            if (!currentRoom || !reconnectToken) return;
+            try {
+                const result = await invoke('JoinRoom', {
+                    roomId: currentRoom.roomId, password: null, reconnectToken: reconnectToken
+                });
+                saveSession(result);
+                notify('OnRoomUpdated', result.room);
+            } catch (_) {
+                notify('OnError', '联机重连失败，请重新加入房间');
+            }
+        });
+        connection.onclose(() => notify('OnConnectionStateChanged', false));
+    }
+
+    async function ensureConnected(ref, token) {
+        dotNetRef = ref;
+        fallbackToken = token;
+        if (!connection) {
+            connection = new signalR.HubConnectionBuilder()
+                .withUrl('/hubs/multiplayer', {
+                    accessTokenFactory: () => dotNetRef
+                        ? dotNetRef.invokeMethodAsync('GetAccessToken').catch(() => fallbackToken)
+                        : fallbackToken
+                })
+                .withHubProtocol(new signalR.protocols.msgpack.MessagePackHubProtocol())
+                .withAutomaticReconnect([0, 2000, 5000, 10000])
+                .configureLogging(signalR.LogLevel.Warning)
+                .build();
+            registerHandlers();
+        }
+        if (connection.state === signalR.HubConnectionState.Disconnected) {
+            await connection.start();
+            notify('OnConnectionStateChanged', true);
+        }
+    }
+
+    window.multiplayerClient = {
+        ensureConnected: ensureConnected,
+        getRoomList: () => invoke('GetRoomList'),
+        createRoom: async request => { const r = await invoke('CreateRoom', request); saveSession(r); return r; },
+        joinRoom: async (roomId, password) => {
+            const stored = loadSession(roomId);
+            const r = await invoke('JoinRoom', {
+                roomId: roomId, password: password || null,
+                reconnectToken: stored ? stored.reconnectToken : null
+            });
+            saveSession(r);
+            return r;
+        },
+        leaveRoom: async () => {
+            if (connection && connection.state === signalR.HubConnectionState.Connected)
+                await invoke('LeaveRoom');
+            clearSession();
+        },
+        sendInput: input => send('SendInput', input),
+        startGame: () => invoke('StartGame'),
+        pauseGame: () => invoke('PauseGame'),
+        resumeGame: () => invoke('ResumeGame'),
+        resetGame: () => invoke('ResetGame'),
+        changeGame: romId => invoke('ChangeGame', romId),
+        kickPlayer: id => invoke('KickPlayer', id),
+        sendChat: text => invoke('SendChat', text),
+        renderPendingFrame: () => {
+            if (pendingJpeg && document.getElementById('nes-canvas') && window.renderNesJpeg) {
+                window.renderNesJpeg('nes-canvas', pendingJpeg).catch(() => {});
+                pendingJpeg = null;
+            }
+        },
+        requestSaveState: async () => base64ToBytes(await invoke('RequestSaveState')),
+        applySaveState: data => invoke('ApplySaveState',
+            data instanceof Uint8Array ? data : new Uint8Array(data)),
+        dispose: async () => {
+            if (connection) await connection.stop();
+            connection = null; dotNetRef = null; fallbackToken = null;
+            currentRoom = null; participantId = null; reconnectToken = null;
+        }
+    };
+})();

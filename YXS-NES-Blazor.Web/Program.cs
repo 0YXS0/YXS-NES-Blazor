@@ -5,6 +5,12 @@ using YXS_NES_Blazor.Server.Extensions;
 using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Logging;
 using YXS_NES_Blazor.Web.Components;
+using YXS_NES_Blazor.Server.Security;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
+using YXS_NES_Blazor.Web.Services.Multiplayer;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -55,12 +61,48 @@ Log.Logger = new LoggerConfiguration()
 
 builder.Host.UseSerilog();
 
+// Data Protection 密钥持久化到部署数据目录，避免重启后身份票据全部失效。
+builder.Services.AddDataProtection()
+    .SetApplicationName("YXS-NES-Blazor")
+    .PersistKeysToFileSystem(new DirectoryInfo(
+        Path.Combine(builder.Environment.ContentRootPath, "data", "keys")));
+
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme = MultiplayerAuthenticationHandler.AuthenticationScheme;
+    options.DefaultChallengeScheme = MultiplayerAuthenticationHandler.AuthenticationScheme;
+}).AddScheme<AuthenticationSchemeOptions, MultiplayerAuthenticationHandler>(
+    MultiplayerAuthenticationHandler.AuthenticationScheme, _ => { });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("Multiplayer", policy => policy
+        .AddAuthenticationSchemes(MultiplayerAuthenticationHandler.AuthenticationScheme)
+        .RequireAuthenticatedUser());
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddPolicy("multiplayer-connect", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+});
+
 // HttpContext 访问（MainLayout Cookie 读取）
 builder.Services.AddHttpContextAccessor();
 
 // Server 层服务注册
 builder.Services.AddNesEmulatorServices();
 builder.Services.AddNesSignalR();
+builder.Services.AddScoped<IMultiplayerClientService, MultiplayerClientService>();
 
 // 日志目录清理
 builder.Services.AddHostedService<LogCleanupHostedService>();
@@ -78,15 +120,22 @@ app.InitializeNesCore();
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
 }
+app.UseHttpsRedirection();
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
 
 // SignalR Hub 路由
 app.MapHub<EmulatorHub>("/hubs/emulator");
-app.MapHub<MultiplayerHub>("/hubs/multiplayer");
+app.MapHub<MultiplayerHub>("/hubs/multiplayer")
+    .RequireAuthorization("Multiplayer")
+    .RequireRateLimiting("multiplayer-connect");
 
 // Razor 组件
 app.MapRazorComponents<App>()

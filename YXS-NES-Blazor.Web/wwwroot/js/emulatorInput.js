@@ -98,7 +98,7 @@ window.initNesInput = function (dotNetObjectRef) {
         }
 
         const key = e.code;
-        const btn = defaultKeyMap[key];
+        const btn = currentKeyMap[key];
         if (btn && NES_BUTTONS[btn]) {
             currentFlags &= ~NES_BUTTONS[btn];
         }
@@ -147,21 +147,25 @@ window.getCurrentInputFlags = function () {
     return currentFlags;
 };
 
-// 输入推送循环：通过 requestAnimationFrame 以 ~60fps 将输入标志推送到 .NET
+// 输入推送循环：状态变化立即发送，并以 20Hz 心跳重发完整状态。
+// 心跳保证长按不会被误判为输入失效，同时限制 SignalR 消息频率。
 let inputPushRunning = false;
 window.startInputPush = function () {
     if (inputPushRunning) return;
     inputPushRunning = true;
     let lastFlags = 0;
+    let lastSentAt = 0;
     function push() {
         if (!inputPushRunning) return;
-        if (currentFlags !== lastFlags && dotNetRef) {
+        const now = performance.now();
+        if ((currentFlags !== lastFlags || now - lastSentAt >= 50) && dotNetRef) {
             // fire-and-forget：不 await，避免在 rAF 循环中产生并发调用风暴
             dotNetRef.invokeMethodAsync('OnInputChange', currentFlags)
                 .catch(function () {
                     // dotNetRef 可能在 Blazor 电路重连后过期，静默处理
                 });
             lastFlags = currentFlags;
+            lastSentAt = now;
         }
         requestAnimationFrame(push);
     }

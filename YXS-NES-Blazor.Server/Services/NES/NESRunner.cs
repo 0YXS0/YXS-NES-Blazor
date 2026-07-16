@@ -28,7 +28,7 @@ public class NESRunner : IDisposable
     private bool _fourPlayer;
     private volatile bool _disposed;
 
-    /// <summary>全局构造锁（静态），保护 NES 构造期间的全局状态（CurrentRomId、bFourPlayer）</summary>
+    /// <summary>全局构造锁（静态），保护 NES 构造期间的 CurrentRomId 桥接状态。</summary>
     private static readonly SemaphoreSlim _createLock = new(1, 1);
 
     // === 反射缓存 ===
@@ -54,7 +54,7 @@ public class NESRunner : IDisposable
     /// 创建 NESRunner 实例。不依赖 DI，可手动实例化。
     /// </summary>
     /// <param name="logger">可选日志器（手动 new 时可传 null）</param>
-    /// <param name="supporter">可选 ISupporterImpl，用于读取音频配置和设置 bFourPlayer</param>
+    /// <param name="supporter">可选 ISupporterImpl，用于读取平台配置和设置 ROM 构造上下文</param>
     public NESRunner(ILogger<NESRunner>? logger = null, ISupporterImpl? supporter = null)
     {
         _logger = logger;
@@ -105,7 +105,7 @@ public class NESRunner : IDisposable
 
             NesCore? newNes = null;
 
-            // 全局锁内原子执行 NES 构造（保护 CurrentRomId / bFourPlayer 全局状态）
+            // 全局锁内原子执行 NES 构造（保护 CurrentRomId 全局桥接状态）
             await _createLock.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -130,12 +130,9 @@ public class NESRunner : IDisposable
                 return (false, "NES construction returned null");
             }
 
-            _nes = newNes;
             _fourPlayer = fourPlayer;
-
-            // 构造时一次性设置 bFourPlayer（不改 Core 层的短期方案）
-            if (_supporter != null)
-                _supporter.Config.emulator.bFourPlayer = _fourPlayer;
+            newNes.pad.SetFourPlayer(_fourPlayer);
+            _nes = newNes;
 
             // 分配 RGBA 帧缓冲
             _frameBuffer = new byte[VisibleWidth * VisibleHeight * 4];

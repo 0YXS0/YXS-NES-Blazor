@@ -15,15 +15,18 @@ public class NESInstanceManager : INESInstanceManager
     private readonly IRomStorageService _romStorage;
     private readonly SupporterImpl _supporter;
     private readonly ILogger<NESInstanceManager> _logger;
+    private readonly ILogger<NESRunner> _nesRunnerLogger;
 
     public NESInstanceManager(
         IRomStorageService romStorage,
         SupporterImpl supporter,
-        ILogger<NESInstanceManager> logger)
+        ILogger<NESInstanceManager> logger,
+        ILogger<NESRunner> nesRunnerLogger)
     {
         _romStorage = romStorage;
         _supporter = supporter;
         _logger = logger;
+        _nesRunnerLogger = nesRunnerLogger;
     }
 
     /// <inheritdoc />
@@ -41,7 +44,7 @@ public class NESInstanceManager : INESInstanceManager
 
         var romInfo = _romStorage.ParseRomHeader(romId);
 
-        var runner = new NESRunner(null, _supporter);
+        var runner = new NESRunner(_nesRunnerLogger, _supporter);
         var (success, error) = await runner.CreateAsync(romBytes, fourPlayer, romInfo, romId);
         if (!success)
         {

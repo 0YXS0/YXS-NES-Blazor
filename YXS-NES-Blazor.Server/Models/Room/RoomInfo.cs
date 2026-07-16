@@ -6,12 +6,13 @@ public class RoomInfo
     public string RoomName { get; set; } = "";
     public int MaxPlayers { get; set; }
     public int CurrentPlayers { get; set; }
+    public int CurrentSpectators { get; set; }
     public bool IsPrivate { get; set; }
-    public string? PasswordHash { get; set; }
     public string? GameName { get; set; }
     public string? RomId { get; set; }
-    public string HostConnectionId { get; set; } = "";
+    public string HostParticipantId { get; set; } = "";
     public RoomState State { get; set; } = RoomState.Waiting;
     public List<PlayerSlot> Slots { get; set; } = new();
     public DateTime CreatedAt { get; set; }
+    public long Version { get; set; }
 }
