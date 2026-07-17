@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Services;
 using YXS_NES_Blazor.Server.Services.Audio;
@@ -29,6 +30,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddNesEmulatorServices(this IServiceCollection services)
     {
         // === 共享服务（Singleton：所有电路共用） ===
+        services.TryAddSingleton(TimeProvider.System); // 票据时效等时间依赖统一走 TimeProvider，测试可替换
         services.AddSingleton<DebugerImpl>();
         services.AddSingleton<SupporterImpl>();
         services.AddSingleton<IConfigurationService, ConfigurationService>();

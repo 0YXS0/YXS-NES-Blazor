@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 提交门禁执行设置：整个测试会话 120 秒硬上限，防止挂起测试拖垮门禁。
+     外部编排器另以 dotnet test 的 blame-hang-timeout 2m 参数收集挂起转储。 -->
+<RunSettings>
+  <RunConfiguration>
+    <TestSessionTimeout>120000</TestSessionTimeout>
+  </RunConfiguration>
+</RunSettings>

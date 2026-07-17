@@ -7,10 +7,12 @@ public sealed class MultiplayerTicketService : IMultiplayerTicketService
 {
     private static readonly TimeSpan DefaultLifetime = TimeSpan.FromMinutes(10);
     private readonly IDataProtector _protector;
+    private readonly TimeProvider _timeProvider;
 
-    public MultiplayerTicketService(IDataProtectionProvider provider)
+    public MultiplayerTicketService(IDataProtectionProvider provider, TimeProvider? timeProvider = null)
     {
         _protector = provider.CreateProtector("YXS-NES.MultiplayerTicket.v1");
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public string Issue(string userId, string userName, TimeSpan? lifetime = null)
@@ -21,7 +23,7 @@ public sealed class MultiplayerTicketService : IMultiplayerTicketService
         var ticket = new MultiplayerTicket(
             userId,
             userName,
-            DateTimeOffset.UtcNow.Add(lifetime ?? DefaultLifetime),
+            _timeProvider.GetUtcNow().Add(lifetime ?? DefaultLifetime),
             Guid.NewGuid().ToString("N"));
         return _protector.Protect(JsonSerializer.Serialize(ticket));
     }
@@ -35,7 +37,7 @@ public sealed class MultiplayerTicketService : IMultiplayerTicketService
         {
             ticket = JsonSerializer.Deserialize<MultiplayerTicket>(_protector.Unprotect(token));
             return ticket is not null
-                && ticket.ExpiresAt > DateTimeOffset.UtcNow
+                && ticket.ExpiresAt > _timeProvider.GetUtcNow()
                 && !string.IsNullOrWhiteSpace(ticket.UserId)
                 && !string.IsNullOrWhiteSpace(ticket.UserName);
         }
