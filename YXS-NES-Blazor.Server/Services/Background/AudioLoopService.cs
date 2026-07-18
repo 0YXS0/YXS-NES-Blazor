@@ -18,6 +18,7 @@ public class AudioLoopService : IDisposable
     private readonly ILogger<AudioLoopService> _logger;
     private readonly INESHostService _nesHost;
     private readonly IAudioService _audioService;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// 音频数据就绪事件（仅通知当前电路的 Blazor 页面）。
@@ -53,11 +54,13 @@ public class AudioLoopService : IDisposable
     public AudioLoopService(
         ILogger<AudioLoopService> logger,
         INESHostService nesHost,
-        IAudioService audioService)
+        IAudioService audioService,
+        TimeProvider? timeProvider = null)
     {
         _logger = logger;
         _nesHost = nesHost;
         _audioService = audioService;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -122,7 +125,7 @@ public class AudioLoopService : IDisposable
             var currentSampleRate = SampleRate;
             var currentInterval = CollectionInterval;
 
-            using var timer = new PeriodicTimer(currentInterval);
+            using var timer = new PeriodicTimer(currentInterval, _timeProvider);
 
             try
             {

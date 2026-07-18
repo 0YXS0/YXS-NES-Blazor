@@ -22,7 +22,6 @@ public class NESHostService : INESHostService, IDisposable
 {
     private readonly ILogger<NESHostService> _logger;
     private readonly IRomStorageService _romStorage;
-    private readonly SupporterImpl _supporter;
     private readonly IInputPollingService _inputPolling;
     private readonly UserService _userService;
     private readonly NESRunner _runner;
@@ -48,13 +47,12 @@ public class NESHostService : INESHostService, IDisposable
     public NESHostService(
         ILogger<NESHostService> logger,
         IRomStorageService romStorage,
-        SupporterImpl supporter,
+        ISupporterImpl supporter,
         IInputPollingService inputPolling,
         UserService userService)
     {
         _logger = logger;
         _romStorage = romStorage;
-        _supporter = supporter;
         _inputPolling = inputPolling;
         _userService = userService;
         _runner = new NESRunner(null, supporter);
@@ -89,7 +87,8 @@ public class NESHostService : INESHostService, IDisposable
     public WebSoundDataBuffer SoundBuffer => _runner.SoundBuffer;
 
     /// <inheritdoc />
-    public string? CurrentRomId => _supporter.CurrentRomId;
+    /// <remarks>由 NESRunner 实例状态提供——不依赖 Singleton SupporterImpl，双 Scope 并行不串扰。</remarks>
+    public string? CurrentRomId => _runner.CurrentRomId;
 
     // === 事件 ===
 
@@ -104,7 +103,7 @@ public class NESHostService : INESHostService, IDisposable
 
     /// <summary>
     /// 加载 ROM 文件并创建 NES 模拟器实例。
-    /// 在调用 NESRunner.CreateAsync 前设置 <see cref="SupporterImpl.CurrentRomId"/>，
+    /// romId 传递给 NESRunner.CreateAsync，由其在全局构造锁内完成 SupporterImpl 桥接，
     /// 使 NES 构造回调可通过 <c>Supporter.S.OpenRom()</c> 找到 ROM 数据。
     /// </summary>
     /// <param name="romId">ROM 存储系统中的唯一标识符</param>
@@ -128,15 +127,12 @@ public class NESHostService : INESHostService, IDisposable
             // ★ 更新 NESRunner 的用户名（用户可能在同 Circuit 内切换）
             _runner.SetUserName(_userService.CurrentUserName);
 
-            // 在调用 CreateAsync 前设置 CurrentRomId，NES 构造回调读取此值
-            _supporter.CurrentRomId = romId;
             var romInfo = _romStorage.ParseRomHeader(romId);
 
             var (success, error) = await _runner.CreateAsync(romBytes, fourPlayer: false, romInfo, romId);
             if (!success)
             {
                 _logger.LogError("NESRunner 创建失败：{Error}", error);
-                _supporter.CurrentRomId = null;
                 return false;
             }
 
@@ -152,7 +148,6 @@ public class NESHostService : INESHostService, IDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "NES 实例构造失败：{RomId}", romId);
-            _supporter.CurrentRomId = null;
             return false;
         }
     }
@@ -167,9 +162,8 @@ public class NESHostService : INESHostService, IDisposable
         _isRunning = false;
         _isPaused = false;
         _directState = default;
-        _supporter.CurrentRomId = null;
 
-        _runner.DisposeNesOnly();  // 仅释放 NES 核心，保留 Runner 供后续 CreateAsync 复用
+        _runner.DisposeNesOnly();  // 仅释放 NES 核心（内部清空 CurrentRomId），保留 Runner 供后续 CreateAsync 复用
 
         if (hadRom)
             _logger.LogInformation("ROM 已卸载");
@@ -343,9 +337,8 @@ public class NESHostService : INESHostService, IDisposable
         _isRunning = false;
         _isPaused = false;
         _directState = default;
-        _supporter.CurrentRomId = null;
 
-        _runner.Dispose();  // 完整释放（包括 _nesLock + temp 文件）
+        _runner.Dispose();  // 完整释放（包括 _nesLock + temp 文件，内部清空 CurrentRomId）
         GC.SuppressFinalize(this);
     }
 

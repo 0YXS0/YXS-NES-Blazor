@@ -365,3 +365,4 @@ FodyWeavers.xsd
 /YXS-NES-Blazor.Web/data/*
 *.stackdump
 /.ai-flow
+/.codex/environments

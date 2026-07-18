@@ -30,9 +30,11 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddNesEmulatorServices(this IServiceCollection services)
     {
         // === 共享服务（Singleton：所有电路共用） ===
-        services.TryAddSingleton(TimeProvider.System); // 票据时效等时间依赖统一走 TimeProvider，测试可替换
+        services.TryAddSingleton(TimeProvider.System); // 票据时效/后台循环等时间依赖统一走 TimeProvider，测试可替换
         services.AddSingleton<DebugerImpl>();
         services.AddSingleton<SupporterImpl>();
+        // ISupporterImpl 与 SupporterImpl 同实例——NESHostService/NESRunner 依赖接口，测试可用内存 Fake 替换
+        services.AddSingleton<VirtualNes.Core.ISupporterImpl>(sp => sp.GetRequiredService<SupporterImpl>());
         services.AddSingleton<IConfigurationService, ConfigurationService>();
         services.AddSingleton<IRomStorageService, RomStorageService>();
         services.AddSingleton<ISaveStateService, SaveStateService>();

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using YXS_NES_Blazor.Server.Services.NES;
 
 namespace YXS_NES_Blazor.Server.Services.Background;
@@ -12,19 +11,19 @@ namespace YXS_NES_Blazor.Server.Services.Background;
 /// <para><b>定时器间隔：</b>默认 NTSC ~16.67ms（60fps），PAL 20ms（50fps）。
 /// <see cref="FrameInterval"/> 属性可在运行时切换，触发 <see cref="PeriodicTimer"/> 重建。</para>
 ///
-/// <para><b>倍速逻辑：</b>通过分数帧累加器精确计算每周期 Tick 次数。
-/// 1x 正常 → 1 次/周期（60fps），2x → 2 次/周期（120fps），0.5x → 隔周期 1 次（30fps）。</para>
+/// <para><b>倍速与帧预算：</b>分数帧累加与帧债务计算提取在 <see cref="FrameBudgetPacer"/>，
+/// 1x 正常 → 1 次/周期（60fps），2x → 2 次/周期（120fps），0.5x → 隔周期 1 次（30fps）；
+/// 超预算累积"帧债务"，后续周期减少 Tick 次数以补偿，上限 10 帧。模拟器暂停或 ROM 未加载时跳过。</para>
 ///
-/// <para><b>帧预算补偿：</b>跟踪每次 Tick 执行耗时。若某周期耗时超过预算，
-/// 累积"帧债务"，后续周期减少 Tick 次数以补偿，上限 10 帧。模拟器暂停或 ROM 未加载时跳过。</para>
+/// <para><b>时间源：</b>定时与耗时测量统一走 <see cref="TimeProvider"/>（默认 System），测试可注入可控时钟。</para>
 ///
-/// <para><b>生命周期：</b>实现 <see cref="IHostedService"/>（Singleton），
-/// 随 ASP.NET Core 宿主启动/停止。</para>
+/// <para><b>生命周期：</b>Scoped，由 Emulator 页面组件管理 Start/StopAsync。</para>
 /// </remarks>
 public class FrameTimerService : IDisposable
 {
     private readonly ILogger<FrameTimerService> _logger;
     private readonly INESHostService _nesHost;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>NTSC 帧间隔：1000/60 ≈ 16.667ms</summary>
     public static readonly TimeSpan NtscFrameInterval = TimeSpan.FromMilliseconds(1000.0 / 60.0);
@@ -35,22 +34,20 @@ public class FrameTimerService : IDisposable
     /// <summary>当前帧间隔。运行时修改后将在下一周期生效（触发 PeriodicTimer 重建）。默认 NTSC。</summary>
     public TimeSpan FrameInterval { get; set; } = NtscFrameInterval;
 
-    // 帧预算追踪
-    private int _frameDebt;
-    private const int MaxFrameDebt = 10;
-
-    /// <summary>分数帧累加器，用于精确实现低于 1.0x 的倍速（如 0.5x→隔周期）</summary>
-    private double _fractionalFrames;
+    /// <summary>帧节拍计算器（倍速分数帧 + 帧债务）</summary>
+    private readonly FrameBudgetPacer _pacer = new();
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
     private bool _disposed;
     private bool _started;
 
-    public FrameTimerService(ILogger<FrameTimerService> logger, INESHostService nesHost)
+    public FrameTimerService(ILogger<FrameTimerService> logger, INESHostService nesHost,
+        TimeProvider? timeProvider = null)
     {
         _logger = logger;
         _nesHost = nesHost;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -112,7 +109,7 @@ public class FrameTimerService : IDisposable
         {
             var currentInterval = FrameInterval;
 
-            using var timer = new PeriodicTimer(currentInterval);
+            using var timer = new PeriodicTimer(currentInterval, _timeProvider);
 
             try
             {
@@ -140,7 +137,7 @@ public class FrameTimerService : IDisposable
 
     /// <summary>
     /// 执行单次定时周期的帧模拟。
-    /// 根据倍速和帧预算决定本周期调用 Tick 的次数。
+    /// 由 <see cref="FrameBudgetPacer"/> 根据倍速和帧预算决定本周期调用 Tick 的次数。
     /// </summary>
     private void ExecuteFrameTick()
     {
@@ -148,55 +145,26 @@ public class FrameTimerService : IDisposable
         if (!_nesHost.IsRomLoaded || _nesHost.IsPaused)
             return;
 
-        // 计算本周期应执行的帧数（倍速 + 分数帧累加）
-        // 例：0.5x → 每周期累加 0.5 帧，隔周期触发 1 次 Tick（~30fps）
-        // 例：1.0x → 每周期 1 次 Tick（~60fps）
-        // 例：2.0x → 每周期 2 次 Tick（~120fps）
-        double target = _nesHost.SpeedMultiplier + _fractionalFrames;
-        int framesToRun = (int)target;
-        _fractionalFrames = target - framesToRun;
-
-        // 应用帧债务（上一周期执行超时的补偿）
-        framesToRun -= _frameDebt;
-        if (framesToRun < 0)
-            framesToRun = 0;
+        // 计算本周期应执行的帧数（倍速 + 分数帧累加 - 帧债务）
+        int framesToRun = _pacer.BeginCycle(_nesHost.SpeedMultiplier);
 
         // 测量执行耗时
-        long start = Stopwatch.GetTimestamp();
+        long start = _timeProvider.GetTimestamp();
 
         for (int i = 0; i < framesToRun; i++)
         {
             _nesHost.Tick();
         }
 
-        long elapsed = Stopwatch.GetTimestamp() - start;
+        long elapsed = _timeProvider.GetTimestamp() - start;
 
         // 帧预算补偿计算
-        if (framesToRun > 0)
+        int behind = _pacer.CompleteCycle(framesToRun, elapsed, _timeProvider.TimestampFrequency, FrameInterval);
+        if (behind > 0)
         {
-            // 预算（ticks）= 帧间隔（ticks）× 本周期帧数
-            long budgetTicks = (long)(Stopwatch.Frequency * FrameInterval.TotalSeconds * framesToRun);
-
-            if (elapsed > budgetTicks)
-            {
-                // 超出预算 → 累积帧债务
-                int behind = (int)((elapsed - budgetTicks) / (Stopwatch.Frequency * FrameInterval.TotalSeconds));
-                _frameDebt = Math.Min(_frameDebt + behind + 1, MaxFrameDebt);
-                _logger.LogWarning(
-                    "帧预算超时：落后 {Behind} 帧，累计债务 {Debt}/{Max}",
-                    behind + 1, _frameDebt, MaxFrameDebt);
-            }
-            else if (_frameDebt > 0)
-            {
-                // 在预算内 → 逐步消减债务
-                _frameDebt--;
-            }
-        }
-        else if (_frameDebt > 0)
-        {
-            // 本周期因债务跳过了所有帧，但时间仍然流逝 → 逐步消减债务
-            // 避免低倍速（0.5x）下债务永不消减导致死锁
-            _frameDebt--;
+            _logger.LogWarning(
+                "帧预算超时：落后 {Behind} 帧，累计债务 {Debt}/{Max}",
+                behind, _pacer.FrameDebt, FrameBudgetPacer.MaxFrameDebt);
         }
     }
 

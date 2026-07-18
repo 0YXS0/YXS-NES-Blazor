@@ -13,6 +13,7 @@ public class AutoSaveService : IDisposable
     private readonly INESHostService _nesHost;
     private readonly ISaveStateService _saveStateService;
     private readonly UserService _userService;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>默认自动存档间隔（秒）</summary>
     public const int DefaultIntervalSeconds = 180;
@@ -56,12 +57,14 @@ public class AutoSaveService : IDisposable
         ILogger<AutoSaveService> logger,
         INESHostService nesHost,
         ISaveStateService saveStateService,
-        UserService userService)
+        UserService userService,
+        TimeProvider? timeProvider = null)
     {
         _logger = logger;
         _nesHost = nesHost;
         _saveStateService = saveStateService;
         _userService = userService;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -122,7 +125,7 @@ public class AutoSaveService : IDisposable
         {
             var currentInterval = TimeSpan.FromSeconds(_intervalSeconds);
 
-            using var timer = new PeriodicTimer(currentInterval);
+            using var timer = new PeriodicTimer(currentInterval, _timeProvider);
 
             try
             {

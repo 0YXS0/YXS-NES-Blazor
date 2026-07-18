@@ -94,6 +94,11 @@ public class WebSoundDataBuffer : VirtualNes.Core.ISoundDataBuffer
     }
 
     /// <summary>
+    /// 当前通道中待读取的采样数（供测试同步观察，不用于业务逻辑）。
+    /// </summary>
+    internal int PendingSampleCount => _channel.Reader.Count;
+
+    /// <summary>
     /// 清空并重建音频缓冲区（在 Reset/LoadState/Dispose 时调用）。
     /// 先将旧 Channel 标记为完成以释放等待的读取方，再创建新 Channel。
     /// </summary>

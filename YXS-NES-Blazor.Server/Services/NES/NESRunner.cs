@@ -28,8 +28,8 @@ public class NESRunner : IDisposable
     private bool _fourPlayer;
     private volatile bool _disposed;
 
-    /// <summary>全局构造锁（静态），保护 NES 构造期间的 CurrentRomId 桥接状态。</summary>
-    private static readonly SemaphoreSlim _createLock = new(1, 1);
+    /// <summary>全局构造锁（静态），保护 NES 构造期间的 CurrentRomId 桥接状态。internal 供测试编排构造并发。</summary>
+    internal static readonly SemaphoreSlim s_createLock = new(1, 1);
 
     // === 反射缓存 ===
     private static readonly MethodInfo? s_setVideoModeMethod =
@@ -76,6 +76,16 @@ public class NESRunner : IDisposable
     public uint FrameCount { get; private set; }
     public RomHeaderInfo? CurrentRomInfo { get; private set; }
 
+    /// <summary>
+    /// 当前加载的 ROM ID（Runner 实例状态）。
+    /// CreateAsync 成功后设置；创建失败、DisposeNesOnly、Dispose 时清空。
+    /// 运行期查询以此为准，<see cref="SupporterImpl.CurrentRomId"/> 仅作为构造期兼容桥。
+    /// </summary>
+    public string? CurrentRomId { get; private set; }
+
+    /// <summary>最近一次 Tick 注入的聚合输入（供测试与诊断观察）</summary>
+    internal ControllerState LastTickInput { get; private set; }
+
     // === 生命周期 ===
 
     /// <summary>
@@ -90,6 +100,9 @@ public class NESRunner : IDisposable
     public async Task<(bool Success, string? Error)> CreateAsync(byte[] romBytes, bool fourPlayer,
         RomHeaderInfo? romInfo = null, string? romId = null)
     {
+        if (_disposed)
+            return (false, "NESRunner has been disposed");
+
         if (romBytes == null || romBytes.Length == 0)
             return (false, "ROM data is empty");
 
@@ -106,12 +119,13 @@ public class NESRunner : IDisposable
             NesCore? newNes = null;
 
             // 全局锁内原子执行 NES 构造（保护 CurrentRomId 全局桥接状态）
-            await _createLock.WaitAsync().ConfigureAwait(false);
+            await s_createLock.WaitAsync().ConfigureAwait(false);
+            var supporterBridge = _supporter as SupporterImpl;
             try
             {
                 // ★ 在锁内设置 CurrentRomId，确保 NES 构造回调的原子性
-                if (_supporter is SupporterImpl supporterImpl && romId != null)
-                    supporterImpl.CurrentRomId = romId;
+                if (supporterBridge != null && romId != null)
+                    supporterBridge.CurrentRomId = romId;
 
                 await Task.Run(() =>
                 {
@@ -120,8 +134,10 @@ public class NESRunner : IDisposable
             }
             finally
             {
-                // CurrentRomId 不在此重置——由调用方管理
-                _createLock.Release();
+                // ★ 构造桥接仅在锁内有效——离开锁前清空，运行期查询走实例 CurrentRomId
+                if (supporterBridge != null && romId != null)
+                    supporterBridge.CurrentRomId = null;
+                s_createLock.Release();
             }
 
             if (newNes == null)
@@ -138,6 +154,7 @@ public class NESRunner : IDisposable
             _frameBuffer = new byte[VisibleWidth * VisibleHeight * 4];
 
             CurrentRomInfo = romInfo;
+            CurrentRomId = romId;
             IsRomLoaded = true;
             FrameCount = 0;
 
@@ -163,7 +180,7 @@ public class NESRunner : IDisposable
     /// </summary>
     public void SwitchDisk(int side)
     {
-        _nesLock.Wait();
+        if (!TryEnterNesLock()) return;
         try
         {
             if (_nes?.mapper == null) return;
@@ -174,7 +191,7 @@ public class NESRunner : IDisposable
         }
         finally
         {
-            _nesLock.Release();
+            ExitNesLock();
         }
     }
 
@@ -185,6 +202,9 @@ public class NESRunner : IDisposable
     /// </summary>
     public async Task<(bool Success, string? Error)> CreateNsfAsync(byte[] romBytes)
     {
+        if (_disposed)
+            return (false, "NESRunner has been disposed");
+
         if (romBytes == null || romBytes.Length == 0)
             return (false, "ROM data is empty");
 
@@ -199,7 +219,7 @@ public class NESRunner : IDisposable
 
             NesCore? newNes = null;
 
-            await _createLock.WaitAsync().ConfigureAwait(false);
+            await s_createLock.WaitAsync().ConfigureAwait(false);
             try
             {
                 await Task.Run(() =>
@@ -209,7 +229,7 @@ public class NESRunner : IDisposable
             }
             finally
             {
-                _createLock.Release();
+                s_createLock.Release();
             }
 
             if (newNes == null)
@@ -237,25 +257,28 @@ public class NESRunner : IDisposable
     /// <summary>
     /// 仅释放内部 NES 核心（保存 SRAM），不销毁 Runner 本身。
     /// 用于 ROM 切换场景——卸载旧 ROM 后可再次 CreateAsync。
+    /// Runner 已完整 Dispose 后调用为安全 no-op。
     /// </summary>
     public void DisposeNesOnly()
     {
         NesUserContext.Current.Value = _userName;
         try
         {
-            _nesLock.Wait();
-            try
+            if (TryEnterNesLock())
             {
-                _nes?.Dispose();  // 内部 SaveSRAM → SupporterImpl → NesUserContext
-                _nes = null;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex, "NESRunner.DisposeNesOnly 释放 NES 实例时异常");
-            }
-            finally
-            {
-                _nesLock.Release();
+                try
+                {
+                    _nes?.Dispose();  // 内部 SaveSRAM → SupporterImpl → NesUserContext
+                    _nes = null;
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "NESRunner.DisposeNesOnly 释放 NES 实例时异常");
+                }
+                finally
+                {
+                    ExitNesLock();
+                }
             }
         }
         finally
@@ -265,6 +288,8 @@ public class NESRunner : IDisposable
 
         IsRomLoaded = false;
         FrameCount = 0;
+        CurrentRomInfo = null;
+        CurrentRomId = null;
         _frameBuffer = [];
         _soundBuffer.ResetBuffer();
 
@@ -323,6 +348,8 @@ public class NESRunner : IDisposable
 
         IsRomLoaded = false;
         FrameCount = 0;
+        CurrentRomInfo = null;
+        CurrentRomId = null;
         _frameBuffer = [];
         _soundBuffer.ResetBuffer();
 
@@ -345,11 +372,14 @@ public class NESRunner : IDisposable
         NesUserContext.Current.Value = _userName;
         try
         {
-            _nesLock.Wait();
+            if (!TryEnterNesLock())
+                return;
             try
             {
                 var nes = _nes;
                 if (nes == null) return;
+
+                LastTickInput = state;
 
                 // 注入输入 + 模拟一帧
                 nes.pad.Sync(state);
@@ -374,7 +404,7 @@ public class NESRunner : IDisposable
             }
             finally
             {
-                _nesLock.Release();
+                ExitNesLock();
             }
 
             // 锁外深拷贝 + 事件触发（不持有锁，不影响帧率）
@@ -390,7 +420,7 @@ public class NESRunner : IDisposable
         }
         catch (Exception ex)
         {
-            // 最外层兜底（_nesLock.Wait() 可能因 ObjectDisposedException 抛出）
+            // 最外层兜底（订阅者异常等——不得让后续 Tick 永久失效）
             _logger?.LogError(ex, "NESRunner.Tick 外层异常");
         }
         finally
@@ -453,11 +483,11 @@ public class NESRunner : IDisposable
     // === 存档 ===
 
     /// <summary>
-    /// 获取当前 NES 实例的完整状态快照。
+    /// 获取当前 NES 实例的完整状态快照。Runner 已释放或未加载时返回 null。
     /// </summary>
     public byte[]? GetState()
     {
-        _nesLock.Wait();
+        if (!TryEnterNesLock()) return null;
         try
         {
             if (_nes == null) return null;
@@ -465,12 +495,12 @@ public class NESRunner : IDisposable
         }
         finally
         {
-            _nesLock.Release();
+            ExitNesLock();
         }
     }
 
     /// <summary>
-    /// 从状态快照恢复 NES 实例。加载后清空音频缓冲。
+    /// 从状态快照恢复 NES 实例。加载后清空音频缓冲。Runner 已释放时为安全 no-op。
     /// </summary>
     /// <exception cref="ArgumentNullException">stateData 为 null 时抛出</exception>
     public void LoadState(byte[] stateData)
@@ -478,7 +508,7 @@ public class NESRunner : IDisposable
         if (stateData == null)
             throw new ArgumentNullException(nameof(stateData));
 
-        _nesLock.Wait();
+        if (!TryEnterNesLock()) return;
         try
         {
             if (_nes == null)
@@ -494,18 +524,18 @@ public class NESRunner : IDisposable
         }
         finally
         {
-            _nesLock.Release();
+            ExitNesLock();
         }
     }
 
     // === 控制 ===
 
     /// <summary>
-    /// 硬件复位（完全重新初始化）。复位后清空音频缓冲。
+    /// 硬件复位（完全重新初始化）。复位后清空音频缓冲。Runner 已释放时为安全 no-op。
     /// </summary>
     public void Reset()
     {
-        _nesLock.Wait();
+        if (!TryEnterNesLock()) return;
         try
         {
             _nes?.Reset();
@@ -513,16 +543,16 @@ public class NESRunner : IDisposable
         }
         finally
         {
-            _nesLock.Release();
+            ExitNesLock();
         }
     }
 
     /// <summary>
-    /// 软件复位（仅复位 CPU/APU/PAD，保留内存数据）。复位后清空音频缓冲。
+    /// 软件复位（仅复位 CPU/APU/PAD，保留内存数据）。复位后清空音频缓冲。Runner 已释放时为安全 no-op。
     /// </summary>
     public void SoftReset()
     {
-        _nesLock.Wait();
+        if (!TryEnterNesLock()) return;
         try
         {
             _nes?.SoftReset();
@@ -530,28 +560,28 @@ public class NESRunner : IDisposable
         }
         finally
         {
-            _nesLock.Release();
+            ExitNesLock();
         }
     }
 
     /// <summary>
-    /// 设置 PPU 渲染方式。
+    /// 设置 PPU 渲染方式。Runner 已释放时为安全 no-op。
     /// </summary>
     public void SetRenderMethod(EnumRenderMethod method)
     {
-        _nesLock.Wait();
+        if (!TryEnterNesLock()) return;
         try
         {
             _nes?.SetRenderMethod(method);
         }
         finally
         {
-            _nesLock.Release();
+            ExitNesLock();
         }
     }
 
     /// <summary>
-    /// 切换 NTSC / PAL 制式。通过反射调用 internal 方法。
+    /// 切换 NTSC / PAL 制式。通过反射调用 internal 方法。Runner 已释放时为安全 no-op。
     /// </summary>
     public void SetVideoMode(bool pal)
     {
@@ -561,7 +591,7 @@ public class NESRunner : IDisposable
             return;
         }
 
-        _nesLock.Wait();
+        if (!TryEnterNesLock()) return;
         try
         {
             if (_nes == null) return;
@@ -569,50 +599,86 @@ public class NESRunner : IDisposable
         }
         finally
         {
-            _nesLock.Release();
+            ExitNesLock();
         }
     }
 
     /// <summary>
     /// 设置指定声道的静音状态。通过反射访问 APU 内部 m_bMute 字段。
+    /// 声道索引越界或 Runner 已释放时为安全 no-op。
     /// </summary>
     public void SetChannelMute(int channel, bool muted)
     {
-        _nesLock.Wait();
+        if (!TryEnterNesLock()) return;
         try
         {
             if (_nes?.apu == null) return;
             var muteArray = (bool[]?)s_apuMuteField?.GetValue(_nes.apu);
-            if (muteArray != null && channel < muteArray.Length)
+            if (muteArray != null && channel >= 0 && channel < muteArray.Length)
                 muteArray[channel] = muted;
         }
         finally
         {
-            _nesLock.Release();
+            ExitNesLock();
         }
     }
 
     /// <summary>
     /// 获取指定声道的静音状态。通过反射访问 APU 内部 m_bMute 字段。
+    /// 声道索引越界或 Runner 已释放时返回 false。
     /// </summary>
     public bool GetChannelMute(int channel)
     {
-        _nesLock.Wait();
+        if (!TryEnterNesLock()) return false;
         try
         {
             if (_nes?.apu == null) return false;
             var muteArray = (bool[]?)s_apuMuteField?.GetValue(_nes.apu);
-            if (muteArray != null && channel < muteArray.Length)
+            if (muteArray != null && channel >= 0 && channel < muteArray.Length)
                 return muteArray[channel];
             return false;
         }
         finally
         {
-            _nesLock.Release();
+            ExitNesLock();
         }
     }
 
     // === 私有辅助 ===
+
+    /// <summary>
+    /// 尝试获取 <see cref="_nesLock"/>。
+    /// Runner 已释放（或与 Dispose 竞争、锁已被销毁）时返回 false，调用方应按安全默认值返回。
+    /// </summary>
+    private bool TryEnterNesLock()
+    {
+        if (_disposed) return false;
+        try
+        {
+            _nesLock.Wait();
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            // 与 Dispose 竞争：锁已被销毁，视同 Runner 已释放
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 释放 <see cref="_nesLock"/>。容忍 Dispose 竞争下锁已被销毁的情况。
+    /// </summary>
+    private void ExitNesLock()
+    {
+        try
+        {
+            _nesLock.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 与 Dispose 竞争：锁已被销毁，无需释放
+        }
+    }
 
     /// <summary>
     /// 清理临时 ROM 文件。
