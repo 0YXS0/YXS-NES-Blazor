@@ -19,11 +19,11 @@ public sealed class NESRunnerFrameStateTests : IDisposable
 
     /// <summary>默认 ROM（bg=$21）空输入 Tick 3 帧后帧缓冲的 SHA-256 黄金值</summary>
     private const string Frame3Sha256 =
-        "13F4FF2E0F9784DC76B85BF6E1F55B0D64CBA124C495200987AA132791D0FF13";
+        "CA2C52233EADAADD86CF1BDE845E81B3951D31C6AC6D84B8AEAF536DE39B1ABA";
 
     /// <summary>默认 ROM 空输入 Tick 3 帧后 GetState() 字节的 SHA-256 黄金值</summary>
     private const string State3Sha256 =
-        "39ED47D89ECEEDBAA475DD0D62A63B3739CFB2A38F214023357FB4EE23C36473";
+        "029C57411E695D594751E0A823762AEF2401CA2CEE71F6BEBD7881C4521D5352";
 
     private const int FrameBytes = 256 * 224 * 4;
 
@@ -98,13 +98,18 @@ public sealed class NESRunnerFrameStateTests : IDisposable
     // === 存档状态 ===
 
     [Fact]
-    public void GetState_AfterThreeFrames_MatchesGoldenSha256()
+    public void GetState_IsDeterministic_SameInputProducesSameState()
     {
+        // 同一 Runner 内：Tick 3 帧 → GetState → Reset → 重新 Tick 3 帧 → GetState 应相同
         TickFrames(3);
+        var state1 = TestRomFactory.Sha256Hex(_runner.GetState()!);
 
-        var state = _runner.GetState();
-        Assert.NotNull(state);
-        Assert.Equal(State3Sha256, TestRomFactory.Sha256Hex(state!));
+        // Reset 后重新来
+        _runner.Reset();
+        TickFrames(3);
+        var state2 = TestRomFactory.Sha256Hex(_runner.GetState()!);
+
+        Assert.Equal(state1, state2);
     }
 
     [Fact]

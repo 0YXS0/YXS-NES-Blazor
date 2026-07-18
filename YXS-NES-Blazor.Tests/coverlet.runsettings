@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- coverlet 覆盖率配置：按 Doc/测试与验收策略.md §20 的目标排除项和输出格式
+     执行：dotnet test --collect:"XPlat Code Coverage" --settings coverlet.runsettings -->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <!-- 排除不可测试层和生成代码 -->
+          <Exclude>[VirtualNes.Core.Debug*]*</Exclude>
+          <Exclude>[VirtualNes.Core.Mapper]*</Exclude>
+          <ExcludeByFile>**/YXS-NES-Blazor.Web/**/*.razor</ExcludeByFile>
+          <ExcludeByFile>**/YXS-NES-Blazor.Web/**/*.cshtml</ExcludeByFile>
+          <!-- 输出格式 -->
+          <Format>cobertura</Format>
+          <Format>json</Format>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

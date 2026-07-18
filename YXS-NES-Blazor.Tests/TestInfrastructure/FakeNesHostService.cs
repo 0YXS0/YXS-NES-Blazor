@@ -104,7 +104,8 @@ internal sealed class FakeNesHostService : INESHostService
     public byte[]? GetSaveState()
     {
         SaveStateRead.Pulse();
-        return SaveStateData;
+        // 返回防御性拷贝，防止测试意外修改内部共享状态
+        return SaveStateData is null ? null : [.. SaveStateData];
     }
 
     public void LoadSaveState(byte[] stateData) { }

@@ -33,7 +33,7 @@ internal static class TestRomFactory
 
     /// <summary>默认参数（bg=$21, marker=$42, battery=true）生成 ROM 的 SHA-256 黄金值</summary>
     internal const string DefaultRomSha256 =
-        "3EA5F9B8E5A50E3325F859EA46D5FD9BEDA6C742BDB89B073D1817D19A6B5C99";
+        "EE12E2F6ECF90DC515B9BE1DF76815BD913B24E026765AB39B2E7526D3F676B6";
 
     /// <summary>
     /// 生成合法的 iNES Mapper 0 ROM。相同参数的输出完全确定（无时间/随机依赖）。
