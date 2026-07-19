@@ -728,12 +728,12 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 nextTick += intervalTicks * steps;
                 if (clock.ElapsedTicks - nextTick > intervalTicks * 10) nextTick = clock.ElapsedTicks;
 
-                var pixels = runner.GetFramePixels();
-                if (pixels is null) continue;
+                var rle = runner.GetFrameRle();
+                if (rle is null) continue;
                 var audio = runner.SoundBuffer.TryCollectSamples(2048);
                 room.FrameChannel?.Writer.TryWrite(new RawRoomFrame(
                     runner.FrameCount,
-                    pixels,
+                    rle,
                     audio.Length == 0 ? null : audio,
                     Volatile.Read(ref room.ConnectedPlayers)));
             }
@@ -757,12 +757,12 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             if (room.Generation != generation) break;
             try
             {
-                var jpeg = FrameBufferEncoder.EncodeJpeg(raw.Pixels);
+                // ★ raw.Pixels 已包含锁内编码的 RLE16 数据，无需二次编码
                 var playerFrame = new FrameDataPayload
                 {
                     RoomId = room.RoomId,
                     FrameNumber = raw.FrameNumber,
-                    FrameJpeg = jpeg,
+                    FrameData = raw.Pixels,
                     AudioData = raw.AudioData,
                     PlayerCount = raw.PlayerCount,
                     Timestamp = DateTime.UtcNow
@@ -778,7 +778,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                     {
                         RoomId = room.RoomId,
                         FrameNumber = raw.FrameNumber,
-                        FrameJpeg = jpeg,
+                        FrameData = raw.Pixels,
                         AudioData = null,
                         PlayerCount = raw.PlayerCount,
                         Timestamp = playerFrame.Timestamp

@@ -2,7 +2,7 @@ namespace YXS_NES_Blazor.Server.Models.Game;
 
 /// <summary>
 /// 联机帧广播数据负载。通过 SignalR Group 推送给房间内所有客户端。
-/// 包含 JPEG 编码的画面帧 + 可选 PCM 音频数据。
+/// 包含 RLE 压缩的调色板索引帧数据 + 可选 PCM 音频数据。
 /// 设计文档 v1.4 对齐：Width/Height 字段 + long FrameNumber。
 /// </summary>
 public class FrameDataPayload
@@ -13,8 +13,8 @@ public class FrameDataPayload
     /// <summary>帧序号（服务端帧计数）</summary>
     public long FrameNumber { get; set; }
 
-    /// <summary>JPEG 编码的 256×224 画面帧</summary>
-    public byte[]? FrameJpeg { get; set; }
+    /// <summary>RLE 压缩的调色板索引帧数据（256×224）</summary>
+    public byte[]? FrameData { get; set; }
 
     /// <summary>PCM 音频数据块（8-bit, 48000Hz）</summary>
     public byte[]? AudioData { get; set; }

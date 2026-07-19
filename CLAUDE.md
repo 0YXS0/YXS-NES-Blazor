@@ -38,7 +38,7 @@ YXS-NES-Blazor/
 │   ├── Extensions/           # DI 注册 + Core 初始化
 │   ├── Security/             # CookieSigner, UserPinHasher, MultiplayerTicket(联机安全票据), MultiplayerAuthenticationHandler, MultiplayerHubFilter
 │   ├── Logging/              # LogCleanupHostedService, ShortSourceContextEnricher
-│   └── Utilities/            # AtomicFileWriter, FrameBufferEncoder(纯C# JPEG), NESPalette, SafeStoragePath, AudioResampler 等
+│   └── Utilities/            # AtomicFileWriter, Rle16Encoder(RLE16压缩), NESPalette, SafeStoragePath, AudioResampler 等
 ├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
 │   ├── Components/
 │   │   ├── Pages/            # 9 路由页面 + 基类 + 2 布局组件 (详见下文)
@@ -47,7 +47,7 @@ YXS-NES-Blazor/
 │   ├── Services/             # Multiplayer/MultiplayerClientService（联机 JS 客户端 C# 控制面）
 │   ├── wwwroot/              # 静态资源（CSS, JS, fonts, Bootstrap）
 │   └── Program.cs            # 启动入口
-├── YXS-NES-Blazor.Tests/     # xUnit 安全与联机测试（4 项）
+├── YXS-NES-Blazor.Tests/     # xUnit 测试（470 项，42 文件，含 §10 Hub 集成测试）
 ├── Doc/                      # 10 份领域化设计文档
 └── NesFile/                  # 测试用 ROM
 ```
@@ -197,7 +197,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **移动端检测**：双重验证——SSR 时 User-Agent 预判（`DetectMobileFromServer()`，无 JS 依赖）+ 交互式渲染时 JS `isMobileDevice()` 精确复核
 - **模式检测**：`?room=` 参数或 `Multiplayer.CurrentRoom` → Multiplayer；`NesHost.IsRomLoaded` → Single
 - **输入路由**：单机→`NesHost.SetControllerState`，联机→`Multiplayer.SendInputAsync`
-- **帧来源**：单机→`NesHost.OnFrameReady`（本地 NESRunner），联机→`MultiplayerClientService` 事件→JS 直接解码 JPEG
+- **帧来源**：单机→`NesHost.OnFrameReady`（本地 NESRunner），联机→`MultiplayerClientService` 事件→JS 直接解码 RLE
 - **切页暂停/恢复**：`DisposeAsync`→`NesHost.Pause()`；`OnInit`→恢复 `_romId`/`_isPaused`；`OnAfterRender`→暂停时推送最后一帧防黑屏
 - **联机切页保留**：`DisposeAsync` 仅取消事件订阅（不离开房间），SignalR 连接由 JS 维持；服务端 `OnDisconnectedAsync` 统一进入重连宽限期
 
@@ -225,7 +225,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
   - 大小写转换（JS camelCase ↔ C# PascalCase）
   - **SessionStorage 重连**：`nes_mp_{roomId}` key，存储 `participantId`+`reconnectToken`+`expiresAt`
   - 自动重连 `[0, 2000, 5000, 10000]` 策略 + `onreconnected` 回调恢复房间会话
-  - 帧/音频直接消费（JPEG 解码 + AudioWorklet 播放），不经过 Blazor Circuit
+  - 帧/音频直接消费（RLE 解码 + AudioWorklet 播放），不经过 Blazor Circuit
 - **`IMultiplayerClientService` / `MultiplayerClientService`** (Scoped) — C# 控制面：
   - 通过 `IJSRuntime` 调用 JS 客户端方法
   - 15 个 `[JSInvokable]` 回调接收 Hub 推送事件
@@ -240,7 +240,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **房主回连**：Case 1（旧条目仍在 Players）+ Case 2（旧条目已清但无人是房主→自动提升）
 - **后台清理**：`PerformCleanup` (5min) 清理 DisconnectedAt > 30s 的幽灵条目
 - 联机存档：`data/rooms/{roomId}/state/{romId}/`，DestroyRoom 时 MigrateRoomSavesToUser
-- **FrameBufferEncoder** — 纯 C# JPEG 编码器（无外部依赖），联机帧广播用
+- **Rle16Encoder** — 纯 C# RLE16 编码器（无外部依赖），联机帧压缩用
 
 ### 用户系统
 
@@ -270,7 +270,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 |--------|------|
 | `AtomicFileWriter` | 原子文件写入（写 .tmp → File.Move），存档操作使用 |
 | `AudioResampler` | 音频重采样（NES 原始采样率 → 目标输出采样率） |
-| `FrameBufferEncoder` | 纯 C# JPEG 编码器，联机帧广播用 |
+| `Rle16Encoder` | 纯 C# RLE16 编码器，联机帧压缩用 |
 | `GamepadStateConverter` | `GamepadState` ↔ JSON 自定义序列化 |
 | `KeyMappingConverter` | 键盘映射 ↔ JSON 自定义序列化 |
 | `NESPalette` | NES 调色板（`GetColor()` 索引 0-63 查表转 RGBA） |
@@ -371,6 +371,64 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 
 **Cookie 认证：** `Program.cs` 注册 `AddHttpContextAccessor()` 和 Data Protection，密钥持久化到 `data/keys/`。`MainLayout.razor` 在 SSR 阶段读取 `nes_user` Cookie，经 PersistentComponentState 传递后调用 `UserService.InitializeFromCookie()`；验证失败回退 Default。
 
+## 测试基础设施
+
+### 核心测试工具
+
+| 工具 | 文件 | 用途 |
+|------|------|------|
+| `ManualTimeProvider` | `Tests/TestInfrastructure/ManualTimeProvider.cs` | 可控虚拟时钟，`Advance(delta)` 触发定时器回调，替代真实等待 |
+| `CountingSignal` | `Tests/TestInfrastructure/CountingSignal.cs` | 线程安全计数信号，`WaitUntilAsync(threshold, timeout)` 异步同步 |
+| `TestRomFactory` | `Tests/TestInfrastructure/TestRomFactory.cs` | 确定性 iNES Mapper 0 ROM 生成器，SHA-256 锁定 |
+| `NesCoreFixture` | `Tests/TestInfrastructure/NesCoreFixture.cs` | xUnit Collection fixture，初始化 Core 静态状态（串行执行） |
+
+### Fake 服务
+
+| Fake | 实现接口 | 关键能力 |
+|------|----------|----------|
+| `FakeSupporter` | `ISupporterImpl` | 内存 ROM/SRAM/FDS 操作，记录到 `ConcurrentQueue` |
+| `FakeNesHostService` | `INESHostService` | 可设置状态，带 `CountingSignal`（StateProbed/Ticked/SaveStateRead） |
+| `FakeRomStorage` | `IRomStorageService` | 内存 ROM 存储，`AddRom` + `GetRomBytes` |
+| `FakeSaveStateService` | `ISaveStateService` | 记录存档调用到队列，支持 `ThrowOnNextSave` 一次性异常注入 |
+| `FakeAudioService` | `IAudioService` | 预设采样队列，支持 `ThrowOnNextCollect` |
+| `FakeMultiplayerTicketService` | `IMultiplayerTicketService` | 绕过 Data Protection，票据格式 `"{userId}|{userName}"` |
+| `FakeRoomService` | `IRoomService` | 内存房间管理，支持密码/重连令牌/断线追踪 |
+
+### §10 Hub 集成测试
+
+用 `Host.CreateDefaultBuilder` 构建最小 Kestrel 宿主（无需 Web 项目引用），注入 Fake 服务：
+```csharp
+Host.CreateDefaultBuilder().ConfigureWebHost(web => {
+    web.UseKestrel(); web.UseUrls("http://127.0.0.1:0");
+    web.ConfigureServices(services => {
+        services.AddAuthentication().AddScheme<..., MultiplayerAuthenticationHandler>(...);
+        services.AddAuthorization(options => options.AddPolicy("Multiplayer", ...));
+        services.AddSingleton<IMultiplayerTicketService>(new FakeMultiplayerTicketService());
+        services.AddSingleton<IRoomService>(new FakeRoomService());
+        services.AddSignalR().AddMessagePackProtocol();
+    });
+    web.Configure(app => { app.UseRouting(); app.UseAuthentication(); app.UseAuthorization();
+        app.UseEndpoints(e => e.MapHub<MultiplayerHub>("/hubs/multiplayer").RequireAuthorization("Multiplayer")); });
+});
+```
+客户端通过 `?access_token={userId}|{userName}` 连接。
+
+### 运行测试
+
+```bash
+dotnet test                                          # 全量（~470 项，~2s）
+dotnet test --filter "FullyQualifiedName~NESHostService"   # 单类
+dotnet test --filter "FullyQualifiedName~Integration"      # §10 集成测试（需 Kestrel）
+dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
+```
+
+### 测试模式规则
+
+- 时间测试用 `ManualTimeProvider`，禁止 `Thread.Sleep`/`Task.Delay`
+- 并发测试用 `TaskCompletionSource` 起跑门，禁止依赖线程调度
+- Core 测试加入 `[Collection(NesCoreCollection.Name)]` 串行
+- 文件测试用 GUID 临时目录，`Dispose` 清理
+
 ## 项目阶段状态
 
 | 维度 | 状态 |
@@ -378,11 +436,17 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 | 单机/联机统一界面 | ✅ 已完成：`Emulator.razor` + `EmulatorPageBase` 基类 + 桌面/移动布局分离 |
 | 联机架构 | ✅ 已完成：JS SignalR 客户端 + SessionStorage 重连 + MessagePack 协议 + 安全票据 |
 | Phase 5 待实现 | Rewind、速度模式(50%/200%)、PAL/NTSC 切换、4P 适配器、FDS/NSF 支持、录像回放、观战模式、房主迁移 |
-| 测试 | `YXS-NES-Blazor.Tests` 含 4 项安全、票据、公开 DTO 和 Actor 测试；Hub/E2E/容量测试待补 |
+| 测试 | `YXS-NES-Blazor.Tests` 含 470 项测试（42 文件），覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
 | CI/CD | `.github/workflows/` 目录存在但为空 |
 | 代码风格 | 无 `.editorconfig`（不强制编码风格规范） |
 
 ## 关键陷阱与注意事项 ⚠️
+
+### ManualTimeProvider + PeriodicTimer 异步调度限制
+
+`PeriodicTimer` 内部使用 `ManualResetValueTaskSource` 且 `RunContinuationsAsynchronously = true`。`ManualTimeProvider.Advance()` 同步触发回调后，`await timer.WaitForNextTickAsync()` 的 continuation 排入 ThreadPool 而非内联执行。**测试中 `Advance()` 返回后不能立即断言副作用**——需用 `CountingSignal.WaitUntilAsync()` 等待异步 continuation 完成。
+
+目前 `AudioLoopService` 的 happy path（定时器触发→采集→推送）因此无法确定性测试，改为反射直接调用 `CollectAndPushAsync` 覆盖异常路径。
 
 ### 枚举序列化链：MessagePack → JS → STJ
 
@@ -391,15 +455,9 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **JS 端**: `multiplayerClient.js` 的 `normalizeEnumValues()` 将 MessagePack 整数转为 PascalCase 字符串（匹配 C# 枚举名）
 - 缺少任一侧都会导致反序列化失败
 
-### FrameBufferEncoder JPEG 字节填充
+### Rle16Encoder 格式说明
 
-`FrameBufferEncoder.cs` 的 `BitWriter.WriteBits` 中，JPEG 标准要求 `0xFF` 数据字节后跟 `0x00`。正确顺序是**先写数据字节，再写填充字节**：
-```csharp
-_w.WriteByte((byte)_buffer);     // 先写数据
-if (_buffer == 0xFF)
-    _w.WriteByte(0x00);          // 后写填充
-```
-顺序反了会导致浏览器 `createImageBitmap` 解码失败 → 静默黑屏（`.catch(() => {})` 吞掉错误）。
+`Rle16Encoder` 实现调色板索引的 RLE16 压缩编码。格式：1 字节标签（`0x00`=RAW 回退，`0x01`=RLE16），后接数据体。运行体 2 字节（高 6 位颜色索引 + 低 10 位运行长度 1-1024）。RAW 回退阈值 57345 字节（与 256×224 索引像素数组等大），保证最坏情况不超过此大小。
 
 ### 编码循环异常处理
 
@@ -407,7 +465,7 @@ if (_buffer == 0xFF)
 
 ### 联机帧管线启动顺序
 
-`StartGameAsync`/`ChangeGameAsync` 必须先广播 `GameStarted` 再调用 `StartFramePipelines`。反序会导致客户端 Canvas 尚未创建时帧已到达，帧被 `pendingJpeg` 缓冲但首帧可能丢失。
+`StartGameAsync`/`ChangeGameAsync` 必须先广播 `GameStarted` 再调用 `StartFramePipelines`。反序会导致客户端 Canvas 尚未创建时帧已到达，帧被 `pendingFrame` 缓冲但首帧可能丢失。
 
 ### 枚举值不可插入中间
 

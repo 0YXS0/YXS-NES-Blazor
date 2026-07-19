@@ -50,6 +50,41 @@ public sealed class AudioLoopServiceTests : IDisposable
         await _sut.StopAsync(); // 安全
     }
 
+    // === Start → Stop → Restart（覆盖联机退出后切回单机场景） ===
+
+    [Fact]
+    public async Task Start_Stop_Restart_ProducesAudioAfterRestart()
+    {
+        _fakeHost.SetRomLoaded(true);
+
+        // 第一轮
+        _fakeAudio.PendingResults.Enqueue([0x80, 0x81]);
+        _sut.Start();
+        await _time.WaitForTimerCountAsync(1, TimeSpan.FromSeconds(5));
+        _time.Advance(TimeSpan.FromMilliseconds(30));
+        // ★ PeriodicTimer continuation 异步调度，需等待 CollectSamples 被实际调用
+        await _fakeAudio.Collected.WaitUntilAsync(1, TestTimeouts.Hang);
+        var firstRoundCount = _receivedAudio.Count;
+        await _sut.StopAsync();
+
+        _receivedAudio.Clear();
+
+        // 第二轮（模拟 LeaveRoom 后重新加载 ROM）
+        _fakeAudio.PendingResults.Enqueue([0x90, 0x91, 0x92]);
+        _sut.Start();
+        await _time.WaitForTimerCountAsync(2, TimeSpan.FromSeconds(5));
+        _time.Advance(TimeSpan.FromMilliseconds(30));
+        await _fakeAudio.Collected.WaitUntilAsync(2, TestTimeouts.Hang);
+
+        Assert.True(firstRoundCount > 0,
+            $"第一轮应收到音频，实际 {firstRoundCount}");
+        Assert.NotEmpty(_receivedAudio);
+        var data = _receivedAudio[0];
+        Assert.Equal(3, data.Length);
+        Assert.Equal(0x90, data[0]);
+        await _sut.StopAsync();
+    }
+
     // === ROM 未加载 / 暂停 ===
 
     [Fact]

@@ -86,6 +86,9 @@ public class NESRunner : IDisposable
     /// <summary>最近一次 Tick 注入的聚合输入（供测试与诊断观察）</summary>
     internal ControllerState LastTickInput { get; private set; }
 
+    /// <summary>最近一次 Tick 的 RLE16 编码帧数据（锁外快照读取）</summary>
+    private byte[]? _lastRleFrame;
+
     // === 生命周期 ===
 
     /// <summary>
@@ -394,6 +397,7 @@ public class NESRunner : IDisposable
 
                 // ★ 锁内帧转换（避免 Use-After-Dispose）
                 ConvertFrameBuffer(nes);
+                _lastRleFrame = EncodeRle(nes);
 
                 FrameCount++;
             }
@@ -411,11 +415,14 @@ public class NESRunner : IDisposable
             var handler = OnFrameReady;
             if (handler != null)
             {
-                // ★ 快照 _frameBuffer 引用，防止 Dispose 在两次读取间替换数组
-                var buffer = _frameBuffer;
-                var clone = new byte[buffer.Length];
-                Array.Copy(buffer, clone, buffer.Length);
-                handler.Invoke(clone);
+                // ★ 快照 _lastRleFrame 引用，防止 Dispose 在两次读取间替换数组
+                var buffer = _lastRleFrame;
+                if (buffer != null && buffer.Length > 0)
+                {
+                    var clone = new byte[buffer.Length];
+                    Array.Copy(buffer, clone, buffer.Length);
+                    handler.Invoke(clone);
+                }
             }
         }
         catch (Exception ex)
@@ -462,6 +469,39 @@ public class NESRunner : IDisposable
         }
     }
 
+    /// <summary>
+    /// 从 PPU 屏幕指针读取 6-bit 调色板索引，裁剪为 256×224 可见区域，
+    /// 使用 RLE16 编码压缩后返回。
+    /// </summary>
+    /// <param name="nes">NES 实例引用（调用方需保证锁内调用）</param>
+    /// <returns>RLE16 编码的字节数组</returns>
+    private unsafe byte[] EncodeRle(NesCore nes)
+    {
+        var screenPtr = nes.ppu.GetScreenPtr();
+        if ((nint)screenPtr == 0)
+            return [];
+
+        int srcStride = PPU.SCREEN_WIDTH; // 272
+        int dstStride = VisibleWidth;      // 256
+
+        // 提取调色板索引缓冲
+        byte[] indexBuffer = new byte[VisibleWidth * VisibleHeight];
+        fixed (byte* pIdx = indexBuffer)
+        {
+            for (int y = 0; y < VisibleHeight; y++)
+            {
+                int srcRow = (y + CropTop) * srcStride + CropLeft;
+                int dstRow = y * dstStride;
+                for (int x = 0; x < VisibleWidth; x++)
+                {
+                    pIdx[dstRow + x] = (byte)(screenPtr[srcRow + x] & 0x3F);
+                }
+            }
+        }
+
+        return Rle16Encoder.Encode(indexBuffer);
+    }
+
     // === 帧缓冲访问 ===
 
     /// <summary>
@@ -473,6 +513,21 @@ public class NESRunner : IDisposable
         // ★ 快照引用，防止 Dispose 在检查与复制间替换数组
         var buffer = _frameBuffer;
         if (buffer.Length == 0)
+            return null;
+
+        var copy = new byte[buffer.Length];
+        Array.Copy(buffer, copy, buffer.Length);
+        return copy;
+    }
+
+    /// <summary>
+    /// 返回最近一次 Tick 的 RLE16 编码帧数据的深拷贝（线程安全）。
+    /// </summary>
+    /// <returns>RLE16 编码的字节数组，未加载 ROM 或尚未编码时返回 null</returns>
+    public byte[]? GetFrameRle()
+    {
+        var buffer = _lastRleFrame;
+        if (buffer == null || buffer.Length == 0)
             return null;
 
         var copy = new byte[buffer.Length];

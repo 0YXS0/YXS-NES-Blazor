@@ -156,15 +156,24 @@ public sealed class NESRunnerFrameStateTests : IDisposable
         TickFrames(2);
 
         Assert.Equal(2, received.Count);
-        Assert.Equal(FrameBytes, received[0].Length);
+        Assert.InRange(received[0].Length, 1, 57345);
         Assert.NotSame(received[0], received[1]);
         Assert.NotNull(reentrantState);
         Assert.NotNull(reentrantPixels);
-        Assert.Equal(received[^1], reentrantPixels);
+        // received[^1] 是 RLE 格式，reentrantPixels 是 RGBA（GetFramePixels 未改）
+        var decodedIndices = Rle16Encoder.Decode(received[^1]);
+        Assert.Equal(256 * 224, decodedIndices.Length);
+        for (int i = 0; i < decodedIndices.Length; i++)
+        {
+            uint expectedRgba = NESPalette.GetColor(decodedIndices[i]);
+            uint actualRgba = BitConverter.ToUInt32(reentrantPixels, i * 4);
+            Assert.Equal(expectedRgba, actualRgba);
+        }
 
-        // 事件送达的是深拷贝：篡改不影响 Runner 帧缓冲
+        // 事件送达的是深拷贝：篡改 RLE 副本不影响 Runner 帧缓冲
+        var savedFrame = _runner.GetFramePixels()!;
         received[^1][0] ^= 0xFF;
-        Assert.NotEqual(received[^1][0], _runner.GetFramePixels()![0]);
+        Assert.Equal(savedFrame, _runner.GetFramePixels()!);
     }
 
     [Fact]
@@ -183,6 +192,34 @@ public sealed class NESRunnerFrameStateTests : IDisposable
         // 第一次订阅者抛异常被兜底吞掉；帧计数与后续通知不受影响
         Assert.Equal(2u, _runner.FrameCount);
         Assert.Equal(2, calls);
+    }
+
+    // === RLE 交叉验证 ===
+
+    [Fact]
+    public void OnFrameReady_RleRoundTrip_MatchesGetFramePixels()
+    {
+        byte[]? receivedRle = null;
+        _runner.OnFrameReady += frame => receivedRle = frame;
+
+        TickFrames(1);
+        Assert.NotNull(receivedRle);
+        Assert.InRange(receivedRle!.Length, 1, 57345);
+
+        // 解码 RLE → 调色板索引
+        var indices = Rle16Encoder.Decode(receivedRle);
+        Assert.Equal(256 * 224, indices.Length);
+
+        // 调色板查表 → RGBA，逐像素与 GetFramePixels() 比对
+        var rgba = _runner.GetFramePixels()!;
+        Assert.Equal(256 * 224 * 4, rgba.Length);
+
+        for (int i = 0; i < indices.Length; i++)
+        {
+            uint expectedRgba = NESPalette.GetColor(indices[i]);
+            uint actualRgba = BitConverter.ToUInt32(rgba, i * 4);
+            Assert.Equal(expectedRgba, actualRgba);
+        }
     }
 
     // === Reset / SoftReset / 制式切换 ===

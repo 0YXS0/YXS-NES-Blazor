@@ -332,7 +332,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 var lastFrame = NesHost.GetCurrentFramePixels();
                 if (lastFrame != null)
                 {
-                    _currentFrame = lastFrame;
                     _ = JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", lastFrame, 256, 224);
                 }
             }
@@ -453,8 +452,28 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         _isHost = false;
         _isRomLoaded = false;
         _canvasReady = false;
+        _pendingAudioChunks.Clear(); // ★ 清空联机会话残留的音频数据
         _mode = EmulatorMode.Single;
+        EnsureSinglePlayerPipeline();
         await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// 确保单机帧/音频/存档后台服务已启动且事件已订阅（幂等，可安全重复调用）。
+    /// 场景：联机离开房间后切换到 <see cref="EmulatorMode.Single"/> 时，
+    /// 若页面以联机模式初始化则这些服务从未启动，需在此补齐。
+    /// </summary>
+    private void EnsureSinglePlayerPipeline()
+    {
+        if (!_eventsSubscribed)
+        {
+            NesHost.OnFrameReady += OnFrameFromService;
+            AudioLoop.OnAudioData += OnAudioFromService;
+            _eventsSubscribed = true;
+        }
+        FrameTimer.Start();
+        AudioLoop.Start();
+        AutoSave.Start();
     }
 
     // ============================================================
@@ -619,6 +638,9 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             if (_mode == EmulatorMode.None)
                 _mode = EmulatorMode.Single;
 
+            // ★ 防御：确保单机管线已启动（覆盖联机切回等非 firstRender 路径）
+            EnsureSinglePlayerPipeline();
+
             await InvokeAsync(StateHasChanged);
             return true;
         }
@@ -753,7 +775,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             try
             {
                 if (_isPaused) return;
-                await JS.InvokeVoidAsync("renderNesFrame", "nes-canvas", pixelData, 256, 224);
+                await JS.InvokeVoidAsync("renderNesRle", "nes-canvas", pixelData);
                 int totalAudio = audioChunks.Sum(c => c.Length);
                 if (totalAudio > 0)
                 {
@@ -769,7 +791,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 }
             }
             catch (JSDisconnectedException) { _canvasReady = false; }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"renderNesFrame failed: {ex.Message}"); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"renderNesRle failed: {ex.Message}"); }
             finally { Interlocked.Decrement(ref _framePending); }
         });
     }
@@ -793,13 +815,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     internal async void TakeScreenshot()
     {
-        if (_mode == EmulatorMode.Multiplayer)
-        {
-            await JS.InvokeVoidAsync("downloadCanvasScreenshot", "nes-canvas");
-            return;
-        }
-        if (_currentFrame is null) return;
-        await JS.InvokeVoidAsync("downloadScreenshot", _currentFrame, 256, 224);
+        await JS.InvokeVoidAsync("downloadCanvasScreenshot", "nes-canvas");
     }
 
     // ============================================================
@@ -833,8 +849,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             }
             if (data != null)
             {
-                // 优先从 NES 引擎获取当前帧（最可靠），_currentFrame 为 fallback
-                var frameForThumb = NesHost.GetCurrentFramePixels() ?? _currentFrame;
+                var frameForThumb = NesHost.GetCurrentFramePixels();
                 string? thumb = GenerateThumbnail(frameForThumb);
                 var userName = UserService.CurrentUserName;
                 SaveStateService.SaveToSlot(userName, _romId, _currentSlot, data,

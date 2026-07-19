@@ -1,7 +1,7 @@
 (function () {
     let connection = null, dotNetRef = null, fallbackToken = null;
     let currentRoom = null, participantId = null, reconnectToken = null, lastStatsAt = 0;
-    let pendingJpeg = null;
+    let pendingFrame = null;
 
     const sessionKey = roomId => 'nes_mp_' + roomId;
     const notify = (method, ...args) => dotNetRef
@@ -109,13 +109,13 @@
         connection.on('Error', message => notify('OnError', message));
         connection.on('ReceiveFrame', value => {
             const frame = toCamelCase(value);
-            const jpeg = base64ToBytes(frame.frameJpeg);
-            if (jpeg && window.renderNesJpeg) {
+            const frameData = base64ToBytes(frame.frameData);
+            if (frameData && window.renderNesRle) {
                 if (document.getElementById('nes-canvas')) {
-                    window.renderNesJpeg('nes-canvas', jpeg).catch(() => {});
-                    pendingJpeg = null;
+                    window.renderNesRle('nes-canvas', frameData);
+                    pendingFrame = null;
                 } else {
-                    pendingJpeg = jpeg; // canvas 尚未就绪，缓存最新帧
+                    pendingFrame = frameData; // canvas 尚未就绪，缓存最新帧
                 }
             }
             const audio = base64ToBytes(frame.audioData);
@@ -193,9 +193,9 @@
         kickPlayer: id => invoke('KickPlayer', id),
         sendChat: text => invoke('SendChat', text),
         renderPendingFrame: () => {
-            if (pendingJpeg && document.getElementById('nes-canvas') && window.renderNesJpeg) {
-                window.renderNesJpeg('nes-canvas', pendingJpeg).catch(() => {});
-                pendingJpeg = null;
+            if (pendingFrame && document.getElementById('nes-canvas') && window.renderNesRle) {
+                window.renderNesRle('nes-canvas', pendingFrame).catch(() => {});
+                pendingFrame = null;
             }
         },
         requestSaveState: async () => base64ToBytes(await invoke('RequestSaveState')),

@@ -66,6 +66,38 @@ public sealed class AutoSaveServiceTests : IDisposable
         await _sut.StopAsync(); // 安全
     }
 
+    // === Start → Stop → Restart（覆盖联机退出后切回单机场景） ===
+
+    [Fact]
+    public async Task Start_Stop_Restart_PerformsSaveAfterRestart()
+    {
+        _fakeHost.SetRomLoaded(true);
+        _fakeHost.SetFrameCount(100);
+        _fakeHost.SetCurrentRomId("test-rom");
+        _fakeHost.SaveStateData = [0x01, 0x02, 0x03];
+
+        // 第一轮
+        _sut.Start();
+        await _time.WaitForTimerCountAsync(1, TimeSpan.FromSeconds(5));
+        _time.Advance(TimeSpan.FromSeconds(AutoSaveService.DefaultIntervalSeconds));
+        await _fakeSave.SlotSaved.WaitUntilAsync(1, TestTimeouts.Hang);
+        Assert.Single(_fakeSave.SlotSaves);
+        await _sut.StopAsync();
+
+        // 第二轮（模拟 LeaveRoom 后重新加载 ROM）
+        _fakeHost.SetFrameCount(200);
+        _sut.Start();
+        await _time.WaitForTimerCountAsync(2, TimeSpan.FromSeconds(5));
+        _time.Advance(TimeSpan.FromSeconds(AutoSaveService.DefaultIntervalSeconds));
+        await _fakeSave.SlotSaved.WaitUntilAsync(2, TestTimeouts.Hang);
+
+        var saves = _fakeSave.SlotSaves.ToList();
+        Assert.Equal(2, saves.Count);
+        Assert.Equal(100, saves[0].FrameCount);
+        Assert.Equal(200, saves[1].FrameCount);
+        await _sut.StopAsync();
+    }
+
     // === 自动存档触发条件 ===
 
     [Fact]

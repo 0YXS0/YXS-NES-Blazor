@@ -21,7 +21,7 @@ public interface IMultiplayerClient
     /// <summary>玩家离开房间</summary>
     Task PlayerLeft(string participantId, int slotIndex);
 
-    /// <summary>收到帧数据（JPEG 画面 + PCM 音频）</summary>
+    /// <summary>收到帧数据（RLE16 压缩调色板索引 + PCM 音频）</summary>
     Task ReceiveFrame(FrameDataPayload frame);
 
     /// <summary>房主变更</summary>

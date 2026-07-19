@@ -38,7 +38,7 @@ YXS-NES-Blazor/
 │   ├── Extensions/           # DI 注册 + Core 初始化
 │   ├── Security/             # CookieSigner, UserPinHasher
 │   ├── Logging/              # LogCleanupHostedService, ShortSourceContextEnricher
-│   └── Utilities/            # AtomicFileWriter, FrameBufferEncoder, NESPalette 等
+│   └── Utilities/            # AtomicFileWriter, Rle16Encoder, NESPalette 等
 ├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
 │   ├── Components/
 │   │   ├── Pages/            # 9 个路由页 + Emulator 桌面/移动布局 + 共享基类
@@ -140,7 +140,7 @@ dotnet run --project YXS-NES-Blazor.Web            # http://localhost:5279
 | `js/fullscreen.js` | 全屏 API |
 | `js/mobileOrientation.js` | 移动设备检测、横竖屏检测及方向变化回调 |
 | `js/signalr.min.js` / `js/signalr-protocol-msgpack.min.js` | 微软官方浏览器 SignalR 与 MessagePack 客户端 |
-| `js/multiplayerClient.js` | 浏览器联机连接、重连令牌、Hub 命令及 JPEG/PCM 直接消费 |
+| `js/multiplayerClient.js` | 浏览器联机连接、重连令牌、Hub 命令及 RLE/PCM 直接消费 |
 | `css/app.css` | NES 复古主题（CRT 暗色背景、NES 红/金配色） |
 | `css/app.mobile.css` | 移动端竖屏/横屏、虚拟手柄、抽屉与安全区适配 |
 | `fonts/press-start-2p.woff2` | 自托管像素字体（无 Google Fonts CDN 依赖） |
@@ -201,7 +201,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **移动端检测**：SSR 先用请求 UA 预估；交互阶段再以 `maxTouchPoints > 0` 或移动 UA 补充判定，不依赖窗口宽度。横竖屏由 `innerWidth/innerHeight` + `screen.orientation`/`resize` 监听决定
 - **模式检测**：`?room=` 参数或 `MultiplayerClientService.CurrentRoom` → Multiplayer；已有 `NesHost.IsRomLoaded` → Single
 - **输入路由**：单机→`NesHost.SetControllerState`，联机→`MultiplayerClientService.SendInputAsync`→Hub
-- **帧来源**：单机→`NesHost.OnFrameReady`（RGBA），联机→Hub `ReceiveFrame`（JPEG+PCM MessagePack）→`renderNesJpeg`
+- **帧来源**：单机→`NesHost.OnFrameReady`（RLE），联机→Hub `ReceiveFrame`（RLE+PCM MessagePack）→`renderNesRle`
 - **音频来源**：单机由 AudioLoopService 消费 Runner 的 WebSoundDataBuffer；联机帧事件携带 PCM 块，由 `multiplayerClient.js` 直接调用 `pushAudioData`
 - **输入推送**：键盘、Gamepad API、虚拟手柄共享 JS `currentFlags`；虚拟手柄使用 document 级事件委托，不为每次触摸执行 Blazor 往返，最终由 requestAnimationFrame 循环调用 `OnInputChange`
 - **切页暂停/恢复**：`DisposeAsync`→`NesHost.Pause()`；`OnInitialized`→恢复 `_romId`/`_isPaused`；`OnAfterRenderAsync`→暂停时推送最后一帧防黑屏
@@ -225,8 +225,8 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **MultiplayerHub** (`/hubs/multiplayer`) — 唯一联机入口；Claims 身份、授权策略、方法限速、MessagePack；Web 不再直调 RoomService
 - **MultiplayerClientService** — Web Scoped JS 互操作控制面；实际 HubConnection 位于浏览器，管理会话令牌、自动重连、实时大厅和页面事件
 - **EmulatorHub** (`/hubs/emulator`) — 单机 Hub，注入 NESHostService + IUserService + ISaveStateService
-- **FrameBufferEncoder** — 纯 C# JPEG 编码器（无外部依赖），联机帧广播用
-- **媒体分组** — 玩家 Group 接收 60 FPS JPEG+PCM；观众 Group 接收 30 FPS JPEG 且无音频
+- **Rle16Encoder** — 纯 C# RLE16 编码器（无外部依赖），联机帧压缩用
+- **媒体分组** — 玩家 Group 接收 60 FPS RLE+PCM；观众 Group 接收 30 FPS RLE 且无音频
 - 联机存档：`data/rooms/{roomId}/state/{romId}/`，DestroyRoom 时 MigrateRoomSavesToUser
 - **观战基础**：游戏进行中加入会创建 `PlayerRole.Spectator`（SlotIndex=4），输入被忽略；完整观战体验仍未完成/验收
 - **聊天**：`EmulatorPageBase.SendChat()` 经 Hub 进入 RoomService，并向房间 Group 广播 `ChatMessageReceived`
@@ -265,7 +265,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 |--------|------|
 | `AtomicFileWriter` | 原子文件写入（写 .tmp → File.Move），存档操作使用 |
 | `AudioResampler` | 音频重采样（NES 原始采样率 → 目标输出采样率） |
-| `FrameBufferEncoder` | 纯 C# JPEG 编码器，联机帧广播用 |
+| `Rle16Encoder` | 纯 C# RLE16 编码器，联机帧压缩用 |
 | `GamepadStateConverter` | `GamepadState` ↔ JSON 自定义序列化 |
 | `KeyMappingConverter` | 键盘映射 ↔ JSON 自定义序列化 |
 | `NESPalette` | NES 调色板（`GetColor()` 索引 0-63 查表转 RGBA） |
@@ -281,7 +281,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 * **Singleton 不能注入 Scoped 依赖**。SaveStateService 通过调用方传 `userName`；SupporterImpl 通过 `NesUserContext.Current` (AsyncLocal) 获取 userName
 * 联机 `PlayerInputState` 通过 `Volatile`/`Interlocked` 访问，断线/离开/踢出即时清零
 * RoomService 维护连接/用户→房间映射；房间内部所有写命令进入 GameRoom Actor 单消费者队列
-* 模拟、JPEG 编码/SignalR 发送通过容量 1 Channel 解耦，队列满时覆盖旧帧
+* 模拟、RLE 编码/SignalR 发送通过容量 1 Channel 解耦，队列满时覆盖旧帧
 
 ### 多实例隔离 ⚠️
 

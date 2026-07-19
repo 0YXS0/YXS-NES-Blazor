@@ -57,6 +57,40 @@ public sealed class FrameTimerServiceTests : IDisposable
         // 无异常即可
     }
 
+    // === Start → Stop → Restart（覆盖联机退出后切回单机场景） ===
+
+    [Fact]
+    public async Task Start_Stop_Restart_ProducesTicksAfterRestart()
+    {
+        _fakeHost.SetRomLoaded(true);
+        _fakeHost.SetSpeed(1.0);
+
+        // 第一轮
+        _sut.Start();
+        await _time.WaitForTimerCountAsync(1, TimeSpan.FromSeconds(5));
+        for (int i = 0; i < 3; i++)
+            _time.Advance(FrameTimerService.NtscFrameInterval);
+        await _fakeHost.Ticked.WaitUntilAsync(3, TestTimeouts.Hang);
+        var firstRoundFrames = _fakeHost.FrameCount;
+        await _sut.StopAsync();
+
+        // 停止后重置帧计数
+        _fakeHost.SetFrameCount(0);
+
+        // 第二轮（模拟 LeaveRoom 后重新加载 ROM）
+        _sut.Start();
+        await _time.WaitForTimerCountAsync(2, TimeSpan.FromSeconds(5));
+        for (int i = 0; i < 2; i++)
+            _time.Advance(FrameTimerService.NtscFrameInterval);
+        await _fakeHost.Ticked.WaitUntilAsync(5, TestTimeouts.Hang);
+
+        Assert.True(firstRoundFrames >= 3,
+            $"第一轮应 ≥3 帧，实际 {firstRoundFrames}");
+        Assert.True(_fakeHost.FrameCount >= 2,
+            $"第二轮重启后应 ≥2 帧，实际 {_fakeHost.FrameCount}");
+        await _sut.StopAsync();
+    }
+
     // === Start 创建后台循环 ===
 
     [Fact]
