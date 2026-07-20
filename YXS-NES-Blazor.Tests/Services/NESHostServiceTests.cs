@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using VirtualNes.Core;
 using YXS_NES_Blazor.Server.Security;
 using YXS_NES_Blazor.Server.Services.Background;
+using YXS_NES_Blazor.Server.Services.Configuration;
 using YXS_NES_Blazor.Server.Services.NES;
 using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Tests.TestInfrastructure;
@@ -22,6 +23,7 @@ public sealed class NESHostServiceTests : IDisposable
     private readonly FakeRomStorage _romStorage;
     private readonly InputPollingService _inputPolling;
     private readonly UserService _userService;
+    private readonly FakeConfigurationService _configService;
 
     public NESHostServiceTests(NesCoreFixture fixture)
     {
@@ -35,6 +37,7 @@ public sealed class NESHostServiceTests : IDisposable
         _userService = new UserService(NullLogger<UserService>.Instance, env, cookieSigner);
         _romStorage = new FakeRomStorage();
         _inputPolling = new InputPollingService(NullLogger<InputPollingService>.Instance);
+        _configService = new FakeConfigurationService();
     }
 
     public void Dispose()
@@ -46,7 +49,7 @@ public sealed class NESHostServiceTests : IDisposable
 
     private NESHostService CreateService()
         => new(NullLogger<NESHostService>.Instance, _romStorage, _fixture.Supporter,
-            _inputPolling, _userService);
+            _inputPolling, _configService, _userService);
 
     private void AddTestRom(string romId)
     {
@@ -227,5 +230,39 @@ public sealed class NESHostServiceTests : IDisposable
         svc.Tick();
         // 不应抛异常，帧应推进
         Assert.True(svc.FrameCount > 0);
+    }
+
+    // === FourPlayer ===
+
+    [Fact]
+    public async Task LoadRomAsync_DefaultPortAssignment_FourPlayerFalse()
+    {
+        using var svc = CreateService();
+        // 默认配置：PortProfileAssignment = {0, 0, 0, 0}，1 种方案 → fourPlayer=false
+        // FakeConfigurationService 默认配置已满足此条件
+        AddTestRom("rom-4p-def");
+        var result = await svc.LoadRomAsync("rom-4p-def");
+        Assert.True(result);
+        Assert.False(svc.FourPlayer, "默认端口分配（全部相同方案）不应启用四人模式");
+    }
+
+    [Fact]
+    public async Task LoadRomAsync_FourDistinctPortAssignments_FourPlayerTrue()
+    {
+        using var svc = CreateService();
+        // 设置 4 种不同端口分配 → 4 个不同方案 → fourPlayer=true
+        _configService.GetConfig().webKeyMap.Profiles = new List<CfgKeyProfile>
+        {
+            new CfgKeyProfile { Name = "P1", KeyMap = new Dictionary<string, string> { ["UP"] = "KeyW" } },
+            new CfgKeyProfile { Name = "P2", KeyMap = new Dictionary<string, string> { ["UP"] = "ArrowUp" } },
+            new CfgKeyProfile { Name = "P3", KeyMap = new Dictionary<string, string> { ["UP"] = "KeyI" } },
+            new CfgKeyProfile { Name = "P4", KeyMap = new Dictionary<string, string> { ["UP"] = "Numpad8" } },
+        };
+        _configService.GetConfig().webKeyMap.PortProfileAssignment = new[] { 0, 1, 2, 3 };
+
+        AddTestRom("rom-4p-true");
+        var result = await svc.LoadRomAsync("rom-4p-true");
+        Assert.True(result);
+        Assert.True(svc.FourPlayer, "4 种不同端口分配应启用四人模式");
     }
 }

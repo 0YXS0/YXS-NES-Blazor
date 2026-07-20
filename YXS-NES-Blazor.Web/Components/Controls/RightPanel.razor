@@ -19,7 +19,13 @@
         <div class="right-panel-content">
             @if (_activeTab == PlayersTab)
             {
-                <PlayerList Players="@Players" IsHost="@IsHost" />
+                <PlayerList Players="@Players"
+                            IsHost="@IsHost"
+                            IsSpectator="@IsSpectator"
+                            ProfileNames="@ProfileNames"
+                            CurrentProfileIndex="@CurrentProfileIndex"
+                            OnReassignSlot="@OnReassignSlot"
+                            OnMyProfileChanged="@OnMyProfileChanged" />
             }
             else
             {
@@ -60,6 +66,11 @@
     // === 联机模式：玩家列表 + 聊天 ===
     [Parameter] public List<PlayerSlot> Players { get; set; } = new();
     [Parameter] public bool IsHost { get; set; }
+    [Parameter] public bool IsSpectator { get; set; }
+    [Parameter] public List<string> ProfileNames { get; set; } = new();
+    [Parameter] public int CurrentProfileIndex { get; set; }
+    [Parameter] public EventCallback<(string ParticipantId, int NewSlotIndex)> OnReassignSlot { get; set; }
+    [Parameter] public EventCallback<int> OnMyProfileChanged { get; set; }
     [Parameter] public List<ChatMessage> ChatMessages { get; set; } = new();
     [Parameter] public EventCallback<string> OnSendMessage { get; set; }
 

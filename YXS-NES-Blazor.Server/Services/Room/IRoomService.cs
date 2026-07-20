@@ -16,6 +16,7 @@ public interface IRoomService
     string? FindRoomIdByConnection(string connectionId);
 
     Task KickPlayerAsync(MultiplayerActor actor, string targetParticipantId, CancellationToken ct = default);
+    Task ReassignSlotAsync(MultiplayerActor actor, string targetParticipantId, int newSlotIndex, CancellationToken ct = default);
     Task StartGameAsync(MultiplayerActor actor, CancellationToken ct = default);
     Task PauseGameAsync(MultiplayerActor actor, CancellationToken ct = default);
     Task ResumeGameAsync(MultiplayerActor actor, CancellationToken ct = default);

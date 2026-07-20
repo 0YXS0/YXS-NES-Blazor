@@ -20,8 +20,10 @@
             var isHost = player.Role == PlayerRole.Host;
             var isSpectator = player.Role == PlayerRole.Spectator;
             var isConnected = player.IsConnected;
+            var participantId = player.ParticipantId;
 
-            <div class="pl-slot @(isHost ? "slot-host" : "") @(isSpectator ? "slot-spec" : "") @(!isConnected ? "slot-offline" : "")">
+            <div class="pl-slot @(isHost ? "slot-host" : "") @(isSpectator ? "slot-spec" : "") @(!isConnected ? "slot-offline" : "")"
+                 @key="@player.ParticipantId">
                 @* 端口号 — NES 风格 1P / 2P *@
                 <div class="pl-port">
                     <span class="pl-port-num">@portNum</span>
@@ -69,6 +71,20 @@
                 @* 连接指示灯 *@
                 <div class="pl-led @(isConnected ? "led-live" : "led-dead")"
                      title="@(isConnected ? "已连接" : "未连接")"></div>
+
+                @* 槽位下拉框 — 仅房主可见，非观战玩家 *@
+                @if (IsHost && !isSpectator)
+                {
+                    var currentSlot = player.SlotIndex;
+                    <select class="pl-slot-select" value="@currentSlot"
+                            @onchange="(e) => OnSlotChanged(participantId, e)">
+                        @for (int s = 0; s < 4; s++)
+                        {
+                            var other = Players.FirstOrDefault(p => p.SlotIndex == s && p.ParticipantId != participantId);
+                            <option value="@s">P@(s + 1)@(other != null ? $" ({other.Nickname ?? "P" + (s + 1)})" : "")</option>
+                        }
+                    </select>
+                }
             </div>
         }
     </div>
@@ -90,11 +106,54 @@
             }
         </div>
     }
+
+    @* '我的按键' 下拉 — 仅非观战者可见 *@
+    @if (!IsSpectator && ProfileNames.Count > 0)
+    {
+        <div class="pl-profile-selector">
+            <label class="pl-profile-label">我的按键</label>
+            <select class="pl-profile-dropdown" value="@CurrentProfileIndex"
+                    @onchange="OnProfileIndexChanged">
+                @for (int i = 0; i < ProfileNames.Count; i++)
+                {
+                    <option value="@i">@ProfileNames[i]</option>
+                }
+            </select>
+        </div>
+    }
 </div>
 
 @code {
     [Parameter] public List<PlayerSlot> Players { get; set; } = new();
     [Parameter] public bool IsHost { get; set; }
+    [Parameter] public bool IsSpectator { get; set; }
+    [Parameter] public List<string> ProfileNames { get; set; } = new();
+    [Parameter] public int CurrentProfileIndex { get; set; }
+    [Parameter] public EventCallback<(string ParticipantId, int NewSlotIndex)> OnReassignSlot { get; set; }
+    [Parameter] public EventCallback<int> OnMyProfileChanged { get; set; }
+
+    private async Task OnSlotChanged(string participantId, ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var newSlotIndex))
+        {
+            try
+            {
+                await OnReassignSlot.InvokeAsync((participantId, newSlotIndex));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"OnSlotChanged failed: {ex.Message}");
+            }
+        }
+    }
+
+    private async Task OnProfileIndexChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var index))
+        {
+            await OnMyProfileChanged.InvokeAsync(index);
+        }
+    }
 
     private static string LatencyClass(long ms) => ms switch
     {

@@ -30,7 +30,7 @@ MainLayout
 
 Browser JavaScript
   ├─ emulatorInput.js：键盘、Gamepad、Pointer 和输入心跳
-  ├─ emulatorCanvas.js：RGBA/JPEG、ResizeObserver 和截图
+  ├─ emulatorCanvas.js：RLE16/RGBA、ResizeObserver 和截图
   ├─ emulatorAudio.js / AudioWorklet：音频
   ├─ mobileOrientation.js：设备与方向
   ├─ fullscreen.js：全屏
@@ -266,14 +266,14 @@ mobile landscape
 
 - 左抽屉选择 ROM，右抽屉管理 10 个存档槽位。
 - 页面启动 FrameTimer、AudioLoop 和 AutoSave。
-- 截图使用当前 RGBA 帧。
+- 截图统一使用 Canvas toBlob。
 - 切出页面暂停 Runner，返回时恢复最后一帧。
 
 ### 12.2 联机
 
 - 左抽屉显示房间状态、离开按钮和房主可选 ROM；Guest 只读。
 - 右抽屉显示玩家和聊天，而不是存档面板。
-- 媒体由浏览器 HubConnection 直接消费 JPEG/PCM。
+- 媒体由浏览器 HubConnection 直接消费 RLE16/PCM。
 - 输入当前仍通过 OnInputChange/Circuit 再回到浏览器 HubConnection。
 - 被踢、房间关闭或令牌失败后清理 UI 并返回大厅。
 

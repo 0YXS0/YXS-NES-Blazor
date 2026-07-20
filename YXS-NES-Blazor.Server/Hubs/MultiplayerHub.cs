@@ -75,6 +75,9 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
     public Task KickPlayer(string targetParticipantId)
         => _roomService.KickPlayerAsync(GetActor(), targetParticipantId, Context.ConnectionAborted);
 
+    public Task ReassignSlot(string targetParticipantId, int newSlotIndex)
+        => _roomService.ReassignSlotAsync(GetActor(), targetParticipantId, newSlotIndex, Context.ConnectionAborted);
+
     public Task ReportLatency(int ms)
         => _roomService.UpdateLatencyAsync(GetActor(), ms, Context.ConnectionAborted);
 

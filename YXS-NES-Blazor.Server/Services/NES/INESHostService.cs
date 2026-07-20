@@ -30,6 +30,9 @@ public interface INESHostService
     /// <summary>音频数据缓冲，供 <see cref="AudioLoopService"/> 定时采集</summary>
     WebSoundDataBuffer SoundBuffer { get; }
 
+    /// <summary>当前是否启用四人模式</summary>
+    bool FourPlayer { get; }
+
     /// <summary>当前加载的 ROM ID。由 Scoped NESHostService 管理，供存档操作定位 ROM</summary>
     string? CurrentRomId { get; }
 

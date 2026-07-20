@@ -191,6 +191,7 @@
         resetGame: () => invoke('ResetGame'),
         changeGame: romId => invoke('ChangeGame', romId),
         kickPlayer: id => invoke('KickPlayer', id),
+        reassignSlot: (participantId, newSlotIndex) => invoke('ReassignSlot', participantId, newSlotIndex),
         sendChat: text => invoke('SendChat', text),
         renderPendingFrame: () => {
             if (pendingFrame && document.getElementById('nes-canvas') && window.renderNesRle) {

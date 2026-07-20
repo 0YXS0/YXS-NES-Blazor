@@ -1,68 +1,91 @@
-@* 控制器设置面板 — NES 复古风格 *@
+@* 按键方案设置面板 — 三区域布局：方案管理 + 键位编辑 + 端口分配 *@
 @inject IConfigurationService Config
+@inject IJSRuntime JS
 @implements IDisposable
 
 <div class="nes-settings-section">
     <h3 class="nes-section-title">
         <span class="nes-section-icon" aria-hidden="true">🎮</span>
-        控制器设置
+        按键方案
     </h3>
-    <p class="nes-section-desc">自定义玩家 1 的键盘映射与连发速度</p>
+    <p class="nes-section-desc">管理命名按键方案并将方案分配给 NES 端口</p>
 
-    @* ── 键位映射 ── *@
-    <h4 class="nes-subsection-title">玩家 1 键位</h4>
-    <div class="nes-keymap-grid">
-        @foreach (var btn in _buttons)
+    @* ── (A) 方案管理区 ── *@
+    <h4 class="nes-subsection-title">方案管理</h4>
+    <div class="nes-profile-list" style="margin-bottom:8px;">
+        @foreach (var profile in _profiles)
         {
-            <div class="nes-keymap-item">
-                <span class="nes-keymap-role">@btn.Label</span>
-                <select class="nes-select nes-select-sm"
-                        value="@_currentMap[btn.Button]"
-                        @onchange="@(e => OnKeyChanged(btn.Button, e))">
-                    @foreach (var key in _availableKeys)
+            var idx = _profiles.IndexOf(profile);
+            <div class="nes-profile-item @(idx == _selectedIndex ? "selected" : "")"
+                 style="padding:4px 8px;cursor:pointer;border:1px solid #444;margin:2px 0;@(idx == _selectedIndex ? "background:#a33;color:#fff;" : "background:#222;color:#ddd;")"
+                 @onclick="() => SelectProfile(idx)">
+                <span>@profile.Name</span>
+            </div>
+        }
+    </div>
+    <div class="nes-profile-actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+        <button type="button" class="nes-btn nes-btn-sm" style="padding:2px 10px;font-size:0.85em;" @onclick="AddProfile">+ 添加</button>
+        <button type="button" class="nes-btn nes-btn-sm" style="padding:2px 10px;font-size:0.85em;" @onclick="CopyProfile">复制</button>
+        <button type="button" class="nes-btn nes-btn-sm" style="padding:2px 10px;font-size:0.85em;" @onclick="RenameProfile">重命名</button>
+        <button type="button" class="nes-btn nes-btn-sm" style="padding:2px 10px;font-size:0.85em;" @onclick="DeleteProfile">删除</button>
+    </div>
+
+    @* ── (B) 键位编辑区 ── *@
+    @if (_selectedIndex >= 0 && _selectedIndex < _profiles.Count)
+    {
+        var selected = _profiles[_selectedIndex];
+        <h4 class="nes-subsection-title">@selected.Name - 键位</h4>
+        <div class="nes-keymap-grid">
+            @foreach (var btn in _buttons)
+            {
+                var btnName = btn.Button;
+                var currentKey = selected.KeyMap.ContainsKey(btnName) ? selected.KeyMap[btnName] : GetDefaultKey(btnName);
+                <div class="nes-keymap-item">
+                    <span class="nes-keymap-role">@btn.Label</span>
+                    <select class="nes-select nes-select-sm"
+                            value="@currentKey"
+                            @onchange="@(e => OnKeyChanged(btnName, e))">
+                        @foreach (var key in _availableKeys)
+                        {
+                            <option value="@key">@FormatKeyLabel(key)</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+    }
+
+    @* ── (C) 端口分配区 ── *@
+    <h4 class="nes-subsection-title">端口分配</h4>
+    <div class="nes-port-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        @for (int i = 0; i < 4; i++)
+        {
+            var portIdx = i;
+            var assigned = _portAssignment.Length > portIdx ? _portAssignment[portIdx] : 0;
+            <div class="nes-port-item" style="display:flex;align-items:center;gap:8px;">
+                <span class="nes-port-label" style="min-width:48px;font-weight:bold;color:#e8c84a;">端口 @portIdx</span>
+                <select class="nes-select nes-select-sm" style="flex:1;"
+                        value="@assigned"
+                        @onchange="@(e => OnPortAssignmentChanged(portIdx, e))">
+                    @for (int p = 0; p < _profiles.Count; p++)
                     {
-                        <option value="@key">@FormatKeyLabel(key)</option>
+                        <option value="@p">@_profiles[p].Name</option>
                     }
                 </select>
             </div>
         }
     </div>
-
-    @* ── 连发 ── *@
-    <h4 class="nes-subsection-title">连发速度</h4>
-    <div class="nes-field-row-dual">
-        <div class="nes-field">
-            <label class="nes-field-label">连发 A</label>
-            <select class="nes-select">
-                <option>关闭</option>
-                <option>10 fps</option>
-                <option>15 fps</option>
-                <option>20 fps</option>
-                <option>30 fps</option>
-            </select>
-        </div>
-        <div class="nes-field">
-            <label class="nes-field-label">连发 B</label>
-            <select class="nes-select">
-                <option>关闭</option>
-                <option>10 fps</option>
-                <option>15 fps</option>
-                <option>20 fps</option>
-                <option>30 fps</option>
-            </select>
-        </div>
-    </div>
-
-    @* ── 手柄状态 ── *@
-    <div class="nes-gamepad-status">
-        <span class="nes-gamepad-indicator" aria-hidden="true">🟢</span>
-        <span>自动检测中… 连接手柄以自动映射</span>
-    </div>
 </div>
 
 @code {
-    /// <summary>NES 按钮名 → KeyboardEvent.code 的当前映射（可变状态）</summary>
-    private Dictionary<string, string> _currentMap = new();
+    /// <summary>所有命名按键方案的本地副本</summary>
+    private List<CfgKeyProfile> _profiles = new();
+
+    /// <summary>端口→方案索引分配</summary>
+    private int[] _portAssignment = new int[4];
+
+    /// <summary>当前选中的方案索引</summary>
+    private int _selectedIndex;
 
     /// <summary>按钮列表：NES 按钮名 + 显示标签</summary>
     private static readonly (string Button, string Label)[] _buttons =
@@ -83,42 +106,197 @@
 
     protected override void OnInitialized()
     {
-        // 从配置中加载当前键位映射（深拷贝以避免直接修改配置引用）
-        var player1 = Config.GetConfig().webKeyMap.Player1;
-        _currentMap = new Dictionary<string, string>(player1);
-
-        // 确保所有 8 个按钮都有映射
-        foreach (var btn in _buttons)
-        {
-            if (!_currentMap.ContainsKey(btn.Button))
-                _currentMap[btn.Button] = GetDefaultKey(btn.Button);
-        }
+        LoadFromConfig();
     }
 
-    /// <summary>当用户修改下拉框选择时更新状态并立即持久化到配置。</summary>
+    /// <summary>从配置中读取 profiles 和 portAssignment 的深拷贝</summary>
+    private void LoadFromConfig()
+    {
+        var cfg = Config.GetConfig().webKeyMap;
+
+        // 防御：Profiles 为空时填入默认方案
+        if (cfg.Profiles == null || cfg.Profiles.Count == 0)
+        {
+            cfg.Profiles = new List<CfgKeyProfile>
+            {
+                new CfgKeyProfile
+                {
+                    Name = "默认",
+                    KeyMap = new Dictionary<string, string>
+                    {
+                        ["UP"] = "KeyW", ["DOWN"] = "KeyS", ["LEFT"] = "KeyA", ["RIGHT"] = "KeyD",
+                        ["A"] = "KeyK", ["B"] = "KeyJ", ["SELECT"] = "ShiftLeft", ["START"] = "Enter",
+                    }
+                }
+            };
+            cfg.PortProfileAssignment = new[] { 0, 0, 0, 0 };
+            Config.SaveConfig();
+        }
+
+        // 深拷贝 Profiles
+        _profiles.Clear();
+        foreach (var profile in cfg.Profiles)
+        {
+            var copy = new CfgKeyProfile { Name = profile.Name };
+            copy.KeyMap.Clear();
+            foreach (var kv in profile.KeyMap)
+                copy.KeyMap[kv.Key] = kv.Value;
+            _profiles.Add(copy);
+        }
+
+        // 深拷贝 PortProfileAssignment
+        _portAssignment = new int[4];
+        if (cfg.PortProfileAssignment.Length >= 4)
+            for (int i = 0; i < 4; i++)
+                _portAssignment[i] = cfg.PortProfileAssignment[i];
+
+        _selectedIndex = 0;
+    }
+
+    /// <summary>选中一个方案</summary>
+    private void SelectProfile(int index)
+    {
+        if (index >= 0 && index < _profiles.Count)
+            _selectedIndex = index;
+    }
+
+    /// <summary>添加新方案</summary>
+    private void AddProfile()
+    {
+        var newProfile = new CfgKeyProfile
+        {
+            Name = "新方案 " + (_profiles.Count + 1),
+            KeyMap = new Dictionary<string, string>
+            {
+                ["UP"] = "KeyW",
+                ["DOWN"] = "KeyS",
+                ["LEFT"] = "KeyA",
+                ["RIGHT"] = "KeyD",
+                ["A"] = "KeyK",
+                ["B"] = "KeyJ",
+                ["SELECT"] = "ShiftLeft",
+                ["START"] = "Enter",
+            }
+        };
+        _profiles.Add(newProfile);
+        _selectedIndex = _profiles.Count - 1;
+        SaveProfiles();
+    }
+
+    /// <summary>复制当前选中方案</summary>
+    private void CopyProfile()
+    {
+        if (_selectedIndex < 0 || _selectedIndex >= _profiles.Count) return;
+        var src = _profiles[_selectedIndex];
+        var copy = new CfgKeyProfile { Name = src.Name + " (副本)" };
+        copy.KeyMap.Clear();
+        foreach (var kv in src.KeyMap)
+            copy.KeyMap[kv.Key] = kv.Value;
+        _profiles.Add(copy);
+        _selectedIndex = _profiles.Count - 1;
+        SaveProfiles();
+    }
+
+    /// <summary>重命名当前选中方案</summary>
+    private async void RenameProfile()
+    {
+        if (_selectedIndex < 0 || _selectedIndex >= _profiles.Count) return;
+        var oldName = _profiles[_selectedIndex].Name;
+        var newName = await JS.InvokeAsync<string>("prompt", "输入新方案名称：", oldName);
+        if (string.IsNullOrWhiteSpace(newName)) return;
+        _profiles[_selectedIndex].Name = newName.Trim();
+        SaveProfiles();
+    }
+
+    /// <summary>删除当前选中方案（C8：至少保留 1 个方案）</summary>
+    private void DeleteProfile()
+    {
+        if (_profiles.Count <= 1) return; // C8：至少保留 1 个
+        if (_selectedIndex < 0 || _selectedIndex >= _profiles.Count) return;
+
+        _profiles.RemoveAt(_selectedIndex);
+
+        // 更新端口分配：被删索引复位为 0，大于被删索引的减 1
+        int deletedIndex = _selectedIndex;
+        for (int i = 0; i < _portAssignment.Length; i++)
+        {
+            if (_portAssignment[i] == deletedIndex)
+                _portAssignment[i] = 0;
+            else if (_portAssignment[i] > deletedIndex)
+                _portAssignment[i]--;
+        }
+
+        if (_selectedIndex >= _profiles.Count)
+            _selectedIndex = _profiles.Count - 1;
+
+        SaveProfiles();
+    }
+
+    /// <summary>修改当前选中方案的按键映射</summary>
     private void OnKeyChanged(string nesButton, ChangeEventArgs e)
     {
         var value = e.Value?.ToString();
         if (string.IsNullOrEmpty(value)) return;
+        if (_selectedIndex < 0 || _selectedIndex >= _profiles.Count) return;
 
-        _currentMap[nesButton] = value;
-        SaveMapping();
+        _profiles[_selectedIndex].KeyMap[nesButton] = value;
+        SaveProfiles();
     }
 
-    /// <summary>将当前键位映射写入 EmulatorConfig 并持久化。</summary>
-    private void SaveMapping()
+    /// <summary>修改端口分配</summary>
+    private void OnPortAssignmentChanged(int portIndex, ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString();
+        if (string.IsNullOrEmpty(value) || !int.TryParse(value, out int profileIdx)) return;
+        if (profileIdx < 0 || profileIdx >= _profiles.Count) return;
+
+        _portAssignment[portIndex] = profileIdx;
+        SaveProfiles();
+
+        // NF2：立即推送端口分配到 JS 端
+        _ = PushPortAssignmentToJs();
+    }
+
+    /// <summary>轻量推送端口分配到 JS（NF2 实时生效）</summary>
+    private async Task PushPortAssignmentToJs()
+    {
+        try
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(_portAssignment);
+            await JS.InvokeVoidAsync("setPortAssignment", json);
+        }
+        catch
+        {
+            // 设置页面可能未加载 emulatorInput.js，静默忽略
+        }
+    }
+
+    /// <summary>保存 profiles 和 portAssignment 到配置</summary>
+    private void SaveProfiles()
     {
         Config.UpdateConfig(cfg =>
         {
-            foreach (var kv in _currentMap)
-                cfg.webKeyMap.Player1[kv.Key] = kv.Value;
+            // 同步 Profiles 列表
+            cfg.webKeyMap.Profiles.Clear();
+            foreach (var profile in _profiles)
+            {
+                var saved = new CfgKeyProfile { Name = profile.Name };
+                saved.KeyMap.Clear();
+                foreach (var kv in profile.KeyMap)
+                    saved.KeyMap[kv.Key] = kv.Value;
+                cfg.webKeyMap.Profiles.Add(saved);
+            }
+
+            // 同步 PortProfileAssignment
+            if (cfg.webKeyMap.PortProfileAssignment.Length >= 4)
+                for (int i = 0; i < 4; i++)
+                    cfg.webKeyMap.PortProfileAssignment[i] = i < _portAssignment.Length ? _portAssignment[i] : 0;
         });
     }
 
-    /// <summary>在组件释放时确保最新映射已保存。</summary>
     public void Dispose()
     {
-        SaveMapping();
+        SaveProfiles();
     }
 
     private static string FormatKeyLabel(string code) => code switch

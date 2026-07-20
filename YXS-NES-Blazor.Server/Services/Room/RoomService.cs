@@ -432,7 +432,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         string targetParticipantId,
         CancellationToken ct = default)
     {
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return;
         var kicked = await room.EnqueueAsync(() =>
         {
             var requestor = RequireParticipant(room, actor.ConnectionId);
@@ -460,9 +460,57 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         await BroadcastRoomListUpdatedAsync();
     }
 
+    public async Task ReassignSlotAsync(
+        MultiplayerActor actor,
+        string targetParticipantId,
+        int newSlotIndex,
+        CancellationToken ct = default)
+    {
+        if (!TryGetActorRoom(actor, out var room)) return;
+        await room.EnqueueAsync(() =>
+        {
+            var requestor = RequireParticipant(room, actor.ConnectionId);
+            RequireHost(room, requestor);
+            if (!room.Participants.TryGetValue(targetParticipantId, out var target))
+                throw new InvalidOperationException("目标玩家不存在");
+            if (newSlotIndex is < 0 or > 3)
+                throw new InvalidOperationException("槽位必须在 0-3 之间");
+            if (newSlotIndex >= room.MaxPlayers)
+                throw new InvalidOperationException($"当前房间最多 {room.MaxPlayers} 名玩家，不能分配到槽位 {newSlotIndex + 1}P");
+            if (target.Role == PlayerRole.Spectator)
+                throw new InvalidOperationException("不能重分配观战者的槽位");
+            if (target.SlotIndex == newSlotIndex)
+                return;
+
+            var oldSlotIndex = target.SlotIndex;
+            ClearInput(room, target);
+
+            var occupant = room.Participants.Values
+                .FirstOrDefault(p => p.ParticipantId != targetParticipantId
+                    && p.SlotIndex == newSlotIndex
+                    && p.Role != PlayerRole.Spectator);
+
+            if (occupant is not null)
+            {
+                ClearInput(room, occupant);
+                occupant.SlotIndex = oldSlotIndex;
+            }
+
+            if (oldSlotIndex is >= 0 and < 4)
+                room.InputStates[oldSlotIndex] = new PlayerInputState();
+            room.InputStates[newSlotIndex] = new PlayerInputState();
+            target.SlotIndex = newSlotIndex;
+            room.Version++;
+        }, ct);
+
+        var snapshot = UpdateSnapshot(room);
+        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+        await BroadcastRoomListUpdatedAsync();
+    }
+
     public async Task StartGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return;
         await room.EnqueueAsync(async () =>
         {
             var participant = RequireParticipant(room, actor.ConnectionId);
@@ -504,7 +552,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
     public async Task PauseGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return;
         await room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -519,7 +567,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
     public async Task ResumeGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return;
         await room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -534,7 +582,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
     public async Task ResetGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return;
         await room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -551,7 +599,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         CancellationToken ct = default)
     {
         ValidateIdentifier(romId, nameof(romId));
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return;
         await room.EnqueueAsync(async () =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -596,7 +644,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         GameInputPayload input,
         CancellationToken ct = default)
     {
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return Task.CompletedTask;
         if ((input.ButtonFlags & ~AllowedButtonMask) != 0)
             throw new InvalidOperationException("输入包含未定义的按钮标志");
 
@@ -616,7 +664,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         int latencyMs,
         CancellationToken ct = default)
     {
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return Task.CompletedTask;
         return room.EnqueueAsync(() =>
         {
             var participant = RequireParticipant(room, actor.ConnectionId);
@@ -632,7 +680,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         string text,
         CancellationToken ct = default)
     {
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return;
         text = text?.Trim() ?? "";
         if (text.Length is < 1 or > 256)
             throw new InvalidOperationException("聊天内容长度必须在 1-256 字符之间");
@@ -657,7 +705,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
     public Task<byte[]?> GetRoomSaveStateAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return default;
         return room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -675,7 +723,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         if (stateData.Length > 8 * 1024 * 1024)
             throw new InvalidOperationException("存档数据超过 8 MiB 上限");
 
-        var room = GetActorRoom(actor);
+        if (!TryGetActorRoom(actor, out var room)) return Task.CompletedTask;
         return room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -802,7 +850,9 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
         var tasks = new[] { room.FrameLoopTask, room.EncodeLoopTask }.Where(t => t is not null).Cast<Task>();
         try { await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(3)); }
-        catch (Exception ex) { _logger.LogWarning(ex, "停止房间管线超时：Room={RoomId}", room.RoomId); }
+        catch (OperationCanceledException) { } // 预期：取消令牌触发的正常退出
+        catch (TimeoutException) { _logger.LogWarning("停止房间管线超时：Room={RoomId}", room.RoomId); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _logger.LogWarning(ex, "停止房间管线异常：Room={RoomId}", room.RoomId); }
 
         room.FrameCts?.Dispose();
         room.FrameCts = null;

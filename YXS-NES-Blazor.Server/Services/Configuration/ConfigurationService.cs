@@ -53,6 +53,10 @@ public class ConfigurationService : IConfigurationService
             {
                 var json = File.ReadAllText(_configFilePath);
                 _config = JsonSerializer.Deserialize<EmulatorConfig>(json, s_jsonOptions) ?? new EmulatorConfig();
+
+                // F4: 防御代码——Profiles/PortProfileAssignment 默认值填充
+                EnsureDefaultWebKeyMap();
+
                 _logger.LogInformation("配置已加载：{Path}（{Size} 字节）", _configFilePath, json.Length);
             }
             catch (Exception ex)
@@ -60,13 +64,15 @@ public class ConfigurationService : IConfigurationService
                 // 配置文件损坏，回退为默认配置并立即覆盖写入
                 _logger.LogWarning(ex, "配置文件损坏，已重置为默认配置：{Path}", _configFilePath);
                 _config = new EmulatorConfig();
+                EnsureDefaultWebKeyMap();
                 SaveConfig();
             }
         }
         else
         {
-            // 首次启动，写入默认配置
+            // 首次启动，应用防御填充后写入默认配置
             _logger.LogInformation("首次启动，创建默认配置：{Path}", _configFilePath);
+            EnsureDefaultWebKeyMap();
             SaveConfig();
         }
     }
@@ -96,6 +102,7 @@ public class ConfigurationService : IConfigurationService
     public void ResetToDefaults()
     {
         _config = new EmulatorConfig();
+        EnsureDefaultWebKeyMap();
         SaveConfig();
         _logger.LogInformation("配置已重置为默认值");
     }
@@ -152,6 +159,31 @@ public class ConfigurationService : IConfigurationService
         }
     }
 
+    /// <summary>确保 webKeyMap.Profiles 和 PortProfileAssignment 有合理的默认值</summary>
+    private void EnsureDefaultWebKeyMap()
+    {
+        if (_config.webKeyMap.Profiles == null || _config.webKeyMap.Profiles.Count == 0)
+        {
+            _config.webKeyMap.Profiles = new List<CfgKeyProfile>
+            {
+                new CfgKeyProfile
+                {
+                    Name = "默认",
+                    KeyMap = new Dictionary<string, string>
+                    {
+                        ["UP"] = "KeyW", ["DOWN"] = "KeyS", ["LEFT"] = "KeyA", ["RIGHT"] = "KeyD",
+                        ["A"] = "KeyK", ["B"] = "KeyJ", ["SELECT"] = "ShiftLeft", ["START"] = "Enter",
+                    }
+                }
+            };
+        }
+
+        if (_config.webKeyMap.PortProfileAssignment == null || _config.webKeyMap.PortProfileAssignment.Length != 4)
+        {
+            _config.webKeyMap.PortProfileAssignment = new int[] { 0, 0, 0, 0 };
+        }
+    }
+
     /// <summary>将 src 的配置字段原地复制到 dst（不替换 dst 引用）</summary>
     private static void CopyConfigFields(EmulatorConfig src, EmulatorConfig dst)
     {
@@ -179,9 +211,19 @@ public class ConfigurationService : IConfigurationService
         dst.graphics.dwDisplayWidth = src.graphics.dwDisplayWidth;
         dst.graphics.dwDisplayHeight = src.graphics.dwDisplayHeight;
 
-        // WebKeyMap
-        foreach (var kv in src.webKeyMap.Player1)
-            dst.webKeyMap.Player1[kv.Key] = kv.Value;
+        // WebKeyMap — Profiles 深拷贝 + PortProfileAssignment
+        var newProfiles = new List<CfgKeyProfile>(src.webKeyMap.Profiles.Count);
+        foreach (var profile in src.webKeyMap.Profiles)
+        {
+            var copy = new CfgKeyProfile { Name = profile.Name };
+            copy.KeyMap.Clear();
+            foreach (var kv in profile.KeyMap)
+                copy.KeyMap[kv.Key] = kv.Value;
+            newProfiles.Add(copy);
+        }
+        dst.webKeyMap.Profiles = newProfiles;
+        if (src.webKeyMap.PortProfileAssignment?.Length == 4)
+            Array.Copy(src.webKeyMap.PortProfileAssignment, dst.webKeyMap.PortProfileAssignment, 4);
     }
 
     /// <summary>

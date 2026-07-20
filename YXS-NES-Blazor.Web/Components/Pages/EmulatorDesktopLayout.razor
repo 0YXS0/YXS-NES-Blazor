@@ -48,6 +48,11 @@
                     OnDeleteSlot="Base.HandleDeleteSlot"
                     Players="@Base._players"
                     IsHost="@Base._isHost"
+                    IsSpectator="@Base.IsLocalSpectator"
+                    ProfileNames="@Base.ProfileNames"
+                    CurrentProfileIndex="@Base.CurrentProfileIndex"
+                    OnReassignSlot="Base.ReassignSlot"
+                    OnMyProfileChanged="Base.OnMyProfileChanged"
                     ChatMessages="@Base._chatMessages"
                     OnSendMessage="Base.SendChat" />
     </div>
@@ -56,7 +61,7 @@
        下层: ControlBar（全宽，完整功能）
        ════════════════════════════════════════════════ *@
     <div class="emulator-lower">
-        @if (Base._isRomLoaded)
+        @if (Base._isRomLoaded || Base._mode == EmulatorMode.Multiplayer)
         {
             <ControlBar IsPaused="@Base._isPaused"
                         SpeedMultiplier="@Base._speedMultiplier"
@@ -67,6 +72,12 @@
                         Region="@(Base._romInfo?.Region ?? "")"
                         IsHost="@(Base._mode != EmulatorMode.Multiplayer || Base._isHost)"
                         ShowRomInfo="@(Base._mode == EmulatorMode.Single)"
+                        ShowKeyProfileButton="@(Base._mode != EmulatorMode.Multiplayer)"
+                        OnKeyProfileClick="() => Base._showKeyProfileModal = true"
+                        ShowKeyProfileDropdown="@(Base._mode == EmulatorMode.Multiplayer && !Base.IsLocalSpectator)"
+                        ProfileNames="@Base.ProfileNames"
+                        CurrentProfileIndex="@Base.CurrentProfileIndex"
+                        OnProfileChanged="Base.OnMyProfileChanged"
                         OnTogglePause="Base.TogglePause"
                         OnSoftReset="Base.HandleSoftReset"
                         OnHardReset="Base.HandleHardReset"
@@ -78,6 +89,13 @@
         }
     </div>
 </div>
+
+@* 按键方案弹窗（仅单机桌面端） *@
+@if (Base._mode != EmulatorMode.Multiplayer)
+{
+    <KeyProfileModal Visible="@Base._showKeyProfileModal"
+                    OnClose="async () => { await Base.PushKeyProfilesToJs(); Base._showKeyProfileModal = false; Base.RefreshUI(); }" />
+}
 
 @code {
     [Parameter] public EmulatorPageBase Base { get; set; } = default!;

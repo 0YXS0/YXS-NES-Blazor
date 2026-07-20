@@ -123,6 +123,8 @@ public sealed class MultiplayerClientService : IMultiplayerClientService
         => InvokeVoidAsync("multiplayerClient.changeGame", ct, romId);
     public Task KickPlayerAsync(string participantId, CancellationToken ct = default)
         => InvokeVoidAsync("multiplayerClient.kickPlayer", ct, participantId);
+    public Task ReassignSlotAsync(string participantId, int newSlotIndex, CancellationToken ct = default)
+        => InvokeVoidAsync("multiplayerClient.reassignSlot", ct, participantId, newSlotIndex);
     public Task SendChatAsync(string text, CancellationToken ct = default)
         => InvokeVoidAsync("multiplayerClient.sendChat", ct, text);
 

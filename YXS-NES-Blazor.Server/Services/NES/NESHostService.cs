@@ -1,6 +1,7 @@
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Models.Storage;
 using YXS_NES_Blazor.Server.Services.Background;
+using YXS_NES_Blazor.Server.Services.Configuration;
 using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 
@@ -23,6 +24,7 @@ public class NESHostService : INESHostService, IDisposable
     private readonly ILogger<NESHostService> _logger;
     private readonly IRomStorageService _romStorage;
     private readonly IInputPollingService _inputPolling;
+    private readonly IConfigurationService _configService;
     private readonly UserService _userService;
     private readonly NESRunner _runner;
 
@@ -49,11 +51,13 @@ public class NESHostService : INESHostService, IDisposable
         IRomStorageService romStorage,
         ISupporterImpl supporter,
         IInputPollingService inputPolling,
+        IConfigurationService configService,
         UserService userService)
     {
         _logger = logger;
         _romStorage = romStorage;
         _inputPolling = inputPolling;
+        _configService = configService;
         _userService = userService;
         _runner = new NESRunner(null, supporter);
         _runner.SetUserName(userService.CurrentUserName);
@@ -85,6 +89,11 @@ public class NESHostService : INESHostService, IDisposable
     /// 获取 Web 音频数据缓冲区引用，供 <see cref="AudioLoopService"/> 消费音频采样。
     /// </summary>
     public WebSoundDataBuffer SoundBuffer => _runner.SoundBuffer;
+
+    /// <inheritdoc />
+    /// <remarks>由 NESRunner 实例状态提供——不依赖 Singleton SupporterImpl，双 Scope 并行不串扰。</remarks>
+    /// <inheritdoc />
+    public bool FourPlayer => _runner.FourPlayer;
 
     /// <inheritdoc />
     /// <remarks>由 NESRunner 实例状态提供——不依赖 Singleton SupporterImpl，双 Scope 并行不串扰。</remarks>
@@ -129,7 +138,17 @@ public class NESHostService : INESHostService, IDisposable
 
             var romInfo = _romStorage.ParseRomHeader(romId);
 
-            var (success, error) = await _runner.CreateAsync(romBytes, fourPlayer: false, romInfo, romId);
+            // 根据 PortProfileAssignment 不同按键方案数量自动判定 fourPlayer
+            var cfg = _configService.GetConfig();
+            var assignment = cfg.webKeyMap.PortProfileAssignment;
+            var distinctProfiles = new HashSet<int>();
+            for (int i = 0; i < 4 && i < assignment.Length; i++)
+                distinctProfiles.Add(assignment[i]);
+            // 3+ 不同方案 = 3P/4P → 启用四人模式（需要四手柄适配器）
+            var fourPlayer = distinctProfiles.Count >= 3;
+            _logger.LogDebug("不同按键方案数={DistinctCount}，fourPlayer={FourPlayer}", distinctProfiles.Count, fourPlayer);
+
+            var (success, error) = await _runner.CreateAsync(romBytes, fourPlayer, romInfo, romId);
             if (!success)
             {
                 _logger.LogError("NESRunner 创建失败：{Error}", error);

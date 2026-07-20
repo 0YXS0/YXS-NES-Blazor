@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Linq;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
 using Microsoft.JSInterop;
@@ -115,6 +116,9 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal string? _lastLoadedRom;
     internal string? _pendingRom;
     internal bool _userChangedSubscribed;
+
+    // 按键方案弹窗状态（桌面端 ControlBar 触发，移动端不加 C4）
+    internal bool _showKeyProfileModal;
 
     // ============================================================
     //  面板控制（虚方法，移动端子类覆写）
@@ -300,7 +304,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             try
             {
                 await JS.InvokeVoidAsync("initNesInput", _dotNetRef);
-                await PushKeyMapToJs();
+                await PushKeyProfilesToJs();
                 await JS.InvokeVoidAsync("startInputPush");
                 await JS.InvokeVoidAsync("startGamepadPolling");
                 // ★ 虚拟手柄先于音频初始化——即使音频加载失败也不影响按键
@@ -934,29 +938,39 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     //  输入
     // ============================================================
 
-    /// <summary>将配置中的键位映射序列化为 JSON 并推送到 JS 端（仅在首次初始化时调用）。</summary>
-    internal async Task PushKeyMapToJs()
+    /// <summary>将命名按键方案列表和端口分配序列化为 JSON 并推送到 JS 端。</summary>
+    internal async Task PushKeyProfilesToJs()
     {
         try
         {
-            var keyMap = ConfigService.GetConfig().webKeyMap.Player1;
-            var json = System.Text.Json.JsonSerializer.Serialize(keyMap);
-            await JS.InvokeVoidAsync("setKeyMap", json);
+            var config = ConfigService.GetConfig().webKeyMap;
+            var payload = new
+            {
+                profiles = config.Profiles,
+                portAssignment = config.PortProfileAssignment
+            };
+            var json = System.Text.Json.JsonSerializer.Serialize(payload, new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+            });
+            await JS.InvokeVoidAsync("setKeyProfiles", json);
         }
         catch (Exception ex)
         {
-            // 配置推送失败不影响模拟器运行（JS 端将使用默认映射）
-            System.Diagnostics.Debug.WriteLine($"PushKeyMapToJs failed: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"PushKeyProfilesToJs failed: {ex.Message}");
         }
     }
 
     /// <summary>
-    /// JS 键盘/手柄输入回调。由 JS 端 requestAnimationFrame 循环以 ~60fps 调用。
+    /// JS 键盘/手柄输入回调（四端口版本）。由 JS 端 requestAnimationFrame 循环以 ~60fps 调用。
+    /// 联机分支：仅提取 mySlot 对应端口的 flags 发送，防止篡改（NF5）。
+    /// 单机分支：传递全部 4 端口状态到 SetControllerState。
     /// </summary>
     [JSInvokable]
-    public void OnInputChange(uint buttonFlags)
+    public void OnInputChangeCombined(uint raw0, uint raw1, uint raw2, uint raw3)
     {
-        if (!_audioResumed && buttonFlags != 0)
+        uint anyFlags = raw0 | raw1 | raw2 | raw3;
+        if (!_audioResumed && anyFlags != 0)
         {
             _audioResumed = true;
             _ = JS.InvokeVoidAsync("resumeAudio");
@@ -964,20 +978,44 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
         if (_mode == EmulatorMode.Multiplayer)
         {
+            // 联机：仅取 mySlot 对应端口 flags 发送，其余丢弃（NF5 防篡改）
+            int mySlot = _players.FirstOrDefault(p => p.ParticipantId == _myParticipantId)?.SlotIndex ?? 0;
+            uint myFlags = mySlot switch
+            {
+                0 => raw0,
+                1 => raw1,
+                2 => raw2,
+                3 => raw3,
+                _ => raw0
+            };
             _ = Multiplayer.SendInputAsync(new GameInputPayload
             {
                 PlayerIndex = 0,
-                ButtonFlags = buttonFlags
+                ButtonFlags = myFlags
             });
         }
         else
         {
+            // 单机：传递全部 4 端口
             NesHost.SetControllerState(new ControllerState
             {
-                raw0 = buttonFlags,
-                valid = true
+                raw0 = raw0,
+                raw1 = raw1,
+                raw2 = raw2,
+                raw3 = raw3,
+                valid = anyFlags != 0
             });
         }
+    }
+
+    /// <summary>
+    /// JS 键盘/手柄输入回调（单端口回退）。由 JS 端 requestAnimationFrame 循环以 ~60fps 调用。
+    /// 虚拟手柄仍使用此入口。
+    /// </summary>
+    [JSInvokable]
+    public void OnInputChange(uint buttonFlags)
+    {
+        OnInputChangeCombined(buttonFlags, 0, 0, 0);
     }
 
     /// <summary>
@@ -985,24 +1023,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     /// </summary>
     internal void HandleVirtualButton(uint flags)
     {
-        if (flags != 0) EnsureAudioResumed();
-
-        if (_mode == EmulatorMode.Multiplayer)
-        {
-            _ = Multiplayer.SendInputAsync(new GameInputPayload
-            {
-                PlayerIndex = 0,
-                ButtonFlags = flags
-            });
-        }
-        else
-        {
-            NesHost.SetControllerState(new ControllerState
-            {
-                raw0 = flags,
-                valid = flags != 0
-            });
-        }
+        OnInputChangeCombined(flags, 0, 0, 0);
     }
 
     internal void EnsureAudioResumed()
@@ -1011,6 +1032,74 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         {
             _audioResumed = true;
             _ = JS.InvokeVoidAsync("resumeAudio");
+        }
+    }
+
+    // ============================================================
+    //  槽位重分配与按键方案（联机 UI 支持）
+    // ============================================================
+
+    /// <summary>本地玩家是否为观战者</summary>
+    internal bool IsLocalSpectator =>
+        _players.FirstOrDefault(p => p.ParticipantId == _myParticipantId)?.Role == PlayerRole.Spectator;
+
+    /// <summary>所有按键方案名称列表</summary>
+    internal List<string> ProfileNames =>
+        ConfigService.GetConfig().webKeyMap.Profiles.Select(p => p.Name).ToList();
+
+    /// <summary>本地玩家当前端口分配的方案索引</summary>
+    internal int CurrentProfileIndex
+    {
+        get
+        {
+            int mySlot = _players.FirstOrDefault(p => p.ParticipantId == _myParticipantId)?.SlotIndex ?? 0;
+            if (mySlot < 0 || mySlot >= 4) return 0;
+            var assign = ConfigService.GetConfig().webKeyMap.PortProfileAssignment;
+            return mySlot < assign.Length ? assign[mySlot] : 0;
+        }
+    }
+
+    /// <summary>房主重分配玩家槽位（仅房主生效）</summary>
+    internal async Task ReassignSlot((string ParticipantId, int NewSlotIndex) args)
+    {
+        if (!_isHost) return;
+        try
+        {
+            await Multiplayer.ReassignSlotAsync(args.ParticipantId, args.NewSlotIndex);
+        }
+        catch (Exception ex)
+        {
+            _errorToast.Show("槽位重分配失败", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 玩家在联机房间中选择自己的按键方案。更新本地端口分配并推送到 JS。
+    /// </summary>
+    internal async Task OnMyProfileChanged(int profileIndex)
+    {
+        try
+        {
+            int mySlot = _players.FirstOrDefault(p => p.ParticipantId == _myParticipantId)?.SlotIndex ?? 0;
+            if (mySlot < 0 || mySlot >= 4) return;
+
+            ConfigService.UpdateConfig(cfg =>
+            {
+                if (cfg.webKeyMap.PortProfileAssignment.Length > mySlot)
+                    cfg.webKeyMap.PortProfileAssignment[mySlot] = profileIndex;
+            });
+            // SSR 阶段和断线时跳过 JS 互操作
+            try
+            {
+                var json = System.Text.Json.JsonSerializer.Serialize(
+                    ConfigService.GetConfig().webKeyMap.PortProfileAssignment);
+                await JS.InvokeVoidAsync("setPortAssignment", json);
+            }
+            catch (Exception) { /* SSR 预渲染或 Circuit 断开时不可用 */ }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"OnMyProfileChanged failed: {ex.Message}");
         }
     }
 

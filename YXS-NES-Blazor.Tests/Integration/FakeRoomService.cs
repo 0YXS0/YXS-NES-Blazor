@@ -165,6 +165,7 @@ public sealed class FakeRoomService : IRoomService
         => Task.CompletedTask;
 
     // === 安全空实现 ===
+    public Task ReassignSlotAsync(MultiplayerActor actor, string targetParticipantId, int newSlotIndex, CancellationToken ct = default) => Task.CompletedTask;
     public Task KickPlayerAsync(MultiplayerActor actor, string targetParticipantId, CancellationToken ct = default) => Task.CompletedTask;
     public Task StartGameAsync(MultiplayerActor actor, CancellationToken ct = default) => Task.CompletedTask;
     public Task PauseGameAsync(MultiplayerActor actor, CancellationToken ct = default) => Task.CompletedTask;

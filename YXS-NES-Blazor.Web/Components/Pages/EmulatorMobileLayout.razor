@@ -157,6 +157,11 @@ else
                 OnDeleteSlot="Base.HandleDeleteSlot"
                 Players="@Base._players"
                 IsHost="@Base._isHost"
+                IsSpectator="@Base.IsLocalSpectator"
+                ProfileNames="@Base.ProfileNames"
+                CurrentProfileIndex="@Base.CurrentProfileIndex"
+                OnReassignSlot="Base.ReassignSlot"
+                OnMyProfileChanged="Base.OnMyProfileChanged"
                 ChatMessages="@Base._chatMessages"
                 OnSendMessage="Base.SendChat" />
 </MobileDrawer>

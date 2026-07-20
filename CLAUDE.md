@@ -38,7 +38,7 @@ YXS-NES-Blazor/
 │   ├── Extensions/           # DI 注册 + Core 初始化
 │   ├── Security/             # CookieSigner, UserPinHasher, MultiplayerTicket(联机安全票据), MultiplayerAuthenticationHandler, MultiplayerHubFilter
 │   ├── Logging/              # LogCleanupHostedService, ShortSourceContextEnricher
-│   └── Utilities/            # AtomicFileWriter, Rle16Encoder(RLE16压缩), NESPalette, SafeStoragePath, AudioResampler 等
+│   └── Utilities/            # AtomicFileWriter, Rle16Encoder(RLE16帧压缩), NESPalette, SafeStoragePath, AudioResampler 等
 ├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
 │   ├── Components/
 │   │   ├── Pages/            # 9 路由页面 + 基类 + 2 布局组件 (详见下文)
@@ -47,7 +47,7 @@ YXS-NES-Blazor/
 │   ├── Services/             # Multiplayer/MultiplayerClientService（联机 JS 客户端 C# 控制面）
 │   ├── wwwroot/              # 静态资源（CSS, JS, fonts, Bootstrap）
 │   └── Program.cs            # 启动入口
-├── YXS-NES-Blazor.Tests/     # xUnit 测试（470 项，42 文件，含 §10 Hub 集成测试）
+├── YXS-NES-Blazor.Tests/     # xUnit 测试（512 项，含 §10 Hub 集成测试）
 ├── Doc/                      # 10 份领域化设计文档
 └── NesFile/                  # 测试用 ROM
 ```
@@ -134,10 +134,10 @@ dotnet test                                        # 运行所有测试
 
 | 路径 | 用途 |
 |------|------|
-| `js/emulatorCanvas.js` | Canvas 像素渲染 JS 互操作 |
+| `js/emulatorCanvas.js` | Canvas 像素渲染——`renderNesRle`(RLE16联机/单机)、`renderNesFrame`(RGBA截图/缩略图) |
 | `js/emulatorAudio.js` | Web Audio API 音频流 JS 互操作 |
-| `js/emulatorInput.js` | 键盘/手柄输入 + 键位映射动态加载 JS 互操作 |
-| `js/multiplayerClient.js` | **联机 SignalR 客户端**——MessagePack 协议，管理房间会话 SessionStorage 重连，帧/音频在 JS 直接消费 |
+| `js/emulatorInput.js` | 键盘/手柄/虚拟手柄 + 多端口独立方案(`portFlags[4]`/`setKeyProfiles`/`setPortAssignment`) + 心跳推送 |
+| `js/multiplayerClient.js` | **联机 SignalR 客户端**——MessagePack 协议，SessionStorage 重连，帧/音频 JS 直接消费，`reassignSlot` 槽位重分配 |
 | `js/mobileOrientation.js` | 移动端方向检测 (`getOrientation`) + 方向变化监听 (`listenOrientationChange`) |
 | `js/nes-audio-processor.js` | AudioWorklet 处理器（低延迟音频播放） |
 | `js/fullscreen.js` | 全屏 API |
@@ -180,10 +180,10 @@ dotnet test                                        # 运行所有测试
 
 `Server/Services/NES/NESRunner.cs` — 不绑定 DI 生命周期，被单机 NESHostService 和联机 GameRoom 共用。封装：
 - **生命周期**: `CreateAsync(romBytes, fourPlayer, romInfo, romId)`（`_createLock` 内原子设置 CurrentRomId + NES 构造）、`Dispose()`（SemaphoreSlim.Wait 3s 超时）、`CreateNsfAsync(romBytes)`、`SwitchDisk(side)`（反射调 Mapper）
-- **帧循环**: `Tick(ControllerState)` — 锁内 pad.Sync → EmulateFrame → apu.Process → **ConvertFrameBuffer** → FrameCount++
+- **帧循环**: `Tick(ControllerState)` — 锁内 pad.Sync → EmulateFrame → apu.Process → ConvertFrameBuffer(RGBA) + EncodeRle(RLE16) → FrameCount++。OnFrameReady 事件发送 RLE16 压缩数据（单机联机共用）
 - **状态**: `GetState()`/`LoadState()`/`Reset()`/`SoftReset()`（均在 `_nesLock` 下）
 - **控制**: `SetRenderMethod`/`SetVideoMode`(反射)/`SetChannelMute`/`GetChannelMute`(反射)
-- **输出**: `OnFrameReady` 事件（锁外深拷贝触发）、`SoundBuffer` 属性、`GetFramePixels()`
+- **输出**: `OnFrameReady` 事件（RLE16 格式，锁外触发）、`SoundBuffer` 属性、`GetFramePixels()`(RGBA 格式，供缩略图/截图用)、`GetFrameRle()`(RLE16 格式，联机发送用)
 - **NesUserContext**: `_userName` 字段 + `SetUserName()` — Tick/Dispose 中设置 `NesUserContext.Current.Value`，finally 清理。确保 `_nes.Dispose()` 内的 SRAM 保存回调能获取正确 userName
 - 内部使用 `SemaphoreSlim _nesLock(1,1)` + 静态 `_createLock(1,1)`
 
@@ -197,7 +197,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **移动端检测**：双重验证——SSR 时 User-Agent 预判（`DetectMobileFromServer()`，无 JS 依赖）+ 交互式渲染时 JS `isMobileDevice()` 精确复核
 - **模式检测**：`?room=` 参数或 `Multiplayer.CurrentRoom` → Multiplayer；`NesHost.IsRomLoaded` → Single
 - **输入路由**：单机→`NesHost.SetControllerState`，联机→`Multiplayer.SendInputAsync`
-- **帧来源**：单机→`NesHost.OnFrameReady`（本地 NESRunner），联机→`MultiplayerClientService` 事件→JS 直接解码 RLE
+- **帧来源**：单机→`NesHost.OnFrameReady`（本地 NESRunner，RLE16 编码），联机→`MultiplayerClientService` 事件→JS 直接解码 RLE
 - **切页暂停/恢复**：`DisposeAsync`→`NesHost.Pause()`；`OnInit`→恢复 `_romId`/`_isPaused`；`OnAfterRender`→暂停时推送最后一帧防黑屏
 - **联机切页保留**：`DisposeAsync` 仅取消事件订阅（不离开房间），SignalR 连接由 JS 维持；服务端 `OnDisconnectedAsync` 统一进入重连宽限期
 
@@ -270,7 +270,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 |--------|------|
 | `AtomicFileWriter` | 原子文件写入（写 .tmp → File.Move），存档操作使用 |
 | `AudioResampler` | 音频重采样（NES 原始采样率 → 目标输出采样率） |
-| `Rle16Encoder` | 纯 C# RLE16 编码器，联机帧压缩用 |
+| `Rle16Encoder` | 纯 C# RLE16 编码器（无外部依赖），单机+联机帧压缩，替代原 JPEG |
 | `GamepadStateConverter` | `GamepadState` ↔ JSON 自定义序列化 |
 | `KeyMappingConverter` | 键盘映射 ↔ JSON 自定义序列化 |
 | `NESPalette` | NES 调色板（`GetColor()` 索引 0-63 查表转 RGBA） |
@@ -323,6 +323,30 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **Numpad 兼容**: `setKeyMap()` 自动补充 NumpadEnter→START、Numpad8/2/4/6→方向键
 - **用户切换**: `ConfigurationService.CopyConfigFields` 包含 `webKeyMap` 字段复制
 
+### 多按键方案系统（v2.0）
+
+`CfgWebKeyMap` 支持多套命名按键方案和端口自由分配：
+
+- **数据模型**: `CfgWebKeyMap.Profiles`（`List<CfgKeyProfile>`，每项含 `Name`+`KeyMap`）+ `PortProfileAssignment`（`int[4]`，端口→方案索引）
+- **构造默认**: `Profiles` 初始为空，由 `ConfigurationService.EnsureDefaultWebKeyMap()` 填充 "默认" 方案
+- **UI 入口**: 
+  - Settings 页面 → "按键方案" 标签 → `InputConfigPanel.razor`（方案管理 + 键位编辑 + 端口分配三区域）
+  - 模拟器桌面端 → ControlBar 内 `nes-select-sm` 下拉框（单机）/ ControlBar 弹窗按钮（单机 `KeyProfileModal.razor`）
+  - 联机 → `PlayerList.razor` 底部 "我的按键" 下拉（仅非观战者可见）
+- **JS 多端口**: `emulatorInput.js` 使用 `portFlags[4]` 替代单一 `currentFlags`，`setKeyProfiles(profilesJson, assignmentJson)` + `setPortAssignment(json)` 独立更新
+- **联机防篡改**: `OnInputChangeCombined(raw0~raw3)` 中仅取 `mySlot` 端口的 flags 发送，其余丢弃
+- **单机多P**: `NESHostService.LoadRomAsync` 根据活跃端口数自动判断 `fourPlayer`（≥2 个不同方案 → `true`）
+- **联机槽位重分配**: 房主在 `PlayerList` 中通过 `<select>` 下拉框移动/交换玩家 NES 端口 → `MultiplayerHub.ReassignSlot` → `RoomService.ReassignSlotAsync`（命令队列串行，占用则交换）
+- **CSS**: `app.css` 中 `.pl-slot-select`、`.pl-profile-dropdown`、`.nes-select-sm` 遵循 NES 复古风格
+
+### SSR 安全模式
+
+Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下模式：
+
+- **页面级**: `OnInitializedAsync` 中的 JS 调用包裹 `try/catch(InvalidOperationException)`，交互式渲染后 `OnAfterRenderAsync(firstRender)` 补拉数据（参考 `Lobby.razor`）
+- **组件级**: 所有 JS 互操作调用方（如 `OnMyProfileChanged`→`JS.InvokeVoidAsync`）用 `try/catch(Exception)` 守卫
+- **Hub 方法**: 除 `CreateRoom`/`JoinRoom`/`LeaveRoom` 外，其余方法用 `TryGetActorRoom` 替代 `GetActorRoom`——重连窗口期内静默返回而非抛异常导致 Circuit 崩溃
+
 ### UI 设计系统（NES 复古像素风）
 
 所有弹窗和面板遵循 NES CRT 显示器隐喻：
@@ -363,7 +387,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 
 **初始化顺序：** `CoreIntegrationExtensions.InitializeNesCore()`：① `Debuger.Setup` → ② `LoadConfig` → ③ `Supporter.Setup` → ④ 创建 data 子目录 → ⑤ 存档迁移 `MigrateFromFlatFormat()`
 
-**PPU 像素格式：** `GetScreenPtr()` 返回 `uint*`（调色板索引 0-63），`ConvertFrameBuffer()` 裁剪 272×240→256×224，通过 `NESPalette.GetColor()` 查表转 RGBA。
+**PPU 像素格式 & 统一帧管线：** `GetScreenPtr()` 返回 `uint*`（6-bit 调色板索引 0-63）。`ConvertFrameBuffer()` 裁剪 272×240→256×224，通过 `NESPalette.GetColor()` 查表生成 RGBA `_frameBuffer`(229KB)，供 `GetFramePixels()`（缩略图/存档用）。同时 `EncodeRle()` 将调色板索引经 `Rle16Encoder.Encode` 压缩为 RLE16 格式（典型 200-2000 字节），通过 `OnFrameReady` 事件发送给单机 Blazor Circuit 和联机 SignalR。JS 端 `renderNesRle` 统一解码+查表渲染到 Canvas。
 
 **存档路径常量：** `SaveStateService` 内部 `GetStateRomDir(userName, romId)` → `data/state/{userName}/{romId}/`；`GetUserSaveDir(userName)` → `data/save/{userName}/`。
 
@@ -435,8 +459,9 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 |------|------|
 | 单机/联机统一界面 | ✅ 已完成：`Emulator.razor` + `EmulatorPageBase` 基类 + 桌面/移动布局分离 |
 | 联机架构 | ✅ 已完成：JS SignalR 客户端 + SessionStorage 重连 + MessagePack 协议 + 安全票据 |
+| 帧传输 | ✅ 已完成：RLE16 统一帧管线（单机+联机共用 renderNesRle），无损画质，200-2000字节/帧 |
 | Phase 5 待实现 | Rewind、速度模式(50%/200%)、PAL/NTSC 切换、4P 适配器、FDS/NSF 支持、录像回放、观战模式、房主迁移 |
-| 测试 | `YXS-NES-Blazor.Tests` 含 470 项测试（42 文件），覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
+| 测试 | `YXS-NES-Blazor.Tests` 含 512 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
 | CI/CD | `.github/workflows/` 目录存在但为空 |
 | 代码风格 | 无 `.editorconfig`（不强制编码风格规范） |
 

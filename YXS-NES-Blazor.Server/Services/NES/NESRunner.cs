@@ -31,6 +31,9 @@ public class NESRunner : IDisposable
     /// <summary>全局构造锁（静态），保护 NES 构造期间的 CurrentRomId 桥接状态。internal 供测试编排构造并发。</summary>
     internal static readonly SemaphoreSlim s_createLock = new(1, 1);
 
+    /// <summary>是否启用四人模式（供测试和诊断观察）</summary>
+    internal bool FourPlayer => _fourPlayer;
+
     // === 反射缓存 ===
     private static readonly MethodInfo? s_setVideoModeMethod =
         typeof(NesCore).GetMethod("SetVideoMode", BindingFlags.Instance | BindingFlags.NonPublic);

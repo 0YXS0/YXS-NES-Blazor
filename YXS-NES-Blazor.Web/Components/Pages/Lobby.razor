@@ -288,15 +288,36 @@
     private int _newMaxPlayers = 2;
     private bool _isPrivateRoom;
     private List<RoomListItem> _allRooms = new();
+    private bool _roomListLoaded;
     private List<RoomListItem> _filteredRooms = new();
     private List<RomFileInfo> _romList = new();
 
     protected override async Task OnInitializedAsync()
     {
         Multiplayer.RoomListUpdated += OnRoomListUpdated;
-        _allRooms = (await Multiplayer.GetRoomListAsync()).ToList();
         _romList = RomStorage.GetRomList();
-        ApplyFilter();
+        // SSR 阶段 JS 不可用，静默跳过；交互式渲染后 OnAfterRenderAsync 重新拉取
+        try
+        {
+            _allRooms = (await Multiplayer.GetRoomListAsync()).ToList();
+            ApplyFilter();
+            _roomListLoaded = true;
+        }
+        catch (InvalidOperationException)
+        {
+            // SSR 预渲染期间 JS 互操作不可用
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_roomListLoaded)
+        {
+            _allRooms = (await Multiplayer.GetRoomListAsync()).ToList();
+            ApplyFilter();
+            _roomListLoaded = true;
+            StateHasChanged();
+        }
     }
 
     private void ApplyFilter()

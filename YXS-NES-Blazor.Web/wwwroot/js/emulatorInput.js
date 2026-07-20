@@ -15,14 +15,17 @@ const defaultKeyMap = {
     'ArrowRight': 'RIGHT', 'KeyD': 'RIGHT', 'Numpad6': 'RIGHT',
     'KeyK': 'A', 'KeyX': 'A',
     'KeyJ': 'B', 'KeyZ': 'B',
-    'Enter': 'START', 'NumpadEnter': 'START', 'ShiftRight': 'START',
+    'Enter': 'START', 'NumpadEnter': 'START',
     'ShiftLeft': 'SELECT', 'ShiftRight': 'SELECT'
 };
 
-// 当前生效的键位映射（初始为默认映射的副本，可通过 setKeyMap 动态替换）
-let currentKeyMap = Object.assign({}, defaultKeyMap);
-
-let currentFlags = 0;
+// 当前生效的按键方案列表和端口分配
+// currentProfiles: [{ name, map: { code→buttonName } }]
+// portAssignment[4]: 每个端口对应的 profile 索引
+// portFlags[4]: 每个端口的 NES 输入标志位
+let currentProfiles = [];
+let portAssignment = [0, 0, 0, 0];
+let portFlags = [0, 0, 0, 0];
 let dotNetRef = null;
 
 /// <summary>
@@ -32,27 +35,60 @@ let dotNetRef = null;
 /// JSON 字符串，格式：{ "UP": "ArrowUp", "DOWN": "ArrowDown", ... }
 /// NES 按钮名 → KeyboardEvent.code 的正向映射。
 /// </param>
-window.setKeyMap = function (keyMapJson) {
+window.setKeyProfiles = function (keyProfilesJson) {
     try {
-        var map = JSON.parse(keyMapJson);
-        // 反转为 KeyboardEvent.code → NES 按钮名（与 defaultKeyMap 格式一致）
-        var newMap = {};
-        for (var nesButton in map) {
-            if (map.hasOwnProperty(nesButton)) {
-                newMap[map[nesButton]] = nesButton;
-            }
-        }
-        // 反转映射后，自动补充 Numpad 键位别名（物理上相同的按键，不同 code）
-        if (newMap['Enter']) newMap['NumpadEnter'] = newMap['Enter'];
-        if (newMap['ArrowUp']) newMap['Numpad8'] = 'UP';
-        if (newMap['ArrowDown']) newMap['Numpad2'] = 'DOWN';
-        if (newMap['ArrowLeft']) newMap['Numpad4'] = 'LEFT';
-        if (newMap['ArrowRight']) newMap['Numpad6'] = 'RIGHT';
+        var data = JSON.parse(keyProfilesJson);
+        var profiles = data.profiles || [];
+        var assignment = data.portAssignment || [0, 0, 0, 0];
 
-        currentKeyMap = newMap;
+        // 补齐 portAssignment 长度为 4
+        while (assignment.length < 4) assignment.push(0);
+
+        // 将每个方案的 keyMap（NES按钮名→code）反转为 code→NES按钮名
+        var newProfiles = [];
+        for (var p = 0; p < profiles.length; p++) {
+            var fwd = profiles[p].keyMap || profiles[p].KeyMap || {};
+            var inv = {};
+            for (var btn in fwd) {
+                if (fwd.hasOwnProperty(btn)) {
+                    inv[fwd[btn]] = btn;
+                }
+            }
+            // 自动补充 Numpad 键位别名
+            if (inv['Enter']) inv['NumpadEnter'] = inv['Enter'];
+            if (inv['ArrowUp']) inv['Numpad8'] = 'UP';
+            if (inv['ArrowDown']) inv['Numpad2'] = 'DOWN';
+            if (inv['ArrowLeft']) inv['Numpad4'] = 'LEFT';
+            if (inv['ArrowRight']) inv['Numpad6'] = 'RIGHT';
+
+            newProfiles.push({ name: profiles[p].name || profiles[p].Name || ('Profile ' + p), map: inv });
+        }
+
+        // 至少保证一个默认方案
+        if (newProfiles.length === 0) {
+            newProfiles.push({ name: 'Default', map: Object.assign({}, defaultKeyMap) });
+        }
+
+        currentProfiles = newProfiles;
+        portAssignment = assignment;
     } catch (e) {
-        // 解析失败时回退到默认映射
-        currentKeyMap = Object.assign({}, defaultKeyMap);
+        // 解析失败时回退到默认
+        currentProfiles = [{ name: 'Default', map: Object.assign({}, defaultKeyMap) }];
+        portAssignment = [0, 0, 0, 0];
+    }
+};
+
+/// <summary>
+/// 轻量更新端口分配（无需重新发送全部方案）。
+/// </summary>
+window.setPortAssignment = function (assignmentJson) {
+    try {
+        var arr = JSON.parse(assignmentJson);
+        while (arr.length < 4) arr.push(0);
+        if (arr.length > 4) arr = arr.slice(0, 4);
+        portAssignment = arr;
+    } catch (e) {
+        // 静默失败，保持现有分配
     }
 };
 
@@ -74,10 +110,19 @@ window.initNesInput = function (dotNetObjectRef) {
 
         const key = e.code;
 
-        // 游戏按键映射
-        const btn = currentKeyMap[key];
-        if (btn && NES_BUTTONS[btn]) {
-            currentFlags |= NES_BUTTONS[btn];
+        // 遍历所有端口，在各方案中查找按键映射
+        let matchedAny = false;
+        for (let i = 0; i < 4; i++) {
+            var profile = currentProfiles[portAssignment[i]];
+            if (profile && profile.map && profile.map[key]) {
+                var btn = profile.map[key];
+                if (NES_BUTTONS[btn]) {
+                    portFlags[i] |= NES_BUTTONS[btn];
+                    matchedAny = true;
+                }
+            }
+        }
+        if (matchedAny) {
             // ★ 用户手势上下文内恢复 AudioContext（移动端关键）
             if (window.tryResumeAudioSync) window.tryResumeAudioSync();
             e.preventDefault();
@@ -98,9 +143,15 @@ window.initNesInput = function (dotNetObjectRef) {
         }
 
         const key = e.code;
-        const btn = currentKeyMap[key];
-        if (btn && NES_BUTTONS[btn]) {
-            currentFlags &= ~NES_BUTTONS[btn];
+        // 遍历所有端口，清除匹配按键
+        for (let i = 0; i < 4; i++) {
+            var profile = currentProfiles[portAssignment[i]];
+            if (profile && profile.map && profile.map[key]) {
+                var btn = profile.map[key];
+                if (NES_BUTTONS[btn]) {
+                    portFlags[i] &= ~NES_BUTTONS[btn];
+                }
+            }
         }
 
     });
@@ -121,17 +172,17 @@ window.startGamepadPolling = function () {
         for (const gp of gamepads) {
             if (!gp) continue;
             // D-Pad (axes)
-            if (gp.axes[0] < -0.5) currentFlags |= NES_BUTTONS.LEFT;
-            else if (gp.axes[0] > 0.5) currentFlags |= NES_BUTTONS.RIGHT;
-            else { currentFlags &= ~NES_BUTTONS.LEFT; currentFlags &= ~NES_BUTTONS.RIGHT; }
-            if (gp.axes[1] < -0.5) currentFlags |= NES_BUTTONS.UP;
-            else if (gp.axes[1] > 0.5) currentFlags |= NES_BUTTONS.DOWN;
-            else { currentFlags &= ~NES_BUTTONS.UP; currentFlags &= ~NES_BUTTONS.DOWN; }
+            if (gp.axes[0] < -0.5) portFlags[0] |= NES_BUTTONS.LEFT;
+            else if (gp.axes[0] > 0.5) portFlags[0] |= NES_BUTTONS.RIGHT;
+            else { portFlags[0] &= ~NES_BUTTONS.LEFT; portFlags[0] &= ~NES_BUTTONS.RIGHT; }
+            if (gp.axes[1] < -0.5) portFlags[0] |= NES_BUTTONS.UP;
+            else if (gp.axes[1] > 0.5) portFlags[0] |= NES_BUTTONS.DOWN;
+            else { portFlags[0] &= ~NES_BUTTONS.UP; portFlags[0] &= ~NES_BUTTONS.DOWN; }
             // Face buttons
-            if (gp.buttons[0] && gp.buttons[0].pressed) currentFlags |= NES_BUTTONS.A; else currentFlags &= ~NES_BUTTONS.A;
-            if (gp.buttons[1] && gp.buttons[1].pressed) currentFlags |= NES_BUTTONS.B; else currentFlags &= ~NES_BUTTONS.B;
-            if (gp.buttons[8] && gp.buttons[8].pressed) currentFlags |= NES_BUTTONS.SELECT; else currentFlags &= ~NES_BUTTONS.SELECT;
-            if (gp.buttons[9] && gp.buttons[9].pressed) currentFlags |= NES_BUTTONS.START; else currentFlags &= ~NES_BUTTONS.START;
+            if (gp.buttons[0] && gp.buttons[0].pressed) portFlags[0] |= NES_BUTTONS.A; else portFlags[0] &= ~NES_BUTTONS.A;
+            if (gp.buttons[1] && gp.buttons[1].pressed) portFlags[0] |= NES_BUTTONS.B; else portFlags[0] &= ~NES_BUTTONS.B;
+            if (gp.buttons[8] && gp.buttons[8].pressed) portFlags[0] |= NES_BUTTONS.SELECT; else portFlags[0] &= ~NES_BUTTONS.SELECT;
+            if (gp.buttons[9] && gp.buttons[9].pressed) portFlags[0] |= NES_BUTTONS.START; else portFlags[0] &= ~NES_BUTTONS.START;
         }
     }, 50);
 };
@@ -144,7 +195,7 @@ window.stopGamepadPolling = function () {
 };
 
 window.getCurrentInputFlags = function () {
-    return currentFlags;
+    return portFlags[0];
 };
 
 // 输入推送循环：状态变化立即发送，并以 20Hz 心跳重发完整状态。
@@ -153,18 +204,22 @@ let inputPushRunning = false;
 window.startInputPush = function () {
     if (inputPushRunning) return;
     inputPushRunning = true;
-    let lastFlags = 0;
+    let lastFlags = [0, 0, 0, 0];
     let lastSentAt = 0;
     function push() {
         if (!inputPushRunning) return;
         const now = performance.now();
-        if ((currentFlags !== lastFlags || now - lastSentAt >= 50) && dotNetRef) {
+        let changed = false;
+        for (let i = 0; i < 4; i++) {
+            if (portFlags[i] !== lastFlags[i]) { changed = true; break; }
+        }
+        if ((changed || now - lastSentAt >= 50) && dotNetRef) {
             // fire-and-forget：不 await，避免在 rAF 循环中产生并发调用风暴
-            dotNetRef.invokeMethodAsync('OnInputChange', currentFlags)
+            dotNetRef.invokeMethodAsync('OnInputChangeCombined', portFlags[0], portFlags[1], portFlags[2], portFlags[3])
                 .catch(function () {
                     // dotNetRef 可能在 Blazor 电路重连后过期，静默处理
                 });
-            lastFlags = currentFlags;
+            lastFlags = [portFlags[0], portFlags[1], portFlags[2], portFlags[3]];
             lastSentAt = now;
         }
         requestAnimationFrame(push);
@@ -179,7 +234,7 @@ window.stopInputPush = function () {
 // ================================================================
 //  虚拟手柄触摸事件 — document 级事件委托 + pointer capture
 //  使用 pointerId 映射表支持多指同时操作，消除 Blazor SignalR 往返
-//  currentFlags 由 startInputPush rAF 循环自动同步到服务端
+//  portFlags[0] 由 startInputPush rAF 循环自动同步到服务端
 // ================================================================
 
 /** 按 pointerId 追踪每个活动触点的状态 */
@@ -201,7 +256,7 @@ window.initVirtualGamepad = function () {
         if (!nesBtn || !NES_BUTTONS[nesBtn]) return;
 
         // 位或 — 同一按钮被多指按下时安全（no-op）
-        currentFlags |= NES_BUTTONS[nesBtn];
+        portFlags[0] |= NES_BUTTONS[nesBtn];
         btn.classList.add('pressed');
 
         // ★ 用户手势上下文内恢复 AudioContext（移动端无声的根本原因）
@@ -222,7 +277,7 @@ window.initVirtualGamepad = function () {
         var info = activePointers.get(e.pointerId);
         if (!info) return;  // 不是虚拟手柄触点
 
-        currentFlags &= ~NES_BUTTONS[info.nesButton];
+        portFlags[0] &= ~NES_BUTTONS[info.nesButton];
         info.element.classList.remove('pressed');
         activePointers.delete(e.pointerId);
         e.preventDefault();
@@ -233,7 +288,7 @@ window.initVirtualGamepad = function () {
         var info = activePointers.get(e.pointerId);
         if (!info) return;
 
-        currentFlags &= ~NES_BUTTONS[info.nesButton];
+        portFlags[0] &= ~NES_BUTTONS[info.nesButton];
         info.element.classList.remove('pressed');
         activePointers.delete(e.pointerId);
     }, { signal: sig });
@@ -243,7 +298,7 @@ window.initVirtualGamepad = function () {
         var info = activePointers.get(e.pointerId);
         if (!info) return;
 
-        currentFlags &= ~NES_BUTTONS[info.nesButton];
+        portFlags[0] &= ~NES_BUTTONS[info.nesButton];
         info.element.classList.remove('pressed');
         activePointers.delete(e.pointerId);
     }, { signal: sig });
