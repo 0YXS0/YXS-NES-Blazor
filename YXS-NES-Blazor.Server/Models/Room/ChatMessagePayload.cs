@@ -5,5 +5,5 @@ public sealed class ChatMessagePayload
     public string ParticipantId { get; set; } = "";
     public string Sender { get; set; } = "";
     public string Text { get; set; } = "";
-    public DateTime SentAt { get; set; } = DateTime.UtcNow;
+    public long SentAtUnixMs { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }

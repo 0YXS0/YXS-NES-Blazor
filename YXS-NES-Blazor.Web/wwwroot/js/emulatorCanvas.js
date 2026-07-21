@@ -217,3 +217,13 @@ window.downloadCanvasScreenshot = function (canvasId) {
         URL.revokeObjectURL(url);
     }, 'image/png');
 };
+
+// 从 Canvas 获取 RGBA 像素数据（联机存档缩略图用）
+window.getCanvasRgba = function (canvasId) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return null;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const imageData = ctx.getImageData(0, 0, 256, 224);
+    return new Uint8Array(imageData.data.buffer);
+};

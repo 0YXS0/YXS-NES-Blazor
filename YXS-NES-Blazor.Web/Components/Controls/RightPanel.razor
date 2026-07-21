@@ -4,32 +4,46 @@
 <div class="right-panel">
     @if (Mode == EmulatorMode.Multiplayer)
     {
-        @* ═══ 联机模式：双标签切换（玩家列表 | 聊天） ═══ *@
+        @* ═══ 联机模式：标签切换（玩家列表 | 存档[房主]） ═══ *@
         <div class="right-panel-tabs">
-            <button class="right-panel-tab @(_activeTab == "players" ? "active" : "")"
+            <button class="right-panel-tab @(_activeTab == PlayersTab ? "active" : "")"
                     @onclick="() => _activeTab = PlayersTab">
                 👥 玩家
             </button>
-            <button class="right-panel-tab @(_activeTab == "chat" ? "active" : "")"
-                    @onclick="() => _activeTab = ChatTab">
-                💬 聊天
-            </button>
+            @if (IsHost)
+            {
+                <button class="right-panel-tab @(_activeTab == SaveTab ? "active" : "")"
+                        @onclick="() => _activeTab = SaveTab">
+                    💾 存档
+                </button>
+            }
         </div>
 
         <div class="right-panel-content">
-            @if (_activeTab == PlayersTab)
+            @if (_activeTab == SaveTab && IsHost)
+            {
+                <SaveStatePanel RomId="@RomId"
+                                CurrentSlot="@CurrentSlot"
+                                Slots="@SaveSlots"
+                                OnSave="OnSave"
+                                OnLoad="OnLoad"
+                                OnSlotChange="OnSlotChange"
+                                OnDelete="OnDeleteSlot" />
+            }
+            else
             {
                 <PlayerList Players="@Players"
                             IsHost="@IsHost"
                             IsSpectator="@IsSpectator"
                             ProfileNames="@ProfileNames"
                             CurrentProfileIndex="@CurrentProfileIndex"
+                            MaxPlayers="@MaxPlayers"
+                            MyParticipantId="@MyParticipantId"
                             OnReassignSlot="@OnReassignSlot"
-                            OnMyProfileChanged="@OnMyProfileChanged" />
-            }
-            else
-            {
-                <ChatPanel Messages="@ChatMessages" OnSendMessage="OnSendMessage" />
+                            OnMyProfileChanged="@OnMyProfileChanged"
+                            OnKickPlayer="@OnKickPlayer"
+                            OnPromoteSpectator="@OnPromoteSpectator"
+                            OnDemotePlayer="@OnDemotePlayer" />
             }
         </div>
     }
@@ -69,12 +83,15 @@
     [Parameter] public bool IsSpectator { get; set; }
     [Parameter] public List<string> ProfileNames { get; set; } = new();
     [Parameter] public int CurrentProfileIndex { get; set; }
+    [Parameter] public int MaxPlayers { get; set; } = 4;
+    [Parameter] public string MyParticipantId { get; set; } = "";
     [Parameter] public EventCallback<(string ParticipantId, int NewSlotIndex)> OnReassignSlot { get; set; }
     [Parameter] public EventCallback<int> OnMyProfileChanged { get; set; }
-    [Parameter] public List<ChatMessage> ChatMessages { get; set; } = new();
-    [Parameter] public EventCallback<string> OnSendMessage { get; set; }
+    [Parameter] public EventCallback<string> OnKickPlayer { get; set; }
+    [Parameter] public EventCallback<string> OnPromoteSpectator { get; set; }
+    [Parameter] public EventCallback<string> OnDemotePlayer { get; set; }
 
     private const string PlayersTab = "players";
-    private const string ChatTab = "chat";
+    private const string SaveTab = "save";
     private string _activeTab = PlayersTab;
 }

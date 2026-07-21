@@ -89,8 +89,8 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal RoomInfo? _roomInfo;
     internal bool _isHost;
     internal List<PlayerSlot> _players = new();
+    internal bool _multiplayerInitLoading;
     internal string _roomId = "";
-    internal List<ChatMessage> _chatMessages = new();
 
     // ============================================================
     //  内部状态
@@ -273,7 +273,9 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             if (_mode == EmulatorMode.Multiplayer)
             {
                 // 联机模式：订阅独立 MultiplayerHub 客户端事件并加入房间
-                await InitMultiplayer();
+                _multiplayerInitLoading = true;
+                try { await InitMultiplayer(); }
+                finally { _multiplayerInitLoading = false; }
             }
             else
             {
@@ -297,9 +299,21 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 _saveSlots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, _lastLoadedRom);
             }
 
-            // URL ROM 参数加载（单机模式）
-            if (!string.IsNullOrEmpty(rom) && _mode != EmulatorMode.Multiplayer)
-                _ = LoadRom(rom);
+            // URL ROM 参数加载
+            if (!string.IsNullOrEmpty(rom))
+            {
+                try
+                {
+                    if (_mode == EmulatorMode.Multiplayer)
+                        await Multiplayer.ChangeGameAsync(rom);
+                    else
+                        await LoadRom(rom);
+                }
+                catch (Exception ex)
+                {
+                    _errorToast.Show("ROM 加载失败", ex.Message);
+                }
+            }
 
             try
             {
@@ -382,7 +396,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         Multiplayer.GamePaused += OnMultiplayerGamePaused;
         Multiplayer.GameResumed += OnMultiplayerGameResumed;
         Multiplayer.GameReset += OnMultiplayerGameReset;
-        Multiplayer.ChatMessageReceived += OnMultiplayerChatMessage;
         Multiplayer.Error += OnMultiplayerError;
 
         try
@@ -409,9 +422,10 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             _players = result.Room.Slots.ToList();
             _isHost = result.Room.HostParticipantId == _myParticipantId;
             _romId = result.Room.RomId ?? "";
+            if (!string.IsNullOrEmpty(result.Room.RomId))
+                _romInfo = RomStorage.ParseRomHeader(result.Room.RomId);
             _isRomLoaded = result.Room.State is RoomState.Starting or RoomState.Playing or RoomState.Paused;
             _isPaused = result.Room.State == RoomState.Paused;
-            _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"加入了房间 \"{result.Room.RoomName}\"", Time = DateTime.Now.ToString("HH:mm") });
             StateHasChanged();
         }
         catch (Exception ex)
@@ -442,14 +456,12 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         Multiplayer.GamePaused -= OnMultiplayerGamePaused;
         Multiplayer.GameResumed -= OnMultiplayerGameResumed;
         Multiplayer.GameReset -= OnMultiplayerGameReset;
-        Multiplayer.ChatMessageReceived -= OnMultiplayerChatMessage;
         Multiplayer.Error -= OnMultiplayerError;
     }
 
     internal async Task LeaveRoom()
     {
         await CleanupMultiplayer();
-        _chatMessages.Clear();
         _players.Clear();
         _roomInfo = null;
         _roomId = "";
@@ -499,7 +511,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     {
         if (_mode != EmulatorMode.Multiplayer) return Task.CompletedTask;
         _players = _roomInfo?.Slots.ToList() ?? _players;
-        _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"{player.Nickname} 加入了房间", Time = DateTime.Now.ToString("HH:mm") });
         return InvokeAsync(StateHasChanged);
     }
 
@@ -512,23 +523,25 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal Task OnMultiplayerRoomUpdated(RoomInfo info)
     {
         if (info.RoomId != _roomId) return Task.CompletedTask;
+        var romIdChanged = info.RomId != null && info.RomId != _romId;
         _roomInfo = info;
         _players = info.Slots.ToList();
         _isHost = info.HostParticipantId == _myParticipantId;
         _romId = info.RomId ?? _romId;
+        // RomId 变化时同步解析 ROM 信息，确保游戏名称在标题栏/ControlBar 中正确显示
+        if (romIdChanged)
+            _romInfo = RomStorage.ParseRomHeader(info.RomId!);
         return InvokeAsync(StateHasChanged);
     }
 
     internal Task OnMultiplayerHostChanged(string newHostParticipantId)
     {
         _isHost = newHostParticipantId == _myParticipantId;
-        _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = "房主已变更", Time = DateTime.Now.ToString("HH:mm") });
         return InvokeAsync(StateHasChanged);
     }
 
     internal Task OnMultiplayerRoomClosed(string reason)
     {
-        _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = $"房间已关闭: {reason}", Time = DateTime.Now.ToString("HH:mm") });
         return LeaveRoom();
     }
 
@@ -542,9 +555,12 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     {
         _isRomLoaded = true;
         _isPaused = false;
-        _romInfo = _roomInfo?.RomId != null ? RomStorage.ParseRomHeader(_roomInfo.RomId) : null;
+        // _romInfo 由紧随其后的 RoomUpdated 处理；仅在 _roomInfo 已是最新时提前设置
+        if (_roomInfo?.RomId != null && _romId != _roomInfo.RomId)
+            _romInfo = RomStorage.ParseRomHeader(_roomInfo.RomId);
+        else if (_romInfo == null && !string.IsNullOrEmpty(_romId))
+            _romInfo = RomStorage.ParseRomHeader(_romId);
         _canvasReady = false;
-        _chatMessages.Add(new ChatMessage { Sender = "SYS", Text = "游戏已开始!", Time = DateTime.Now.ToString("HH:mm") });
         return InvokeAsync(StateHasChanged);
     }
 
@@ -570,13 +586,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     internal Task OnMultiplayerChatMessage(ChatMessagePayload message)
     {
-        _chatMessages.Add(new ChatMessage
-        {
-            Sender = message.Sender,
-            Text = message.Text,
-            Time = message.SentAt.ToLocalTime().ToString("HH:mm")
-        });
-        return InvokeAsync(StateHasChanged);
+        return Task.CompletedTask;
     }
 
     internal Task OnMultiplayerError(string message)
@@ -593,13 +603,68 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     {
         if (_mode == EmulatorMode.Multiplayer)
         {
-            // 联机模式：只有房主可切换 ROM
-            if (!_isHost) return;
-            await Multiplayer.ChangeGameAsync(romId);
+            // 联机模式：只有房主可切换 ROM，初始化完成前阻止点击
+            if (_multiplayerInitLoading) return;
+            if (!_isHost)
+            {
+                _errorToast.Show("非房主", "只有房主才能切换游戏");
+                return;
+            }
+            try
+            {
+                await Multiplayer.ChangeGameAsync(romId);
+            }
+            catch (Exception ex)
+            {
+                _errorToast.Show("切换游戏失败", ex.Message);
+            }
         }
         else
         {
             await LoadRom(romId);
+        }
+    }
+
+    // ============================================================
+    //  联机管理（踢人 / 提升观战者）
+    // ============================================================
+
+    internal async Task HandleKickPlayer(string targetParticipantId)
+    {
+        if (!_isHost) return;
+        try
+        {
+            await Multiplayer.KickPlayerAsync(targetParticipantId);
+        }
+        catch (Exception ex)
+        {
+            _errorToast.Show("踢出玩家失败", ex.Message);
+        }
+    }
+
+    internal async Task HandlePromoteSpectator(string targetParticipantId)
+    {
+        if (!_isHost) return;
+        try
+        {
+            await Multiplayer.PromoteSpectatorAsync(targetParticipantId);
+        }
+        catch (Exception ex)
+        {
+            _errorToast.Show("提升玩家失败", ex.Message);
+        }
+    }
+
+    internal async Task HandleDemotePlayer(string targetParticipantId)
+    {
+        if (!_isHost) return;
+        try
+        {
+            await Multiplayer.DemotePlayerAsync(targetParticipantId);
+        }
+        catch (Exception ex)
+        {
+            _errorToast.Show("降级玩家失败", ex.Message);
         }
     }
 
@@ -853,7 +918,10 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             }
             if (data != null)
             {
-                var frameForThumb = NesHost.GetCurrentFramePixels();
+                // 联机时 NES 在服务端运行，需从浏览器 Canvas 捕获像素生成缩略图
+                byte[]? frameForThumb = _mode == EmulatorMode.Multiplayer
+                    ? await JS.InvokeAsync<byte[]?>("getCanvasRgba", "nes-canvas")
+                    : NesHost.GetCurrentFramePixels();
                 string? thumb = GenerateThumbnail(frameForThumb);
                 var userName = UserService.CurrentUserName;
                 SaveStateService.SaveToSlot(userName, _romId, _currentSlot, data,

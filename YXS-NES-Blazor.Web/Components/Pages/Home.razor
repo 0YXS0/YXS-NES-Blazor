@@ -1,5 +1,6 @@
 @page "/"
 @rendermode InteractiveServer
+@using YXS_NES_Blazor.Web.Services.Multiplayer
 
 <PageTitle>首页 - YXS-NES</PageTitle>
 
@@ -96,9 +97,9 @@
             <div class="home-room-input">
                 <input type="text" class="home-input" placeholder="房间号"
                        @bind="_roomCode" @onkeydown="OnRoomCodeKeyDown"
-                       maxlength="16" autocomplete="off" />
+                       maxlength="6" autocomplete="off" />
                 <button class="home-btn home-btn-primary"
-                        @onclick="JoinRoom" disabled="@string.IsNullOrWhiteSpace(_roomCode)">
+                        @onclick="JoinRoom" disabled="@(string.IsNullOrWhiteSpace(_roomCode) || _isJoining)">
                     加入
                 </button>
             </div>
@@ -126,11 +127,13 @@
     [Inject] private IRomStorageService RomStorage { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IMultiplayerClientService Multiplayer { get; set; } = default!;
 
     private InputFile? _fileInput;
     private bool _isDragOver;
     private bool _isUploading;
     private string _roomCode = "";
+    private bool _isJoining;
     private string? _errorMessage;
     private List<RomFileInfo> _recentRoms = new();
 
@@ -198,15 +201,31 @@
 
     private void LoadRomAndPlay(string romId) => Nav.NavigateTo($"/emulator?rom={romId}");
 
-    private void JoinRoom()
+    private async Task JoinRoom()
     {
-        if (!string.IsNullOrWhiteSpace(_roomCode))
+        if (string.IsNullOrWhiteSpace(_roomCode) || _isJoining) return;
+        _isJoining = true;
+        _errorMessage = null;
+        StateHasChanged();
+        try
+        {
+            await Multiplayer.JoinRoomAsync(_roomCode);
             Nav.NavigateTo($"/emulator?room={Uri.EscapeDataString(_roomCode)}");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+            StateHasChanged();
+        }
+        finally
+        {
+            _isJoining = false;
+        }
     }
 
     private async Task OnRoomCodeKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key == "Enter") JoinRoom();
+        if (e.Key == "Enter") await JoinRoom();
     }
 
 }

@@ -16,7 +16,7 @@
                 <span class="mobile-game-title">@(Base._romInfo?.GameName ?? "")</span>
                 @if (Base._mode == EmulatorMode.Multiplayer)
                 {
-                    <span class="mobile-room-badge">👥 @(Base._players.Count)/4</span>
+                    <span class="mobile-room-badge">👥 @(Base._players.Count(p => p.Role != PlayerRole.Spectator))/@(Base._roomInfo?.MaxPlayers ?? 2)</span>
                 }
             }
             else
@@ -31,7 +31,7 @@
             @if (Base._isRomLoaded)
             {
                 <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
-                           AspectRatio="@Base._aspectRatio" OnFullscreen="Base.ToggleFullscreen" />
+                           AspectRatio="@Base._aspectRatio" />
                 <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
                 <VirtualGamepad Orientation="portrait" />
             }
@@ -85,7 +85,7 @@ else
                 @if (Base._isRomLoaded)
                 {
                     <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
-                               AspectRatio="@Base._aspectRatio" OnFullscreen="Base.ToggleFullscreen" />
+                               AspectRatio="@Base._aspectRatio" />
                     <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
                 }
                 else
@@ -160,10 +160,13 @@ else
                 IsSpectator="@Base.IsLocalSpectator"
                 ProfileNames="@Base.ProfileNames"
                 CurrentProfileIndex="@Base.CurrentProfileIndex"
+                MaxPlayers="@(Base._roomInfo?.MaxPlayers ?? 2)"
+                MyParticipantId="@Base._myParticipantId"
                 OnReassignSlot="Base.ReassignSlot"
                 OnMyProfileChanged="Base.OnMyProfileChanged"
-                ChatMessages="@Base._chatMessages"
-                OnSendMessage="Base.SendChat" />
+                OnKickPlayer="Base.HandleKickPlayer"
+                OnPromoteSpectator="Base.HandlePromoteSpectator"
+                OnDemotePlayer="Base.HandleDemotePlayer" />
 </MobileDrawer>
 
 @code {

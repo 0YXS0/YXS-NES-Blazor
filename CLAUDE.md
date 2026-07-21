@@ -112,19 +112,19 @@ dotnet test                                        # 运行所有测试
 
 | 控件 | 功能 |
 |------|------|
-| `NESCanvas` | 渲染 NES 帧画面（Canvas 2D，JS 互操作） |
+| `NESCanvas` | 渲染 NES 帧画面（Canvas 2D，JS 互操作；双击全屏已移除，仅保留单击） |
 | `VirtualGamepad` | 虚拟手柄触控输入——支持竖屏全手柄和横屏分体（D-Pad + A/B）两种模式 |
 | `SaveStatePanel` / `SaveThumbnail` | 存档卡片网格列表（10 项 CRT 缩略图 + 底部操作栏：存档/读档/删除）|
-| `ControlBar` | 桌面端模拟器控制栏（播放/暂停/复位/倍速等） |
-| `ControlBarMobile` | 移动端精简控制栏（暂停/截图/全屏/面板切换） |
+| `ControlBar` | 桌面端模拟器控制栏（播放/暂停/复位/倍速等；截图和全屏按钮已移除） |
+| `ControlBarMobile` | 移动端精简控制栏（暂停/全屏/面板切换；截图已移除） |
 | `MobileDrawer` | 移动端滑入式抽屉面板（左侧 ROM 列表/房间信息，右侧存档/玩家列表） |
 | `LeftPanel` | 左侧面板：单机=ROM列表，联机=房间信息+ROM列表 |
-| `RightPanel` | 右侧面板：单机=存档管理，联机=玩家列表+聊天（标签切换） |
+| `RightPanel` | 右侧面板：单机=存档管理，联机=玩家列表+存档[房主]（标签切换，聊天已移除） |
 | `RomList` / `RomUploader` | ROM 列表（全部/收藏/最近标签+搜索过滤）/ ROM 文件拖拽上传 |
 | `InputConfigPanel` / `EmulatorConfigPanel` | 控制器按键映射 / 模拟器参数配置面板 |
 | `VideoConfigPanel` / `AudioConfigPanel` | 视频/音频配置面板 |
 | `UserSelector` / `UserSettingsPanel` / `NavUserButton` | 用户切换 / PIN 管理 / 导航栏用户按钮 |
-| `PlayerList` / `ChatPanel` | 联机房间玩家列表与聊天 |
+| `PlayerList` | 联机房间玩家列表（含踢出/提升/降级按钮、槽位重分配下拉框） |
 | `FpsOverlay` / `ErrorToast` | FPS 实时叠加层 / 错误 Toast 提示 |
 | `RomInfoCard` | ROM 信息卡片展示 |
 
@@ -134,7 +134,7 @@ dotnet test                                        # 运行所有测试
 
 | 路径 | 用途 |
 |------|------|
-| `js/emulatorCanvas.js` | Canvas 像素渲染——`renderNesRle`(RLE16联机/单机)、`renderNesFrame`(RGBA截图/缩略图) |
+| `js/emulatorCanvas.js` | Canvas 像素渲染——`renderNesRle`(RLE16联机/单机)、`renderNesFrame`(RGBA截图/缩略图)、`getCanvasRgba`(联机存档缩略图Canvas捕获) |
 | `js/emulatorAudio.js` | Web Audio API 音频流 JS 互操作 |
 | `js/emulatorInput.js` | 键盘/手柄/虚拟手柄 + 多端口独立方案(`portFlags[4]`/`setKeyProfiles`/`setPortAssignment`) + 心跳推送 |
 | `js/multiplayerClient.js` | **联机 SignalR 客户端**——MessagePack 协议，SessionStorage 重连，帧/音频 JS 直接消费，`reassignSlot` 槽位重分配 |
@@ -217,7 +217,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **IRoomService / RoomService** (Singleton) — 房间 CRUD + `RunFrameLoop`
 - **INESInstanceManager / NESInstanceManager** (Singleton) — `ConcurrentDictionary<string, NESRunner>` 管理房间级 NESRunner
 - **GameRoom** — `internal sealed class GameRoom : IAsyncDisposable`，Actor 模型：`Channel<Func<ValueTask>>` 命令队列（容量512，SingleReader）串行化所有状态变更。`Dictionary<string, RoomParticipant> Participants`（替代 ConcurrentDictionary）、`PlayerInputState[4]`、`AsyncManualResetEvent PauseGate`（替代 ManualResetEventSlim）、`RawRoomFrame` 帧管道记录体、`RoomParticipant`（含 ReconnectTokenHash/LastChatAt）
-- **断线重连**：`MarkDisconnected`（标记 IsConnected=false，保留重连宽限期）→ `JoinRoomAsync` 断线恢复块→恢复原槽位+角色；30s 宽限期后 `PerformCleanup` 清理
+- **断线重连**：`MarkDisconnected`（标记 IsConnected=false，保留重连宽限期）→ `JoinRoomAsync` 断线恢复块→恢复原槽位+角色；120s 宽限期后 `PerformCleanup` 清理；`OriginalHostUserId` 确保原房主重连恢复 Host 角色
 
 **Web 层 (JS 客户端 + C# 控制面):**
 - **`multiplayerClient.js`** — 浏览器 IIFE 模块，管理 SignalR 连接生命周期：
@@ -237,8 +237,11 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 **关键机制：**
 - `_connToRoom`：ConcurrentDictionary，connectionId → roomId 映射
 - `_roomLocks`：每个房间一个 SemaphoreSlim，保护 Join/Leave/Kick
-- **房主回连**：Case 1（旧条目仍在 Players）+ Case 2（旧条目已清但无人是房主→自动提升）
-- **后台清理**：`PerformCleanup` (5min) 清理 DisconnectedAt > 30s 的幽灵条目
+- **房主回连**：Case 1（旧条目仍在 Players）+ Case 2（旧条目已清但 `OriginalHostUserId` 匹配→恢复Host）
+- **玩家管理**：房主可踢出玩家（`KickPlayer`）、将观战者提升为玩家（`PromoteSpectator`）、将玩家降级为观战者（`DemotePlayer`）。提升/降级时同步更新 SignalR 传输组（PlayerGroup ↔ SpectatorGroup）
+- **房间号格式**：`CreateRoomId()` 生成 6 位零填充数字（`000000`-`999999`），碰撞时重试最多 5 次
+- **联机存档**：房主在 RightPanel 可切换"💾 存档"标签，使用 `SaveStatePanel`；联机存档缩略图通过 JS `getCanvasRgba` 从浏览器 Canvas 捕获（因联机时 NES 运行在服务端，NesHost 已卸载）
+- **后台清理**：`PerformCleanup` (5min) 清理 DisconnectedAt > 120s 的幽灵条目
 - 联机存档：`data/rooms/{roomId}/state/{romId}/`，DestroyRoom 时 MigrateRoomSavesToUser
 - **Rle16Encoder** — 纯 C# RLE16 编码器（无外部依赖），联机帧压缩用
 
@@ -288,7 +291,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - `RoomService._connToRoom` 为 `ConcurrentDictionary<string, string>`（O(1) 连接→房间查找）
 - `GameRoom.Participants` 为普通 `Dictionary<string, RoomParticipant>` — 受命令队列保护，单线程访问
 - `RoomService._roomLocks` 已移除，改为 `GameRoom.EnqueueAsync()` Actor 模型串行化
-- **断线重连**：`MarkDisconnectedAsync`（标记 IsConnected=false）→ `JoinRoomAsync` 通过 `ReconnectToken`(SHA256 哈希) + 重连宽限期(30s)恢复原槽位
+- **断线重连**：`MarkDisconnectedAsync`（标记 IsConnected=false）→ `JoinRoomAsync` 通过 `ReconnectToken`(SHA256 哈希) + 重连宽限期(120s)恢复原槽位；`OriginalHostUserId` 确保原房主重连恢复 Host 角色
 
 ### 多实例隔离 ⚠️
 
@@ -440,8 +443,10 @@ Host.CreateDefaultBuilder().ConfigureWebHost(web => {
 ### 运行测试
 
 ```bash
-dotnet test                                          # 全量（~470 项，~2s）
+dotnet test                                          # 全量（~522 项，~2s）
 dotnet test --filter "FullyQualifiedName~NESHostService"   # 单类
+dotnet test --filter "FullyQualifiedName~GameRoomAuthorization" # 单类
+dotnet test --filter "test_name"                           # 单个方法
 dotnet test --filter "FullyQualifiedName~Integration"      # §10 集成测试（需 Kestrel）
 dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 ```
@@ -458,9 +463,9 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 | 维度 | 状态 |
 |------|------|
 | 单机/联机统一界面 | ✅ 已完成：`Emulator.razor` + `EmulatorPageBase` 基类 + 桌面/移动布局分离 |
-| 联机架构 | ✅ 已完成：JS SignalR 客户端 + SessionStorage 重连 + MessagePack 协议 + 安全票据 |
+| 联机架构 | ✅ 已完成：JS SignalR 客户端 + SessionStorage 重连 + MessagePack 协议 + 安全票据 + 房主恢复(OriginalHostUserId) + 玩家管理(踢出/提升/降级) + 联机存档(缩略图Canvas捕获) |
 | 帧传输 | ✅ 已完成：RLE16 统一帧管线（单机+联机共用 renderNesRle），无损画质，200-2000字节/帧 |
-| Phase 5 待实现 | Rewind、速度模式(50%/200%)、PAL/NTSC 切换、4P 适配器、FDS/NSF 支持、录像回放、观战模式、房主迁移 |
+| Phase 5 待实现 | Rewind、速度模式(50%/200%)、PAL/NTSC 切换、4P 适配器、FDS/NSF 支持、录像回放、房主迁移 |
 | 测试 | `YXS-NES-Blazor.Tests` 含 512 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
 | CI/CD | `.github/workflows/` 目录存在但为空 |
 | 代码风格 | 无 `.editorconfig`（不强制编码风格规范） |
@@ -479,6 +484,10 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 - **C# 端**: 添加 `[JsonConverter(typeof(JsonStringEnumConverter))]`（`RoomState`、`PlayerRole` 已添加）
 - **JS 端**: `multiplayerClient.js` 的 `normalizeEnumValues()` 将 MessagePack 整数转为 PascalCase 字符串（匹配 C# 枚举名）
 - 缺少任一侧都会导致反序列化失败
+
+### DateTime 序列化：MessagePack → JS Date → JSON 精度丢失
+
+`ChatMessagePayload.SentAtUnixMs` 使用 `long`（Unix 毫秒时间戳）替代 `DateTime`，避免 MessagePack (ms精度) → JS Date (ms精度) → JSON ISO 8601 → STJ 反序列化链路的精度丢失导致 `JSException`。
 
 ### Rle16Encoder 格式说明
 
@@ -499,3 +508,15 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 ### 联机模式 NESRunner 必须传 ILogger
 
 `NESInstanceManager.CreateAsync` 传 `new NESRunner(logger, supporter)`，不可传 null。否则 `Tick()` 中 APU/PPU 异常完全静默，运维无法诊断"有声音无画面"/"无声音"等问题。
+
+### 非 async Task 方法不能用 `return default`
+
+非 async 的 `Task<T>` 返回方法中，`return default` 返回 `null`（而非 `Task.FromResult<T>(null)`）。调用方 `await` null 会触发 `NullReferenceException`。正确写法：
+```csharp
+// 错误：return default; → 返回 null Task
+// 正确：return Task.FromResult<byte[]?>(null);
+```
+
+### JS→Blazor 字节数组传递必须用 Uint8Array
+
+Blazor JS 互操作无法将普通 JS 数组反序列化为 C# `byte[]`，会抛出 `JSON serialization is attempting to deserialize an unexpected byte array`。JS 端必须返回 `new Uint8Array(buffer)`，不能返回 `Array.from(typedArray)`。

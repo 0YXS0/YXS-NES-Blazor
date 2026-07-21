@@ -33,19 +33,6 @@
         }
     </div>
 
-    @* 快捷短语 — 功能键风格 *@
-    <div class="chat-quick">
-        @for (int i = 0; i < QuickPhrases.Length; i++)
-        {
-            var idx = i; // ★ 必须在 lambda 外捕获 i 的值，避免闭包引用导致 IndexOutOfRangeException
-            <button class="chat-fn-btn" @onclick="() => SendMessage(QuickPhrases[idx])"
-                    title="F@(idx + 1)">
-                <span class="fn-key">F@(idx + 1)</span>
-                <span class="fn-text">@QuickPhrases[idx]</span>
-            </button>
-        }
-    </div>
-
     @* 输入区 — 命令行提示符风格 *@
     <div class="chat-input-area">
         <span class="chat-prompt">&gt;</span>
@@ -71,9 +58,6 @@
 
     private string _inputText = "";
     private ElementReference _messagesContainer;
-
-    private static readonly string[] QuickPhrases =
-        { "准备好了", "开始吧!", "厉害!", "等等我", "再来一局", "GG" };
 
     private async Task SendMessage(string text)
     {

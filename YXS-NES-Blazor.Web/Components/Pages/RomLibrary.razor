@@ -1,5 +1,6 @@
 @page "/library"
 @rendermode InteractiveServer
+@using YXS_NES_Blazor.Web.Services.Multiplayer
 
 <PageTitle>游戏库 - YXS-NES</PageTitle>
 
@@ -283,6 +284,7 @@
 @code {
     [Inject] private IRomStorageService RomStorage { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IMultiplayerClientService Multiplayer { get; set; } = default!;
 
     private string _search = "";
     private string _sortBy = "time";
@@ -398,7 +400,13 @@
 
     private void PlayRom(RomFileInfo rom)
     {
-        if (rom.IsLoadable) Nav.NavigateTo($"/emulator?rom={rom.RomId}");
+        if (!rom.IsLoadable) return;
+        // 联机模式下携带 room 参数，避免丢失房间上下文
+        var roomId = Multiplayer.CurrentRoom?.RoomId;
+        var url = roomId is not null
+            ? $"/emulator?room={Uri.EscapeDataString(roomId)}&rom={rom.RomId}"
+            : $"/emulator?rom={rom.RomId}";
+        Nav.NavigateTo(url);
     }
 
     private static string GetRomTitle(RomFileInfo rom)

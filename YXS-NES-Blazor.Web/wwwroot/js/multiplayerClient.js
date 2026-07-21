@@ -191,6 +191,8 @@
         resetGame: () => invoke('ResetGame'),
         changeGame: romId => invoke('ChangeGame', romId),
         kickPlayer: id => invoke('KickPlayer', id),
+        promoteSpectator: id => invoke('PromoteSpectator', id),
+        demotePlayer: id => invoke('DemotePlayer', id),
         reassignSlot: (participantId, newSlotIndex) => invoke('ReassignSlot', participantId, newSlotIndex),
         sendChat: text => invoke('SendChat', text),
         renderPendingFrame: () => {

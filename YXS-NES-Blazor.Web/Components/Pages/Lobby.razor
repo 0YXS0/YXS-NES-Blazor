@@ -71,6 +71,16 @@
                                 </div>
                             </div>
 
+                            @* 房间详情（名称 + 房间号） *@
+                            <div class="lobby-room-details">
+                                <span class="lobby-room-name" title="@room.RoomName">
+                                    @room.RoomName
+                                </span>
+                                <span class="lobby-room-id">
+                                    房间号: @room.RoomId
+                                </span>
+                            </div>
+
                             @* 房间状态标签 *@
                             <div class="lobby-room-tags">
                                 @if (room.IsPlaying)
@@ -165,7 +175,7 @@
         <div class="lobby-roomcode">
             <input type="text" class="lobby-roomcode-input" placeholder="输入房间号"
                    @bind="_roomCode" @onkeydown="OnRoomCodeKeyDown"
-                   maxlength="16" autocomplete="off" />
+                   maxlength="6" autocomplete="off" />
             <button class="lobby-btn lobby-btn-join"
                     @onclick="() => JoinRoom(_roomCode)"
                     disabled="@string.IsNullOrWhiteSpace(_roomCode)">
@@ -325,7 +335,10 @@
         var query = _allRooms.AsEnumerable();
 
         if (!string.IsNullOrEmpty(_search))
-            query = query.Where(r => (r.GameName ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase));
+            query = query.Where(r =>
+                (r.GameName ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+                (r.RoomName ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+                r.RoomId.Contains(_search, StringComparison.OrdinalIgnoreCase));
 
         query = _statusFilter switch
         {

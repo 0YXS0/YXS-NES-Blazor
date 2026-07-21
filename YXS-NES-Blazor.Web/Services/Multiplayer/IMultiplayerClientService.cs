@@ -36,6 +36,8 @@ public interface IMultiplayerClientService : IAsyncDisposable
     Task ResetGameAsync(CancellationToken ct = default);
     Task ChangeGameAsync(string romId, CancellationToken ct = default);
     Task KickPlayerAsync(string participantId, CancellationToken ct = default);
+    Task PromoteSpectatorAsync(string participantId, CancellationToken ct = default);
+    Task DemotePlayerAsync(string participantId, CancellationToken ct = default);
     Task ReassignSlotAsync(string participantId, int newSlotIndex, CancellationToken ct = default);
     Task SendChatAsync(string text, CancellationToken ct = default);
     Task<byte[]?> RequestSaveStateAsync(CancellationToken ct = default);

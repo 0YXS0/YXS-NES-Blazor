@@ -41,6 +41,7 @@ internal sealed class GameRoom : IAsyncDisposable
     public string HostParticipantId { get; set; }
     public string HostUserName { get; set; }
     public string HostStorageKey { get; set; }
+    public string OriginalHostUserId { get; set; } = "";
 
     public Dictionary<string, RoomParticipant> Participants { get; } = new(StringComparer.Ordinal);
     public PlayerInputState[] InputStates { get; } = { new(), new(), new(), new() };
@@ -117,7 +118,7 @@ internal sealed class GameRoom : IAsyncDisposable
             CurrentPlayers = Volatile.Read(ref ConnectedPlayers),
             CurrentSpectators = Volatile.Read(ref ConnectedSpectators),
             IsPrivate = IsPrivate,
-            GameName = RomId,
+            GameName = null,  // 由 RoomService.UpdateSnapshot 通过 RomStorage 解析真实游戏名
             RomId = RomId,
             HostParticipantId = HostParticipantId,
             State = State,

@@ -1608,6 +1608,30 @@ h1:focus { outline: none; }
     font-weight: 500;
 }
 
+/* 房间详情（名称 + 房间号） */
+.lobby-room-details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+    flex-shrink: 1;
+}
+
+.lobby-room-name {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--nes-cream);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lobby-room-id {
+    font-size: 0.65rem;
+    color: #555;
+    font-family: 'Courier New', monospace;
+}
+
 /* 状态标签 */
 .lobby-room-tags {
     display: flex;
@@ -2172,6 +2196,11 @@ h1:focus { outline: none; }
 
     .lobby-room-game {
         min-width: 100%;
+    }
+
+    .lobby-room-details {
+        min-width: 100%;
+        order: 2;
     }
 
     .lobby-room-tags {

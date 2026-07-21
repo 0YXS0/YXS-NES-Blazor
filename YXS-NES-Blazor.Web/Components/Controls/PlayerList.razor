@@ -3,7 +3,7 @@
 <div class="player-list">
     @* 列表头 *@
     <div class="pl-header">
-        <h6 class="pl-title">CONTROLLER @Players.Count(p => p.IsConnected) / @Players.Count</h6>
+        <h6 class="pl-title">CONTROLLER @Players.Count(p => p.IsConnected && p.Role != PlayerRole.Spectator) / @MaxPlayers</h6>
         @if (IsHost)
         {
             <span class="pl-host-badge" title="你是房主">
@@ -78,12 +78,39 @@
                     var currentSlot = player.SlotIndex;
                     <select class="pl-slot-select" value="@currentSlot"
                             @onchange="(e) => OnSlotChanged(participantId, e)">
-                        @for (int s = 0; s < 4; s++)
+                        @for (int s = 0; s < MaxPlayers; s++)
                         {
                             var other = Players.FirstOrDefault(p => p.SlotIndex == s && p.ParticipantId != participantId);
                             <option value="@s">P@(s + 1)@(other != null ? $" ({other.Nickname ?? "P" + (s + 1)})" : "")</option>
                         }
                     </select>
+                }
+
+                @* 踢出按钮 — 仅房主可见，非房主行，非自己 *@
+                @if (IsHost && !isHost && participantId != MyParticipantId)
+                {
+                    <button class="pl-kick-btn" @onclick="() => OnKickPlayer.InvokeAsync(participantId)"
+                            title="踢出玩家" aria-label="踢出">
+                        ✕
+                    </button>
+                }
+
+                @* 降级按钮 — 仅房主可见，Guest行，非自己 *@
+                @if (IsHost && !isHost && !isSpectator && participantId != MyParticipantId)
+                {
+                    <button class="pl-demote-btn" @onclick="() => OnDemotePlayer.InvokeAsync(participantId)"
+                            title="降级为观战者" aria-label="降级">
+                        ↓ 降级
+                    </button>
+                }
+
+                @* 提升按钮 — 仅房主可见，观战者行，有空位 *@
+                @if (IsHost && isSpectator && Players.Count(p => p.Role != PlayerRole.Spectator) < MaxPlayers)
+                {
+                    <button class="pl-promote-btn" @onclick="() => OnPromoteSpectator.InvokeAsync(participantId)"
+                            title="提升为玩家" aria-label="提升">
+                        ↑ 提升
+                    </button>
                 }
             </div>
         }
@@ -129,8 +156,13 @@
     [Parameter] public bool IsSpectator { get; set; }
     [Parameter] public List<string> ProfileNames { get; set; } = new();
     [Parameter] public int CurrentProfileIndex { get; set; }
+    [Parameter] public int MaxPlayers { get; set; } = 4;
+    [Parameter] public string MyParticipantId { get; set; } = "";
     [Parameter] public EventCallback<(string ParticipantId, int NewSlotIndex)> OnReassignSlot { get; set; }
     [Parameter] public EventCallback<int> OnMyProfileChanged { get; set; }
+    [Parameter] public EventCallback<string> OnKickPlayer { get; set; }
+    [Parameter] public EventCallback<string> OnPromoteSpectator { get; set; }
+    [Parameter] public EventCallback<string> OnDemotePlayer { get; set; }
 
     private async Task OnSlotChanged(string participantId, ChangeEventArgs e)
     {

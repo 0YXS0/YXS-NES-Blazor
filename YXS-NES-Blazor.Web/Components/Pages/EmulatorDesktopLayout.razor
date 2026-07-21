@@ -16,7 +16,7 @@
             @if (Base._isRomLoaded)
             {
                 <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
-                           AspectRatio="@Base._aspectRatio" OnFullscreen="Base.ToggleFullscreen" />
+                           AspectRatio="@Base._aspectRatio" />
                 <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
             }
             else
@@ -51,10 +51,13 @@
                     IsSpectator="@Base.IsLocalSpectator"
                     ProfileNames="@Base.ProfileNames"
                     CurrentProfileIndex="@Base.CurrentProfileIndex"
+                    MaxPlayers="@(Base._roomInfo?.MaxPlayers ?? 2)"
+                    MyParticipantId="@Base._myParticipantId"
                     OnReassignSlot="Base.ReassignSlot"
                     OnMyProfileChanged="Base.OnMyProfileChanged"
-                    ChatMessages="@Base._chatMessages"
-                    OnSendMessage="Base.SendChat" />
+                    OnKickPlayer="Base.HandleKickPlayer"
+                    OnPromoteSpectator="Base.HandlePromoteSpectator"
+                    OnDemotePlayer="Base.HandleDemotePlayer" />
     </div>
 
     @* ════════════════════════════════════════════════

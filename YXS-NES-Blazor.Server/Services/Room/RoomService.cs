@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
+using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.SaveState;
 using YXS_NES_Blazor.Server.Utilities;
 
@@ -23,7 +24,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     private const int MaxSpectatorsPerRoom = 8;
     private const uint AllowedButtonMask = 0x1FF;
     private const int PasswordIterations = 120_000;
-    private static readonly TimeSpan ReconnectGrace = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ReconnectGrace = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan ReconnectTokenLifetime = TimeSpan.FromHours(12);
     private static readonly TimeSpan EmptyRoomTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan IdleWaitingRoomTimeout = TimeSpan.FromMinutes(30);
@@ -39,6 +40,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     private readonly IHubContext<MultiplayerHub, IMultiplayerClient> _hubContext;
     private readonly INESInstanceManager _nesInstanceManager;
     private readonly ISaveStateService _saveStateService;
+    private readonly IRomStorageService _romStorage;
     private readonly ILogger<RoomService> _logger;
     private Task? _cleanupTask;
 
@@ -46,11 +48,13 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         IHubContext<MultiplayerHub, IMultiplayerClient> hubContext,
         INESInstanceManager nesInstanceManager,
         ISaveStateService saveStateService,
+        IRomStorageService romStorage,
         ILogger<RoomService> logger)
     {
         _hubContext = hubContext;
         _nesInstanceManager = nesInstanceManager;
         _saveStateService = saveStateService;
+        _romStorage = romStorage;
         _logger = logger;
     }
 
@@ -93,7 +97,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 && _rooms.ContainsKey(existingRoomId))
                 throw new InvalidOperationException("当前用户已在另一个房间中");
 
-            var roomId = CreateRoomId();
+            string roomId;
             var participantId = Guid.NewGuid().ToString("N");
             var tokenPair = RoomParticipant.CreateReconnectToken();
             reconnectToken = tokenPair.Token;
@@ -110,24 +114,34 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 Role = PlayerRole.Host
             };
 
-            room = new GameRoom(
-                roomId,
-                request.RoomName.Trim(),
-                Math.Clamp(request.MaxPlayers, 2, 4),
-                MaxSpectatorsPerRoom,
-                participantId,
-                actor.UserName,
-                actor.UserName)
+            // 重试循环避免碰撞（6位数字最多100万组合，20个房间极低概率碰撞）
+            for (int retry = 0; ; retry++)
             {
-                RomId = string.IsNullOrWhiteSpace(request.RomId) ? null : request.RomId,
-                Password = request.IsPrivate ? HashPassword(request.Password!) : null
-            };
-            room.Participants.Add(participantId, host);
-            room.RefreshCounts();
-            room.Version++;
+                roomId = CreateRoomId();
+                room = new GameRoom(
+                    roomId,
+                    request.RoomName.Trim(),
+                    Math.Clamp(request.MaxPlayers, 2, 4),
+                    MaxSpectatorsPerRoom,
+                    participantId,
+                    actor.UserName,
+                    actor.UserName)
+                {
+                    RomId = string.IsNullOrWhiteSpace(request.RomId) ? null : request.RomId,
+                    Password = request.IsPrivate ? HashPassword(request.Password!) : null
+                };
+                room.Participants.Add(participantId, host);
+                room.OriginalHostUserId = actor.UserId;
+                room.RefreshCounts();
+                room.Version++;
 
-            if (!_rooms.TryAdd(roomId, room))
-                throw new InvalidOperationException("创建房间失败，请重试");
+                if (_rooms.TryAdd(roomId, room))
+                    break;
+                // 碰撞：释放废弃的 GameRoom 资源避免泄漏
+                _ = room.DisposeAsync();
+                if (retry >= 5)
+                    throw new InvalidOperationException("创建房间失败，请重试");
+            }
             _connectionToRoom[actor.ConnectionId] = roomId;
             _userToRoom[actor.UserId] = roomId;
             UpdateSnapshot(room);
@@ -253,7 +267,12 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 if (room.IsPrivate && !VerifyPassword(request.Password, room.Password!))
                     throw new InvalidOperationException("密码错误");
 
+                // 原房主重连恢复：若当前无在线房主，恢复 Host 角色
                 var role = room.State == RoomState.Waiting ? PlayerRole.Guest : PlayerRole.Spectator;
+                var restoreHost = actor.UserId == room.OriginalHostUserId
+                    && room.Participants.Values.All(p => p.Role != PlayerRole.Host || !p.IsConnected);
+                if (restoreHost)
+                    role = PlayerRole.Host;
                 int slotIndex;
                 if (role == PlayerRole.Spectator)
                 {
@@ -286,6 +305,12 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                     Role = role
                 };
                 room.Participants.Add(participantId, participant);
+                if (restoreHost)
+                {
+                    room.HostParticipantId = participantId;
+                    room.HostUserName = participant.UserName;
+                    room.HostStorageKey = participant.StorageKey;
+                }
                 if (slotIndex is >= 0 and < 4)
                     room.InputStates[slotIndex] = new PlayerInputState();
                 room.LastActiveAt = DateTime.UtcNow;
@@ -458,6 +483,102 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         var snapshot = UpdateSnapshot(room);
         await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
         await BroadcastRoomListUpdatedAsync();
+    }
+
+    public async Task PromoteSpectatorAsync(
+        MultiplayerActor actor,
+        string targetParticipantId,
+        CancellationToken ct = default)
+    {
+        if (!TryGetActorRoom(actor, out var room)) return;
+
+        var (success, connId) = await room.EnqueueAsync(() =>
+        {
+            var requestor = RequireParticipant(room, actor.ConnectionId);
+            RequireHost(room, requestor);
+
+            if (!room.Participants.TryGetValue(targetParticipantId, out var target))
+                throw new InvalidOperationException("目标玩家不存在");
+            if (target.Role != PlayerRole.Spectator)
+                throw new InvalidOperationException("目标玩家不是观战者");
+
+            var playerCount = room.Participants.Values.Count(p => p.Role != PlayerRole.Spectator);
+            if (playerCount >= room.MaxPlayers)
+                throw new InvalidOperationException("房间已满，无法提升观战者为玩家");
+
+            var usedSlots = room.Participants.Values
+                .Where(p => p.Role != PlayerRole.Spectator)
+                .Select(p => p.SlotIndex).ToHashSet();
+            var freeSlot = -1;
+            for (int i = 0; i < room.MaxPlayers; i++)
+            {
+                if (!usedSlots.Contains(i)) { freeSlot = i; break; }
+            }
+            if (freeSlot < 0)
+                throw new InvalidOperationException("没有可用槽位");
+
+            target.Role = PlayerRole.Guest;
+            target.SlotIndex = freeSlot;
+            room.InputStates[freeSlot] = new PlayerInputState();
+            room.RefreshCounts();
+            room.Version++;
+            return (true, target.ConnectionId);
+        }, ct);
+
+        if (success && connId is not null)
+        {
+            await _hubContext.Groups.RemoveFromGroupAsync(connId, room.SpectatorGroupName, ct);
+            await _hubContext.Groups.AddToGroupAsync(connId, room.PlayerGroupName, ct);
+        }
+        if (success)
+        {
+            var snapshot = UpdateSnapshot(room);
+            await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+            await BroadcastRoomListUpdatedAsync();
+        }
+    }
+
+    public async Task DemotePlayerAsync(
+        MultiplayerActor actor,
+        string targetParticipantId,
+        CancellationToken ct = default)
+    {
+        if (!TryGetActorRoom(actor, out var room)) return;
+
+        var (success, connId) = await room.EnqueueAsync(() =>
+        {
+            var requestor = RequireParticipant(room, actor.ConnectionId);
+            RequireHost(room, requestor);
+
+            if (!room.Participants.TryGetValue(targetParticipantId, out var target))
+                throw new InvalidOperationException("目标玩家不存在");
+            if (target.Role != PlayerRole.Guest)
+                throw new InvalidOperationException("只能降级普通玩家");
+            if (target.ParticipantId == room.HostParticipantId)
+                throw new InvalidOperationException("不能降级房主");
+
+            ClearInput(room, target);
+            var oldSlot = target.SlotIndex;
+            target.Role = PlayerRole.Spectator;
+            target.SlotIndex = 4;
+            if (oldSlot is >= 0 and < 4)
+                room.InputStates[oldSlot] = new PlayerInputState();
+            room.RefreshCounts();
+            room.Version++;
+            return (true, target.ConnectionId);
+        }, ct);
+
+        if (success && connId is not null)
+        {
+            await _hubContext.Groups.RemoveFromGroupAsync(connId, room.PlayerGroupName, ct);
+            await _hubContext.Groups.AddToGroupAsync(connId, room.SpectatorGroupName, ct);
+        }
+        if (success)
+        {
+            var snapshot = UpdateSnapshot(room);
+            await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+            await BroadcastRoomListUpdatedAsync();
+        }
     }
 
     public async Task ReassignSlotAsync(
@@ -699,13 +820,13 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             ParticipantId = participant.ParticipantId,
             Sender = participant.UserName,
             Text = text,
-            SentAt = DateTime.UtcNow
+            SentAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         });
     }
 
     public Task<byte[]?> GetRoomSaveStateAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
-        if (!TryGetActorRoom(actor, out var room)) return default;
+        if (!TryGetActorRoom(actor, out var room)) return Task.FromResult<byte[]?>(null);
         return room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -970,6 +1091,11 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     private RoomInfo UpdateSnapshot(GameRoom room)
     {
         var snapshot = room.CreateSnapshot();
+        if (!string.IsNullOrEmpty(room.RomId))
+        {
+            var romInfo = _romStorage.GetRomInfo(room.RomId);
+            snapshot.GameName = romInfo?.GameName ?? room.RomId;
+        }
         _snapshots[room.RoomId] = snapshot;
         return CloneSnapshot(snapshot);
     }
@@ -1141,7 +1267,11 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     }
 
     private static string CreateRoomId()
-        => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+    {
+        var bytes = RandomNumberGenerator.GetBytes(4);
+        var value = (uint)(bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24)) % 1_000_000;
+        return value.ToString("D6");
+    }
 
     public async ValueTask DisposeAsync()
     {
