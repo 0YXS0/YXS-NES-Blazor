@@ -1,7 +1,7 @@
 (function () {
     let connection = null, dotNetRef = null, fallbackToken = null;
     let currentRoom = null, participantId = null, reconnectToken = null, lastStatsAt = 0;
-    let pendingFrame = null;
+    let pendingFrame = null, latencyTimer = 0;
 
     const sessionKey = roomId => 'nes_mp_' + roomId;
     const notify = (method, ...args) => dotNetRef
@@ -164,6 +164,18 @@
             await connection.start();
             notify('OnConnectionStateChanged', true);
         }
+        // 启动延迟测量定时器（5s 间隔）
+        if (!latencyTimer) {
+            latencyTimer = setInterval(async () => {
+                if (!connection || connection.state !== signalR.HubConnectionState.Connected) return;
+                try {
+                    const start = performance.now();
+                    await connection.invoke('Ping', Date.now());
+                    const rtt = Math.round(performance.now() - start);
+                    try { await connection.send('ReportLatency', rtt); } catch {}
+                } catch {}
+            }, 5000);
+        }
     }
 
     window.multiplayerClient = {
@@ -172,10 +184,23 @@
         createRoom: async request => { const r = await invoke('CreateRoom', request); saveSession(r); return r; },
         joinRoom: async (roomId, password) => {
             const stored = loadSession(roomId);
-            const r = await invoke('JoinRoom', {
-                roomId: roomId, password: password || null,
-                reconnectToken: stored ? stored.reconnectToken : null
-            });
+            // 优先使用重连令牌恢复会话；失败则作为新参与者加入
+            let r;
+            try {
+                r = await invoke('JoinRoom', {
+                    roomId: roomId, password: password || null,
+                    reconnectToken: stored ? stored.reconnectToken : null
+                });
+            } catch (first) {
+                if (stored) {
+                    try {
+                        r = await invoke('JoinRoom', {
+                            roomId: roomId, password: password || null,
+                            reconnectToken: null
+                        });
+                    } catch { throw first; }
+                } else { throw first; }
+            }
             saveSession(r);
             return r;
         },
@@ -205,6 +230,7 @@
         applySaveState: data => invoke('ApplySaveState',
             data instanceof Uint8Array ? data : new Uint8Array(data)),
         dispose: async () => {
+            if (latencyTimer) { clearInterval(latencyTimer); latencyTimer = 0; }
             if (connection) await connection.stop();
             connection = null; dotNetRef = null; fallbackToken = null;
             currentRoom = null; participantId = null; reconnectToken = null;

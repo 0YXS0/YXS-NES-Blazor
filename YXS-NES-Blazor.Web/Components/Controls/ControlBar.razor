@@ -13,8 +13,8 @@
             </button>
             <button class="nes-ctrl-btn" @onclick="OnSoftReset"
                     title="软复位">↺</button>
-            <button class="nes-ctrl-btn" @onclick="OnHardReset"
-                    title="硬复位">↻</button>
+            <button class="nes-ctrl-btn" @onclick="OnKeyProfileClick"
+                    title="按键方案">🎮</button>
         </div>
 
         <span class="nes-ctrl-divider"></span>
@@ -48,43 +48,16 @@
         </select>
     </div>
 
+    @* 音量滑块 *@
     <div class="nes-ctrl-group">
-        <span class="nes-ctrl-label">比例</span>
-        <select class="nes-select" value="@AspectRatio"
-                @onchange="OnAspectRatioValueChanged">
-            <option value="8:7">8:7</option>
-            <option value="4:3">4:3</option>
-        </select>
+        <span class="nes-ctrl-label">音量</span>
+        <input type="range" min="0" max="100" value="@Volume"
+               @oninput="OnVolumeValueChanged"
+               class="volume-slider" />
+        <span class="volume-value">@Volume</span>
     </div>
 
     <span class="nes-ctrl-divider"></span>
-
-    @* 功能按钮组 *@
-    <div class="nes-ctrl-group">
-        @if (ShowKeyProfileButton)
-        {
-            <button class="nes-ctrl-btn" @onclick="OnKeyProfileClick"
-                    title="按键方案">🎮</button>
-        }
-        @if (ShowKeyProfileDropdown)
-        {
-            <select class="nes-select nes-select-sm" value="@CurrentProfileIndex"
-                    @onchange="OnProfileIndexChanged"
-                    title="按键方案">
-                @if (ProfileNames.Count == 0)
-                {
-                    <option value="0">默认方案</option>
-                }
-                else
-                {
-                    @for (int i = 0; i < ProfileNames.Count; i++)
-                    {
-                        <option value="@i">@ProfileNames[i]</option>
-                    }
-                }
-            </select>
-        }
-    </div>
 
     @* ROM 状态信息条（可通过 ShowRomInfo 控制显隐） *@
     @if (ShowRomInfo && !string.IsNullOrEmpty(RomName))
@@ -101,33 +74,20 @@
     [Parameter] public bool IsPaused { get; set; }
     [Parameter] public string SpeedMultiplier { get; set; } = "1";
     [Parameter] public string Scale { get; set; } = "0";
-    [Parameter] public string AspectRatio { get; set; } = "8:7";
     [Parameter] public string RomName { get; set; } = "";
     [Parameter] public int MapperNo { get; set; }
     [Parameter] public string Region { get; set; } = "";
     [Parameter] public bool IsHost { get; set; } = true;
     [Parameter] public bool ShowRomInfo { get; set; } = true;
 
-    [Parameter] public bool ShowKeyProfileButton { get; set; }
     [Parameter] public EventCallback OnKeyProfileClick { get; set; }
-    [Parameter] public bool ShowKeyProfileDropdown { get; set; }
-    [Parameter] public List<string> ProfileNames { get; set; } = new();
-    [Parameter] public int CurrentProfileIndex { get; set; }
-    [Parameter] public EventCallback<int> OnProfileChanged { get; set; }
     [Parameter] public EventCallback OnTogglePause { get; set; }
     [Parameter] public EventCallback OnSoftReset { get; set; }
-    [Parameter] public EventCallback OnHardReset { get; set; }
-    [Parameter] public EventCallback OnFullscreen { get; set; }
-    [Parameter] public EventCallback OnScreenshot { get; set; }
     [Parameter] public EventCallback<double> SpeedMultiplierChanged { get; set; }
     [Parameter] public EventCallback<int> ScaleChanged { get; set; }
-    [Parameter] public EventCallback<string> AspectRatioChanged { get; set; }
 
-    private async Task OnProfileIndexChanged(ChangeEventArgs e)
-    {
-        if (int.TryParse(e.Value?.ToString(), out var idx))
-            await OnProfileChanged.InvokeAsync(idx);
-    }
+    [Parameter] public int Volume { get; set; } = 100;
+    [Parameter] public EventCallback<int> VolumeChanged { get; set; }
 
     private async Task OnSpeedValueChanged(ChangeEventArgs e)
     {
@@ -143,9 +103,9 @@
             await ScaleChanged.InvokeAsync(s);
     }
 
-    private async Task OnAspectRatioValueChanged(ChangeEventArgs e)
+    private async Task OnVolumeValueChanged(ChangeEventArgs e)
     {
-        var value = e.Value?.ToString() ?? "8:7";
-        await AspectRatioChanged.InvokeAsync(value);
+        if (int.TryParse(e.Value?.ToString(), out var volume))
+            await VolumeChanged.InvokeAsync(volume);
     }
 }

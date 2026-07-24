@@ -1,0 +1,72 @@
+.kpm-modal {
+    width: 480px;
+    max-width: 94vw;
+}
+
+.kpm-body {
+    padding: 1rem 1.25rem;
+}
+
+.kpm-section {
+    margin-bottom: 1.25rem;
+}
+
+.kpm-section-title {
+    margin-top: 0;
+    margin-bottom: 0.5rem;
+}
+
+.kpm-profile-row {
+    display: flex;
+    gap: 0.35rem;
+    align-items: center;
+    margin-bottom: 0.35rem;
+}
+
+.kpm-select {
+    flex: 1;
+    min-width: 0;
+}
+
+.kpm-rename-input {
+    flex: 1;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+    background: var(--nes-darkest);
+    border: 1px solid var(--nes-red);
+    color: var(--nes-cream);
+    border-radius: 2px;
+}
+
+.kpm-rename-btn {
+    color: var(--nes-green);
+}
+
+.kpm-profile-name {
+    font-size: 0.72rem;
+    color: var(--nes-cream-muted);
+    flex: 1;
+}
+
+.kpm-port-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+}
+
+.kpm-port-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.kpm-port-label {
+    min-width: 24px;
+    font-family: var(--nes-font-display);
+    font-size: 0.55rem;
+    color: #5a5a5a;
+}
+
+.kpm-footer-btn {
+    padding: 0.35rem 1.2rem;
+}

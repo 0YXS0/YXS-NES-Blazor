@@ -9,38 +9,25 @@
     height: 100%;
     background: #0d0d0d;
     overflow: hidden;
+    padding-top: 0.25rem;
 }
 
-/* === 标签栏 === */
-.rom-list-tabs {
-    display: flex;
+.nes-tabs {
     flex-shrink: 0;
-    border-bottom: 2px solid #1a1a1a;
 }
 
-.rom-list-tab {
+.nes-tab {
+    flex-shrink: 0;
     flex: 1;
-    padding: 0.35rem 0.25rem;
-    font-family: var(--nes-font-display);
+    padding: 0.35rem 0.3rem;
+}
+
+/* 标签按钮：防止截断，均分宽度，缩小内边距适配三标签（全部/收藏/最近） */
+.rom-list .nes-tab {
+    flex-shrink: 0;
+    flex: 1;
+    padding: 0.3rem 0.25rem;
     font-size: 0.35rem;
-    color: #555;
-    background: #111;
-    border: none;
-    border-bottom: 2px solid transparent;
-    cursor: pointer;
-    transition: color 0.15s, border-color 0.15s, background 0.15s;
-    white-space: nowrap;
-}
-
-.rom-list-tab:hover {
-    color: #999;
-    background: #1a1a1a;
-}
-
-.rom-list-tab.active {
-    color: var(--nes-gold, #f7d44a);
-    border-bottom-color: var(--nes-gold, #f7d44a);
-    background: #141414;
 }
 
 /* === 搜索框 === */

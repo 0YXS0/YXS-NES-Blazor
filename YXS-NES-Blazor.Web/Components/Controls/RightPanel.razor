@@ -4,15 +4,15 @@
 <div class="right-panel">
     @if (Mode == EmulatorMode.Multiplayer)
     {
-        @* ═══ 联机模式：标签切换（玩家列表 | 存档[房主]） ═══ *@
-        <div class="right-panel-tabs">
-            <button class="right-panel-tab @(_activeTab == PlayersTab ? "active" : "")"
-                    @onclick="() => _activeTab = PlayersTab">
-                👥 玩家
+        @* ═══ 联机模式：标签切换（ROM列表 | 存档[房主]） ═══ *@
+        <div class="nes-tabs rp-tabs">
+            <button class="nes-tab @(_activeTab == RomTab ? "active" : "")"
+                    @onclick="() => _activeTab = RomTab">
+                📁 ROM 列表
             </button>
             @if (IsHost)
             {
-                <button class="right-panel-tab @(_activeTab == SaveTab ? "active" : "")"
+                <button class="nes-tab @(_activeTab == SaveTab ? "active" : "")"
                         @onclick="() => _activeTab = SaveTab">
                     💾 存档
                 </button>
@@ -32,18 +32,7 @@
             }
             else
             {
-                <PlayerList Players="@Players"
-                            IsHost="@IsHost"
-                            IsSpectator="@IsSpectator"
-                            ProfileNames="@ProfileNames"
-                            CurrentProfileIndex="@CurrentProfileIndex"
-                            MaxPlayers="@MaxPlayers"
-                            MyParticipantId="@MyParticipantId"
-                            OnReassignSlot="@OnReassignSlot"
-                            OnMyProfileChanged="@OnMyProfileChanged"
-                            OnKickPlayer="@OnKickPlayer"
-                            OnPromoteSpectator="@OnPromoteSpectator"
-                            OnDemotePlayer="@OnDemotePlayer" />
+                <RomList CurrentRomId="@CurrentRomId" ReadOnly="@(!IsHost)" OnRomSelected="OnRomSelected" />
             }
         </div>
     }
@@ -77,21 +66,12 @@
     [Parameter] public EventCallback<int> OnSlotChange { get; set; }
     [Parameter] public EventCallback<int> OnDeleteSlot { get; set; }
 
-    // === 联机模式：玩家列表 + 聊天 ===
-    [Parameter] public List<PlayerSlot> Players { get; set; } = new();
+    // === 联机模式参数 ===
+    [Parameter] public string CurrentRomId { get; set; } = "";
     [Parameter] public bool IsHost { get; set; }
-    [Parameter] public bool IsSpectator { get; set; }
-    [Parameter] public List<string> ProfileNames { get; set; } = new();
-    [Parameter] public int CurrentProfileIndex { get; set; }
-    [Parameter] public int MaxPlayers { get; set; } = 4;
-    [Parameter] public string MyParticipantId { get; set; } = "";
-    [Parameter] public EventCallback<(string ParticipantId, int NewSlotIndex)> OnReassignSlot { get; set; }
-    [Parameter] public EventCallback<int> OnMyProfileChanged { get; set; }
-    [Parameter] public EventCallback<string> OnKickPlayer { get; set; }
-    [Parameter] public EventCallback<string> OnPromoteSpectator { get; set; }
-    [Parameter] public EventCallback<string> OnDemotePlayer { get; set; }
+    [Parameter] public EventCallback<string> OnRomSelected { get; set; }
 
-    private const string PlayersTab = "players";
+    private const string RomTab = "rom";
     private const string SaveTab = "save";
-    private string _activeTab = PlayersTab;
+    private string _activeTab = RomTab;
 }

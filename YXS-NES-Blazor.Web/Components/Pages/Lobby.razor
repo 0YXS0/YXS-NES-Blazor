@@ -12,6 +12,15 @@
         <p class="lobby-subtitle">浏览房间，加入对战</p>
     </header>
 
+    @* ─── 错误提示 ─── *@
+    @if (!string.IsNullOrEmpty(_errorMessage))
+    {
+        <div class="lobby-error-bar">
+            <span>@_errorMessage</span>
+            <button class="lobby-error-close" @onclick="() => _errorMessage = null">&times;</button>
+        </div>
+    }
+
     @* ─── 工具栏 ─── *@
     <div class="lobby-toolbar">
         <div class="lobby-search">
@@ -201,27 +210,15 @@
             <div class="modal-custom-body">
                 <div class="lobby-form-group">
                     <label class="lobby-form-label">房间名称</label>
-                    <input class="lobby-form-input" @bind="_newRoomName" placeholder="取一个酷炫的房间名…" maxlength="32" />
+                    <input class="lobby-form-input" value="@_newRoomName" @oninput="OnNewRoomNameChanged" placeholder="取一个酷炫的房间名…" maxlength="32" />
                 </div>
-                <div class="lobby-form-row">
-                    <div class="lobby-form-group lobby-form-half">
-                        <label class="lobby-form-label">最大人数</label>
-                        <select class="nes-select" style="width:100%" @bind="_newMaxPlayers">
-                            <option value="2">2 人</option>
-                            <option value="3">3 人</option>
-                            <option value="4">4 人</option>
-                        </select>
-                    </div>
-                    <div class="lobby-form-group lobby-form-half">
-                        <label class="lobby-form-label">游戏 <span class="lobby-form-optional">(可选)</span></label>
-                        <select class="nes-select" style="width:100%" @bind="_newRomId">
-                            <option value="">创建后再选</option>
-                            @foreach (var rom in _romList)
-                            {
-                                <option value="@rom.RomId">@(rom.GameName ?? rom.FileName)</option>
-                            }
-                        </select>
-                    </div>
+                <div class="lobby-form-group">
+                    <label class="lobby-form-label">最大人数</label>
+                    <select class="nes-select" style="width:100%" @bind="_newMaxPlayers">
+                        <option value="2">2 人</option>
+                        <option value="3">3 人</option>
+                        <option value="4">4 人</option>
+                    </select>
                 </div>
                 <div class="lobby-form-group">
                     <label class="lobby-form-label">房间类型</label>
@@ -285,7 +282,6 @@
 
 @code {
     [Inject] private IMultiplayerClientService Multiplayer { get; set; } = default!;
-    [Inject] private IRomStorageService RomStorage { get; set; } = default!;
     [Inject] private UserService UserService { get; set; } = default!;
     [Inject] private ILogger<Lobby> Logger { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
@@ -294,18 +290,17 @@
     private bool _showJoinPasswordModal;
     private string _pendingJoinRoomId = "", _joinPassword = "";
     private string _search = "", _roomCode = "", _statusFilter = "all";
-    private string _newRoomName = "", _newPassword = "", _newRomId = "";
+    private string? _errorMessage;
+    private string _newRoomName = "", _newPassword = "";
     private int _newMaxPlayers = 2;
     private bool _isPrivateRoom;
     private List<RoomListItem> _allRooms = new();
     private bool _roomListLoaded;
     private List<RoomListItem> _filteredRooms = new();
-    private List<RomFileInfo> _romList = new();
 
     protected override async Task OnInitializedAsync()
     {
         Multiplayer.RoomListUpdated += OnRoomListUpdated;
-        _romList = RomStorage.GetRomList();
         // SSR 阶段 JS 不可用，静默跳过；交互式渲染后 OnAfterRenderAsync 重新拉取
         try
         {
@@ -369,13 +364,24 @@
     {
         try
         {
+            if (Multiplayer.CurrentRoom is not null)
+            {
+                _errorMessage = "您已在房间中，无法创建新房间。";
+                StateHasChanged();
+                return;
+            }
+            if (UserService.CurrentUserName == UserService.DefaultUserName)
+            {
+                _errorMessage = "Default 用户不可联机。";
+                StateHasChanged();
+                return;
+            }
             var request = new CreateRoomRequest
             {
                 RoomName = _newRoomName.Trim(),
                 MaxPlayers = _newMaxPlayers,
                 IsPrivate = _isPrivateRoom,
                 Password = _isPrivateRoom ? _newPassword : null,
-                RomId = string.IsNullOrEmpty(_newRomId) ? null : _newRomId
             };
 
             var result = await Multiplayer.CreateRoomAsync(request);
@@ -386,12 +392,26 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "创建房间失败");
+            _errorMessage = $"创建房间失败: {ex.Message}";
+            StateHasChanged();
         }
     }
 
     private async Task JoinRoom(string roomId)
     {
         if (string.IsNullOrWhiteSpace(roomId)) return;
+        if (Multiplayer.CurrentRoom is not null)
+        {
+            _errorMessage = "您已在房间中，无法加入其他房间。";
+            StateHasChanged();
+            return;
+        }
+        if (UserService.CurrentUserName == UserService.DefaultUserName)
+        {
+            _errorMessage = "Default 用户不可联机，请先登录或注册。";
+            StateHasChanged();
+            return;
+        }
         var item = _allRooms.FirstOrDefault(r => r.RoomId == roomId);
         if (item?.HasPassword == true)
         {
@@ -410,12 +430,38 @@
 
     private async Task QuickJoin()
     {
+        if (Multiplayer.CurrentRoom is not null)
+        {
+            _errorMessage = "您已在房间中，无法加入其他房间。";
+            StateHasChanged();
+            return;
+        }
+        if (UserService.CurrentUserName == UserService.DefaultUserName)
+        {
+            _errorMessage = "Default 用户不可联机，请先登录或注册。";
+            StateHasChanged();
+            return;
+        }
         var candidate = _filteredRooms.FirstOrDefault(r => !r.HasPassword && r.Players < r.MaxPlayers);
         if (candidate is not null) await JoinAndNavigate(candidate.RoomId, null);
     }
 
-    private Task ConfirmPrivateJoin()
-        => JoinAndNavigate(_pendingJoinRoomId, _joinPassword);
+    private async Task ConfirmPrivateJoin()
+    {
+        if (Multiplayer.CurrentRoom is not null)
+        {
+            _errorMessage = "您已在房间中，无法加入其他房间。";
+            StateHasChanged();
+            return;
+        }
+        if (UserService.CurrentUserName == UserService.DefaultUserName)
+        {
+            _errorMessage = "Default 用户不可联机，请先登录或注册。";
+            StateHasChanged();
+            return;
+        }
+        await JoinAndNavigate(_pendingJoinRoomId, _joinPassword);
+    }
 
     private async Task JoinAndNavigate(string roomId, string? password)
     {
@@ -428,6 +474,8 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "加入房间失败：{RoomId}", roomId);
+            _errorMessage = $"加入房间失败: {ex.Message}";
+            StateHasChanged();
         }
     }
 
@@ -445,7 +493,28 @@
         return ValueTask.CompletedTask;
     }
 
-    private void ShowCreateRoom() => _showCreateModal = true;
+    private void ShowCreateRoom()
+    {
+        if (Multiplayer.CurrentRoom is not null)
+        {
+            _errorMessage = "您已在房间中，无法创建新房间。";
+            StateHasChanged();
+            return;
+        }
+        if (UserService.CurrentUserName == UserService.DefaultUserName)
+        {
+            _errorMessage = "Default 用户不可联机，请先登录或注册。";
+            StateHasChanged();
+            return;
+        }
+        _showCreateModal = true;
+    }
+
+    private void OnNewRoomNameChanged(ChangeEventArgs e)
+    {
+        _newRoomName = e.Value?.ToString() ?? "";
+        StateHasChanged();
+    }
 
     private static string LatencyDotClass(long ms) => ms switch
     {

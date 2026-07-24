@@ -26,6 +26,9 @@
     --nes-cream: #f5f0e1;
     --nes-cream-muted: #c4bfb0;
     --nes-border: #3a3a3a;
+    --nes-green: #2ecc71;
+    --nes-green-dark: #1a4a1a;
+    --nes-amber: #f39c12;
     --nes-font-display: 'Press Start 2P', system-ui, monospace;
 }
 
@@ -143,11 +146,45 @@ html, body {
     background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba(245, 240, 225, 0.7)' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");
 }
 
+/* === 音量滑块 — NES 定制 === */
 .volume-slider {
-    height: 4px;
+    -webkit-appearance: none;
+    appearance: none;
+    height: 5px;
     cursor: pointer;
     border-radius: 2px;
-    accent-color: var(--nes-red);
+    background: #333;
+    outline: none;
+    width: 80px;
+}
+
+.volume-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 2px;
+    background: var(--nes-red);
+    border: 1px solid #8b0000;
+    cursor: pointer;
+    box-shadow: 0 0 4px rgba(229, 37, 33, 0.3);
+}
+
+.volume-slider::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 2px;
+    background: var(--nes-red);
+    border: 1px solid #8b0000;
+    cursor: pointer;
+}
+
+.volume-value {
+    min-width: 2.2rem;
+    text-align: right;
+    color: var(--nes-cream-muted);
+    font-size: 0.65rem;
+    font-family: 'Courier New', monospace;
 }
 
 /* ============================================
@@ -646,15 +683,6 @@ html, body {
     font-weight: 500;
 }
 
-/* ——— 快捷操作区 ——— */
-.home-quick {
-    display: flex;
-    gap: 0.75rem;
-    justify-content: center;
-    padding-bottom: 3rem;
-    flex-wrap: wrap;
-}
-
 /* ============================================
    通用覆盖
    ============================================ */
@@ -666,8 +694,6 @@ html, body {
 .form-check-input:focus {
     box-shadow: 0 0 0 0.1rem #1a1a1a, 0 0 0 0.25rem var(--nes-red);
 }
-
-.content { padding-top: 1.1rem; }
 
 h1:focus { outline: none; }
 
@@ -746,6 +772,64 @@ h1:focus { outline: none; }
     transition: width 0.1s ease, height 0.1s ease;
 }
 
+/* === 暂停覆盖层 — CRT 风格 === */
+.pause-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.65);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+/* CRT 扫描线 */
+.pause-overlay::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.08) 2px,
+        rgba(0, 0, 0, 0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 1;
+}
+
+.pause-overlay-content {
+    text-align: center;
+    position: relative;
+    z-index: 2;
+}
+
+.pause-overlay-content .pause-icon {
+    font-size: 3rem;
+    line-height: 1;
+    display: block;
+    margin-bottom: 0.75rem;
+    animation: pause-pulse 2s ease-in-out infinite;
+    filter: drop-shadow(0 0 10px rgba(229, 37, 33, 0.5));
+}
+
+@keyframes pause-pulse {
+    0%, 100% { opacity: 0.6; transform: scale(1); }
+    50%      { opacity: 1;   transform: scale(1.08); }
+}
+
+.pause-overlay-content .pause-text {
+    font-family: var(--nes-font-display);
+    font-size: 0.5rem;
+    color: var(--nes-cream);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-shadow: 0 0 8px rgba(0, 0, 0, 0.8);
+}
+
 /* === Canvas 占位（未加载 ROM） === */
 .canvas-placeholder {
     text-align: center;
@@ -781,7 +865,7 @@ h1:focus { outline: none; }
 .control-bar {
     display: flex;
     align-items: center;
-    gap: 0;
+    gap: 0.5rem;
     padding: 0.4rem 0.75rem;
     background: linear-gradient(180deg, #1a1a1a 0%, #111 100%);
     color: var(--nes-cream-muted);
@@ -800,7 +884,7 @@ h1:focus { outline: none; }
 
 .nes-ctrl-label {
     font-family: var(--nes-font-display);
-    font-size: 0.42rem;
+    font-size: 0.45rem;
     color: #555;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -811,7 +895,7 @@ h1:focus { outline: none; }
     width: 1px;
     height: 28px;
     background: #2a2a2a;
-    margin: 0 0.6rem;
+    margin: 0 0.35rem;
     flex-shrink: 0;
 }
 
@@ -914,308 +998,15 @@ h1:focus { outline: none; }
 
 /* 小号 NES 下拉选择（控制栏内嵌） */
 .nes-select-sm {
-    font-size: 0.65rem;
-    padding: 0.25rem 1.4rem 0.25rem 0.35rem;
+    font-size: 0.72rem;
+    padding: 0.22rem 1.5rem 0.22rem 0.4rem;
     max-width: 110px;
     line-height: 1.3;
-}
-
-/* ============================================
-   联机玩家列表
-   ============================================ */
-.player-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-}
-
-.pl-header {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.3rem 0;
-    border-bottom: 1px solid #2a2a2a;
-}
-
-.pl-title {
-    font-family: var(--nes-font-display);
-    font-size: 0.45rem;
-    color: #666;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    margin: 0;
-}
-
-.pl-host-badge {
-    font-family: var(--nes-font-display);
-    font-size: 0.38rem;
-    background: var(--nes-red);
-    color: var(--nes-cream);
-    padding: 0.15rem 0.4rem;
-    border-radius: 2px;
-    letter-spacing: 0.05em;
-}
-
-.pl-slots {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-}
-
-.pl-slot {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.4rem 0.5rem;
-    background: #161616;
-    border: 1px solid #222;
-    border-radius: 4px;
-    transition: border-color 0.2s;
-}
-
-.pl-slot.slot-host {
-    background: #1a1a1a;
-    border-color: var(--nes-gold);
-    border-width: 1px;
-}
-
-.pl-slot.slot-spec {
-    opacity: 0.55;
-    font-style: italic;
-}
-
-.pl-slot.slot-offline {
-    opacity: 0.4;
-    background: #111;
-    border-color: #1a1a1a;
-}
-
-.pl-port {
-    display: flex;
-    align-items: center;
-    gap: 1px;
-    min-width: 30px;
-}
-
-.pl-port-num {
-    font-family: var(--nes-font-display);
-    font-size: 0.55rem;
-    color: var(--nes-red);
-    line-height: 1;
-}
-
-.pl-port-label {
-    font-family: var(--nes-font-display);
-    font-size: 0.35rem;
-    color: #444;
-    line-height: 1;
-}
-
-.pl-info {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-}
-
-.pl-name-row {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-}
-
-.pl-crown {
-    font-size: 0.7rem;
-}
-
-.pl-eye {
-    font-size: 0.65rem;
-}
-
-.pl-name {
-    font-size: 0.78rem;
-    color: var(--nes-cream-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.pl-tag {
-    font-size: 0.55rem;
-    padding: 0.05rem 0.35rem;
-    border-radius: 2px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}
-
-.pl-tag.spec-tag {
-    background: #2a2a2a;
-    color: #888;
-}
-
-.pl-signal {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    min-width: 60px;
-}
-
-.signal-no {
-    color: #444;
-    font-size: 0.6rem;
-}
-
-.pl-led {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    flex-shrink: 0;
-}
-
-.pl-led.led-live {
-    background: #2ecc40;
-    box-shadow: 0 0 4px rgba(46, 204, 64, 0.5);
-}
-
-.pl-led.led-dead {
-    background: #444;
-}
-
-.pl-move-btn {
-    font-size: 0.7rem;
-    padding: 0.15rem 0.3rem;
-    background: var(--nes-panel);
-    color: var(--nes-cream-muted);
-    border: 1px solid #444;
-    border-radius: 3px;
-    cursor: pointer;
-    transition: background 0.15s;
-}
-
-.pl-move-btn:hover {
-    background: #3a3a3a;
-    color: var(--nes-cream);
-}
-
-/* 槽位重分配下拉 */
-.pl-slot-select {
-    background: #0d0d0d;
-    color: var(--nes-cream-muted);
-    border: 1px solid #333;
-    border-radius: 3px;
-    padding: 0.25rem 1.3rem 0.25rem 0.3rem;
-    font-size: 0.6rem;
-    font-family: inherit;
-    cursor: pointer;
-    outline: none;
-    appearance: none;
-    -webkit-appearance: none;
-    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23444' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
-    background-repeat: no-repeat;
-    background-position: right 0.2rem center;
-    background-size: 10px;
-    width: 75px;
-    line-height: 1.3;
-}
-
-.pl-slot-select:focus {
-    border-color: var(--nes-red);
-    box-shadow: 0 0 0 2px var(--nes-red-glow);
-}
-
-.pl-slot-select option {
-    background: #1a1a1a;
-    color: var(--nes-cream);
-}
-
-/* 按键方案下拉（联机玩家列表底部） */
-.pl-profile-selector {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0;
-    border-top: 1px solid #2a2a2a;
-}
-
-.pl-profile-label {
-    font-family: var(--nes-font-display);
-    font-size: 0.38rem;
-    color: #555;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    white-space: nowrap;
-}
-
-.pl-profile-dropdown {
-    flex: 1;
-    background: #0d0d0d;
-    color: var(--nes-cream-muted);
-    border: 1px solid #333;
-    border-radius: 3px;
-    padding: 0.2rem 1.5rem 0.2rem 0.4rem;
-    font-size: 0.7rem;
-    font-family: inherit;
-    cursor: pointer;
-    outline: none;
-    appearance: none;
-    -webkit-appearance: none;
-    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23555' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
-    background-repeat: no-repeat;
-    background-position: right 0.25rem center;
+    min-width: 110px;
     background-size: 12px;
 }
 
-.pl-profile-dropdown:focus {
-    border-color: var(--nes-red);
-    box-shadow: 0 0 0 2px var(--nes-red-glow);
-}
-
-.pl-profile-dropdown option {
-    background: #1a1a1a;
-    color: var(--nes-cream);
-}
-
 /* 延迟文本 */
-.pl-summary {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    padding-top: 0.3rem;
-    border-top: 1px solid #1a1a1a;
-}
-
-.pl-summary-title {
-    font-family: var(--nes-font-display);
-    font-size: 0.35rem;
-    color: #444;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    margin-bottom: 0.1rem;
-}
-
-.pl-summary-row {
-    display: flex;
-    justify-content: space-between;
-    font-size: 0.65rem;
-    color: #555;
-}
-
-.pl-summary-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 70%;
-}
-
-.pl-summary-val {
-    font-family: 'Courier New', monospace;
-}
-
-.pl-summary-val.sig-ok { color: #2ecc40; }
-.pl-summary-val.sig-warn { color: var(--nes-gold); }
-.pl-summary-val.sig-bad { color: var(--nes-red); }
-
 /* ROM 信息状态栏 */
 .rom-status-bar {
     font-size: 0.65rem;
@@ -1240,13 +1031,14 @@ h1:focus { outline: none; }
     font-size: 0.58rem;
 }
 
+
 /* === FPS 叠加层 — 荧光绿 retro === */
 .fps-overlay {
     position: absolute;
     top: 16px;
     right: 16px;
     background: rgba(0, 0, 0, 0.8);
-    color: #33ff33;
+    color: var(--nes-green);
     font-family: 'Courier New', monospace;
     font-size: 0.7rem;
     padding: 3px 7px;
@@ -1254,107 +1046,15 @@ h1:focus { outline: none; }
     pointer-events: none;
     z-index: 5;
     letter-spacing: 0.04em;
-    text-shadow: 0 0 6px rgba(51, 255, 51, 0.4);
-    border: 1px solid rgba(51, 255, 51, 0.15);
+    text-shadow: 0 0 6px rgba(46, 204, 113, 0.4);
+    border: 1px solid rgba(46, 204, 113, 0.15);
 }
 
-/* === ROM 未加载占位 === */
-.rom-placeholder {
-    color: #444;
-    text-align: center;
-    padding: 3rem 2rem;
-    position: relative;
-    z-index: 3;
-}
 
-.rom-placeholder .placeholder-icon {
-    font-size: 3.5rem;
-    margin-bottom: 1rem;
-    opacity: 0.4;
-    animation: about-icon-bob 3s ease-in-out infinite;
-}
-
-.rom-placeholder p {
-    font-family: var(--nes-font-display);
-    font-size: 0.55rem;
-    color: #444;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-}
-
-/* ============================================
-   游戏库 (暗色基底 + 亮色卡片)
-   ============================================ */
-
-.library-toolbar {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-    flex-wrap: wrap;
-}
-
-.library-tabs .btn {
-    font-size: 0.8rem;
-}
-
-.rom-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 1rem;
-}
-
-.rom-card {
-    border: 1px solid var(--nes-border);
-    border-radius: 6px;
-    overflow: hidden;
-    transition: box-shadow 0.2s;
-    cursor: pointer;
-    background: var(--nes-dark);
-}
-
-.rom-card:hover {
-    box-shadow: 0 2px 16px rgba(0, 0, 0, 0.4);
-    border-color: #555;
-}
-
-.rom-card-cover {
-    height: 120px;
-    background: var(--nes-panel);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 2rem;
-    color: var(--nes-cream-muted);
-}
-
-.rom-card-body {
-    padding: 0.5rem 0.75rem;
-}
-
-.rom-card-title {
-    font-weight: 600;
-    font-size: 0.85rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--nes-cream);
-}
-
-.rom-card-meta {
-    font-size: 0.75rem;
-    color: var(--nes-cream-muted);
-}
-
-.rom-card-actions {
-    display: flex;
-    justify-content: space-between;
-    padding: 0 0.75rem 0.5rem;
-}
-
-/* ============================================
-   联机大厅 — NES 复古频道选择器风格
-   签名元素: CRT 扫描线房间列表
-   ============================================ */
+	/* ============================================
+	   联机大厅 — NES 复古频道选择器风格
+	   签名元素: CRT 扫描线房间列表
+	   ============================================ */
 
 /* ——— 页面容器 ——— */
 .lobby-page {
@@ -1655,8 +1355,8 @@ h1:focus { outline: none; }
 }
 
 .lobby-tag-playing {
-    background: rgba(25, 135, 84, 0.15);
-    color: #2ecc71;
+    background: rgba(46, 204, 113, 0.12);
+    color: var(--nes-green);
     border: 1px solid rgba(46, 204, 113, 0.2);
 }
 
@@ -1722,7 +1422,7 @@ h1:focus { outline: none; }
 }
 
 .lobby-latency-dot.lobby-latency-ok {
-    background: #2ecc71;
+    background: var(--nes-green);
     box-shadow: 0 0 6px rgba(46, 204, 113, 0.4);
 }
 
@@ -1747,7 +1447,7 @@ h1:focus { outline: none; }
     color: #555;
 }
 
-.lobby-latency-ok { color: #2ecc71 !important; }
+.lobby-latency-ok { color: var(--nes-green) !important; }
 .lobby-latency-warn { color: var(--nes-gold) !important; }
 .lobby-latency-bad { color: var(--nes-red) !important; }
 
@@ -2275,7 +1975,7 @@ h1:focus { outline: none; }
     display: grid;
     grid-template-columns: 180px 1fr;
     gap: 0;
-    min-height: 60vh;
+    min-height: 0;
     margin-bottom: 2rem;
     align-items: start;
 }
@@ -2363,7 +2063,6 @@ h1:focus { outline: none; }
 
 /* ——— 右侧内容区 ——— */
 .settings-content {
-    overflow-y: auto;
     color: var(--nes-cream);
     display: flex;
     flex-direction: column;
@@ -2949,14 +2648,6 @@ h1:focus { outline: none; }
     box-shadow: 0 0 0 #1a1a1a, 0 2px 4px rgba(0, 0, 0, 0.3);
 }
 
-/* ——— 小号下拉 (键位映射用) ——— */
-.nes-select-sm {
-    padding: 0.22rem 1.5rem 0.22rem 0.4rem;
-    font-size: 0.72rem;
-    min-width: 110px;
-    background-size: 12px;
-}
-
 /* ============================================
    存档面板 — NES 卡带收藏架
    签名: 卡片顶部卡带凹槽 + CRT 扫描线缩略图
@@ -3141,23 +2832,6 @@ h1:focus { outline: none; }
     border-top: 2px solid #1a1a1a;
 }
 
-.save-footer-indicator {
-    font-size: 0.5rem;
-    color: #555;
-    font-family: var(--nes-font-display);
-    letter-spacing: 0.04em;
-    white-space: nowrap;
-}
-
-.save-footer-indicator strong {
-    color: var(--nes-gold);
-    font-size: 0.55rem;
-}
-
-.save-footer-spacer {
-    flex: 1;
-}
-
 /* 存档 / 读档 — NES 按压效果 */
 .save-footer-btn {
     padding: 0.3rem 0.45rem;
@@ -3197,17 +2871,17 @@ h1:focus { outline: none; }
 }
 
 .save-footer-load {
-    background: #2a6b2a;
-    color: var(--nes-cream);
-    box-shadow: 0 3px 0 #1a4a1a;
+    background: var(--nes-gold);
+    color: #1a1a1a;
+    box-shadow: 0 3px 0 #b89a20;
 }
 
 .save-footer-load:hover:not(:disabled) {
-    background: #3a8b3a;
+    background: #f8da5c;
 }
 
 .save-footer-load:active:not(:disabled) {
-    box-shadow: 0 1px 0 #1a4a1a;
+    box-shadow: 0 1px 0 #b89a20;
 }
 
 /* 删除 — 红色描边幽灵按钮 */
@@ -3243,307 +2917,6 @@ h1:focus { outline: none; }
 }
 
 .save-empty-hint { color: #444; font-size: 0.7rem; text-align: center; padding: 1rem; }
-
-/* 默认存档面板（未加载 ROM 时） */
-.default-save-panel { padding: 1rem 1.5rem; overflow: hidden; }
-.default-save-header { text-align: center; margin-bottom: 0.75rem; }
-.default-save-title { font-size: 1.1rem; color: var(--nes-cream); display: block; }
-.default-save-subtitle { font-size: 0.7rem; color: #555; }
-.default-save-grid { display: flex; flex-direction: column; gap: 0.5rem; max-height: calc(100vh - 200px); overflow-y: auto; }
-.default-save-card {
-    display: flex; background: #141414; border: 2px solid #2a2a2a; border-radius: 6px;
-    overflow: hidden; cursor: pointer; transition: border-color 0.2s; height: 80px;
-}
-.default-save-card:hover { border-color: var(--nes-red); }
-.default-save-card.has-thumb { border-color: #333; }
-.default-save-thumb-wrap { width: 90px; height: 80px; flex-shrink: 0; background: #0a0a0a; overflow: hidden; }
-.default-save-thumb-wrap canvas { width: 100% !important; height: 100% !important; }
-.default-save-thumb-placeholder {
-    width: 90px; height: 80px; background: #0a0a0a; flex-shrink: 0;
-    display: flex; align-items: center; justify-content: center; font-size: 1.5rem; opacity: 0.3;
-}
-.default-save-info { padding: 0.5rem 0.6rem; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
-.default-save-name { font-size: 0.75rem; color: #bbb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.default-save-time { font-size: 0.62rem; color: #555; margin-top: 3px; }
-
-/* ============================================
-   存档管理弹窗 — 卡片网格 5×2
-   签名元素: 带扫描线的 CRT 小屏幕卡片网格，
-             每张卡片都是一台微型老式电视
-   ============================================ */
-
-/* 遮罩层 */
-.save-manager-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.75);
-    z-index: 1050;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    animation: sm-fade-in 0.15s ease-out;
-}
-
-@keyframes sm-fade-in {
-    from { opacity: 0; }
-    to   { opacity: 1; }
-}
-
-/* 弹窗主体 — CRT 显示器造型 */
-.save-manager-modal {
-    background: linear-gradient(180deg, #141414 0%, #0d0d0d 100%);
-    border: 3px solid #2a2a2a;
-    border-radius: 12px;
-    box-shadow:
-        inset 0 0 80px rgba(0, 0, 0, 0.6),
-        0 0 50px rgba(229, 37, 33, 0.1),
-        0 12px 48px rgba(0, 0, 0, 0.6);
-    width: 90%;
-    max-width: 920px;
-    max-height: 90vh;
-    overflow-y: auto;
-    padding: 0;
-    animation: sm-scale-in 0.2s ease-out;
-}
-
-@keyframes sm-scale-in {
-    from { transform: scale(0.95); opacity: 0; }
-    to   { transform: scale(1);    opacity: 1; }
-}
-
-/* 标题栏 */
-.save-manager-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 1rem 1.25rem;
-    border-bottom: 1px solid #2a2a2a;
-}
-
-.save-manager-title {
-    font-family: var(--nes-font-display);
-    font-size: 0.75rem;
-    color: var(--nes-cream);
-    letter-spacing: 0.05em;
-}
-
-.save-manager-close {
-    background: none;
-    border: 1px solid #333;
-    color: #666;
-    width: 28px;
-    height: 28px;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 0.85rem;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: color 0.15s, border-color 0.15s;
-}
-
-.save-manager-close:hover {
-    color: var(--nes-cream);
-    border-color: var(--nes-red);
-}
-
-/* 卡片网格 — 5 列 × 2 行 */
-.save-manager-grid {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 0.75rem;
-    padding: 1.25rem 1.5rem;
-}
-
-/* 单张卡片 */
-.save-manager-card {
-    background: #1a1a1a;
-    border: 2px solid #2a2a2a;
-    border-radius: 6px;
-    overflow: hidden;
-    cursor: pointer;
-    transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
-}
-
-.save-manager-card:hover {
-    border-color: #555;
-}
-
-.save-manager-card:focus-visible {
-    outline: 2px solid var(--nes-red);
-    outline-offset: 1px;
-}
-
-/* 选中 — 红色高亮 + 微光 */
-.save-manager-card.selected {
-    border-color: var(--nes-red);
-    box-shadow: 0 0 12px var(--nes-red-glow);
-}
-
-/* 空槽位 */
-.save-manager-card.empty {
-    opacity: 0.35;
-}
-
-.save-manager-card.empty:hover {
-    opacity: 0.55;
-}
-
-/* 缩略图区 — CRT 小屏幕效果 */
-.save-manager-thumb {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 256 / 224;
-    background: #0a0a0a;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-}
-
-/* CRT 扫描线叠加 */
-.save-manager-thumb::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(
-        0deg,
-        transparent,
-        transparent 2px,
-        rgba(0, 0, 0, 0.06) 2px,
-        rgba(0, 0, 0, 0.06) 4px
-    );
-    pointer-events: none;
-    z-index: 2;
-}
-
-.save-manager-thumb canvas {
-    width: 100% !important;
-    height: 100% !important;
-    image-rendering: pixelated;
-    object-fit: cover;
-}
-
-.save-manager-thumb-placeholder {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-}
-
-.save-manager-thumb-icon {
-    font-size: 1.3rem;
-    opacity: 0.2;
-}
-
-/* 槽位号角标 */
-.save-manager-index {
-    position: absolute;
-    top: 2px;
-    left: 3px;
-    background: rgba(0, 0, 0, 0.8);
-    color: #888;
-    font-size: 0.55rem;
-    font-weight: bold;
-    padding: 1px 5px;
-    border-radius: 2px;
-    z-index: 3;
-    line-height: 1.4;
-}
-
-/* 保存时间 */
-.save-manager-time {
-    font-size: 0.58rem;
-    color: #666;
-    font-family: 'Courier New', monospace;
-    text-align: center;
-    padding: 0.35rem 0.25rem;
-    white-space: pre-line;
-    line-height: 1.3;
-    min-height: 2.3em;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.save-manager-time-empty {
-    color: #444;
-}
-
-/* 选中槽位指示器 */
-.save-manager-indicator {
-    text-align: center;
-    font-size: 0.65rem;
-    color: #555;
-    padding: 0.35rem 0;
-}
-
-.save-manager-selected {
-    color: var(--nes-red);
-    font-family: 'Courier New', monospace;
-}
-
-/* 底部操作栏 */
-.save-manager-footer {
-    display: flex;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 0.75rem 1.25rem 1.25rem;
-    border-top: 1px solid #2a2a2a;
-}
-
-/* 删除按钮 */
-.save-manager-delete-btn {
-    font-size: 0.65rem;
-    padding: 0.35rem 0.65rem;
-    border: 1px solid #2a2a2a;
-    border-radius: 3px;
-    cursor: pointer;
-    font-family: inherit;
-    transition: transform 0.04s, box-shadow 0.04s, color 0.15s, border-color 0.15s;
-    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
-    background: #1a1a1a;
-    color: #555;
-}
-
-.save-manager-delete-btn:hover:not(:disabled) {
-    color: var(--nes-red);
-    border-color: var(--nes-red);
-}
-
-.save-manager-delete-btn:active:not(:disabled) {
-    transform: translateY(2px);
-    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
-}
-
-.save-manager-delete-btn:disabled {
-    opacity: 0.3;
-    cursor: default;
-}
-
-/* 移动端适配 */
-@media (max-width: 600px) {
-    .save-manager-modal {
-        width: 95%;
-        max-width: none;
-        border-radius: 8px;
-    }
-
-    .save-manager-grid {
-        grid-template-columns: repeat(3, 1fr);
-        gap: 0.4rem;
-        padding: 0.75rem;
-    }
-
-    .save-manager-title {
-        font-size: 0.6rem;
-    }
-
-    .save-manager-time {
-        font-size: 0.52rem;
-    }
-}
 
 
 /* ============================================
@@ -3952,7 +3325,7 @@ h1:focus { outline: none; }
     display: inline-block;
     align-self: flex-start;
     font-family: var(--nes-font-display);
-    font-size: 0.4rem;
+    font-size: 0.45rem;
     padding: 0.2rem 0.45rem;
     border-radius: 2px;
     text-transform: uppercase;
@@ -3972,7 +3345,7 @@ h1:focus { outline: none; }
 
 .about-tech-card:nth-child(3) .about-tech-chip {
     background: rgba(46, 204, 113, 0.12);
-    color: #2ecc71;
+    color: var(--nes-green);
 }
 
 .about-tech-name {
@@ -4268,13 +3641,47 @@ h1:focus { outline: none; }
         text-align: left;
     }
 
-    .rom-grid {
-        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    }
+
 
     .home-card-title {
         font-size: 0.55rem;
     }
+}
+
+/* ============================================
+   NES 标签导航 — 共享标签页样式
+   ============================================ */
+.nes-tabs {
+    display: flex;
+    flex-direction: row;
+    border-bottom: 1px solid var(--nes-border);
+    gap: 0;
+}
+
+.nes-tab {
+    font-family: var(--nes-font-display);
+    font-size: 0.4rem;
+    padding: 0.4rem 0.5rem;
+    cursor: pointer;
+    color: var(--nes-cream-muted);
+    border: none;
+    background: none;
+    border-bottom: 2px solid transparent;
+    transition: color 0.15s, border-color 0.15s;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.nes-tab:hover {
+    color: var(--nes-cream);
+}
+
+.nes-tab.active {
+    color: var(--nes-gold);
+    border-bottom-color: var(--nes-gold);
 }
 
 /* ============================================
@@ -4500,7 +3907,7 @@ h1:focus { outline: none; }
 
 .error-terminal-dot:nth-child(1) { background: #e52521; }
 .error-terminal-dot:nth-child(2) { background: #f7d44a; }
-.error-terminal-dot:nth-child(3) { background: #2ecc71; }
+.error-terminal-dot:nth-child(3) { background: var(--nes-green); }
 
 .error-terminal-label {
     font-family: 'Courier New', monospace;
@@ -5414,7 +4821,7 @@ h1:focus { outline: none; }
 }
 
 .user-form-success {
-    color: #4caf50;
+    color: var(--nes-green);
     font-size: 0.8rem;
     margin-top: 0.3rem;
 }

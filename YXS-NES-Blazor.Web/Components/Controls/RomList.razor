@@ -4,16 +4,16 @@
 
 <div class="rom-list">
     @* 标签栏 *@
-    <div class="rom-list-tabs">
-        <button class="rom-list-tab @(_activeTab == "all" ? "active" : "")"
+    <div class="nes-tabs">
+        <button class="nes-tab @(_activeTab == "all" ? "active" : "")"
                 @onclick="() => SwitchTab(TabType.All)" title="全部 ROM">
             📁 全部
         </button>
-        <button class="rom-list-tab @(_activeTab == "favorites" ? "active" : "")"
+        <button class="nes-tab @(_activeTab == "favorites" ? "active" : "")"
                 @onclick="() => SwitchTab(TabType.Favorites)" title="收藏">
             ⭐ 收藏
         </button>
-        <button class="rom-list-tab @(_activeTab == "recent" ? "active" : "")"
+        <button class="nes-tab @(_activeTab == "recent" ? "active" : "")"
                 @onclick="() => SwitchTab(TabType.Recent)" title="最近游玩">
             🕐 最近
         </button>

@@ -3,7 +3,7 @@
 <div class="player-list">
     @* 列表头 *@
     <div class="pl-header">
-        <h6 class="pl-title">CONTROLLER @Players.Count(p => p.IsConnected && p.Role != PlayerRole.Spectator) / @MaxPlayers</h6>
+        <h6 class="pl-title" title="已连接 @(Players.Count(p => p.IsConnected && p.Role != PlayerRole.Spectator))/@MaxPlayers">🎮 @(Players.Count(p => p.IsConnected && p.Role != PlayerRole.Spectator))/@MaxPlayers</h6>
         @if (IsHost)
         {
             <span class="pl-host-badge" title="你是房主">
@@ -22,144 +22,115 @@
             var isConnected = player.IsConnected;
             var participantId = player.ParticipantId;
 
-            <div class="pl-slot @(isHost ? "slot-host" : "") @(isSpectator ? "slot-spec" : "") @(!isConnected ? "slot-offline" : "")"
+            <div class="pl-slot @(participantId == MyParticipantId ? "slot-local" : "") @(isSpectator ? "slot-spec" : "") @(!isConnected ? "slot-offline" : "")"
                  @key="@player.ParticipantId">
-                @* 端口号 — NES 风格 1P / 2P *@
-                <div class="pl-port">
-                    <span class="pl-port-num">@portNum</span>
-                    <span class="pl-port-label">P</span>
-                </div>
-
-                @* 玩家信息 *@
-                <div class="pl-info">
-                    <div class="pl-name-row">
-                        @if (isHost)
-                        {
-                            <span class="pl-crown" title="房主">👑</span>
-                        }
-                        else if (isSpectator)
-                        {
-                            <span class="pl-eye" title="观战中">👁</span>
-                        }
-                        <span class="pl-name">@(player.Nickname ?? $"P{portNum}")</span>
-                    </div>
-                    @if (isSpectator)
-                    {
-                        <span class="pl-tag spec-tag">观战</span>
-                    }
-                </div>
-
-                @* 信号强度表 *@
-                <div class="pl-signal" title="延迟 @(player.LatencyMs >= 0 ? $"{player.LatencyMs}ms" : "---")">
-                    @if (isConnected && player.LatencyMs >= 0)
-                    {
-                        var level = player.LatencyMs switch { < 20 => 4, < 50 => 3, < 100 => 2, _ => 1 };
-                        <div class="signal-bars signal-lvl-@level">
-                            <span class="signal-bar"></span>
-                            <span class="signal-bar"></span>
-                            <span class="signal-bar"></span>
-                            <span class="signal-bar"></span>
+                @* 信息行: 端口 + icon + LED + 名称 + 信号 (所有玩家，水平排列) *@
+                <div class="pl-slot-info">
+                    <div class="pl-slot-top">
+                        <div class="pl-port">
+                            <span class="pl-port-num">@portNum</span>
+                            <span class="pl-port-label">P</span>
                         </div>
-                        <span class="signal-ms @LatencyClass(player.LatencyMs)">@player.LatencyMs</span>
-                    }
-                    else
-                    {
-                        <span class="signal-no">---</span>
-                    }
+                        <div class="pl-icon-wrap">
+                            @if (isHost)
+                            {
+                                <span class="pl-crown pl-crown-host" title="房主">👑</span>
+                            }
+                            else if (isSpectator)
+                            {
+                                <span class="pl-eye" title="观战中">👁</span>
+                            }
+                        </div>
+                        <div class="pl-led @(isConnected ? "led-live" : "led-dead")"
+                             title="@(isConnected ? "已连接" : "未连接")"></div>
+                    </div>
+
+                    <div class="pl-slot-mid">
+                        <span class="pl-name">@(player.Nickname ?? $"P{portNum}")</span>
+                        @if (isSpectator)
+                        {
+                            <span class="pl-tag spec-tag">观战</span>
+                        }
+                    </div>
+
+                    <div class="pl-slot-signal">
+                        @if (isConnected && player.LatencyMs >= 0)
+                        {
+                            var level = player.LatencyMs switch { < 20 => 4, < 50 => 3, < 100 => 2, _ => 1 };
+                            <div class="signal-bars signal-lvl-@level">
+                                <span class="signal-bar"></span>
+                                <span class="signal-bar"></span>
+                                <span class="signal-bar"></span>
+                                <span class="signal-bar"></span>
+                            </div>
+                            <span class="signal-ms @LatencyClass(player.LatencyMs)">@player.LatencyMs</span>
+                        }
+                        else
+                        {
+                            <span class="signal-no">---</span>
+                        }
+                    </div>
                 </div>
 
-                @* 连接指示灯 *@
-                <div class="pl-led @(isConnected ? "led-live" : "led-dead")"
-                     title="@(isConnected ? "已连接" : "未连接")"></div>
-
-                @* 槽位下拉框 — 仅房主可见，非观战玩家 *@
-                @if (IsHost && !isSpectator)
+                @* 操作行: 管理按钮 — 仅房主可见 *@
+                @if (IsHost)
                 {
-                    var currentSlot = player.SlotIndex;
-                    <select class="pl-slot-select" value="@currentSlot"
-                            @onchange="(e) => OnSlotChanged(participantId, e)">
-                        @for (int s = 0; s < MaxPlayers; s++)
+                    <div class="pl-slot-actions">
+                        @* 槽位下拉框 — 仅房主可见，非观战玩家 *@
+                        @if (!isSpectator)
                         {
-                            var other = Players.FirstOrDefault(p => p.SlotIndex == s && p.ParticipantId != participantId);
-                            <option value="@s">P@(s + 1)@(other != null ? $" ({other.Nickname ?? "P" + (s + 1)})" : "")</option>
+                            var currentSlot = player.SlotIndex;
+                            <select class="pl-slot-select" value="@currentSlot"
+                                    @onchange="(e) => OnSlotChanged(participantId, e)">
+                                @for (int s = 0; s < MaxPlayers; s++)
+                                {
+                                    var other = Players.FirstOrDefault(p => p.SlotIndex == s && p.ParticipantId != participantId);
+                                    <option value="@s">P@(s + 1)@(other != null ? $" ({other.Nickname ?? "P" + (s + 1)})" : "")</option>
+                                }
+                            </select>
                         }
-                    </select>
-                }
 
-                @* 踢出按钮 — 仅房主可见，非房主行，非自己 *@
-                @if (IsHost && !isHost && participantId != MyParticipantId)
-                {
-                    <button class="pl-kick-btn" @onclick="() => OnKickPlayer.InvokeAsync(participantId)"
-                            title="踢出玩家" aria-label="踢出">
-                        ✕
-                    </button>
-                }
+                        @* 踢出按钮 — 非房主行，非自己 *@
+                        @if (!isHost && participantId != MyParticipantId)
+                        {
+                            <button class="pl-kick-btn" @onclick="() => OnKickPlayer.InvokeAsync(participantId)"
+                                    title="踢出玩家" aria-label="踢出">
+                                ✕
+                            </button>
+                        }
 
-                @* 降级按钮 — 仅房主可见，Guest行，非自己 *@
-                @if (IsHost && !isHost && !isSpectator && participantId != MyParticipantId)
-                {
-                    <button class="pl-demote-btn" @onclick="() => OnDemotePlayer.InvokeAsync(participantId)"
-                            title="降级为观战者" aria-label="降级">
-                        ↓ 降级
-                    </button>
-                }
+                        @* 降级按钮 — Guest行，非自己 *@
+                        @if (!isHost && !isSpectator && participantId != MyParticipantId)
+                        {
+                            <button class="pl-demote-btn" @onclick="() => OnDemotePlayer.InvokeAsync(participantId)"
+                                    title="降级为观战者" aria-label="降级">
+                                ↓ 降级
+                            </button>
+                        }
 
-                @* 提升按钮 — 仅房主可见，观战者行，有空位 *@
-                @if (IsHost && isSpectator && Players.Count(p => p.Role != PlayerRole.Spectator) < MaxPlayers)
-                {
-                    <button class="pl-promote-btn" @onclick="() => OnPromoteSpectator.InvokeAsync(participantId)"
-                            title="提升为玩家" aria-label="提升">
-                        ↑ 提升
-                    </button>
+                        @* 提升按钮 — 观战者行，有空位 *@
+                        @if (isSpectator && Players.Count(p => p.Role != PlayerRole.Spectator) < MaxPlayers)
+                        {
+                            <button class="pl-promote-btn" @onclick="() => OnPromoteSpectator.InvokeAsync(participantId)"
+                                    title="提升为玩家" aria-label="提升">
+                                ↑ 提升
+                            </button>
+                        }
+                    </div>
                 }
             </div>
         }
     </div>
 
-    @* 底部延迟汇总 *@
-    @if (Players.Any(p => p.IsConnected))
-    {
-        <div class="pl-summary">
-            <div class="pl-summary-title">SIGNAL</div>
-            @foreach (var player in Players.Where(p => p.IsConnected))
-            {
-                var name = player.Nickname ?? $"P{(player.SlotIndex + 1)}";
-                <div class="pl-summary-row">
-                    <span class="pl-summary-name">@name</span>
-                    <span class="pl-summary-val @LatencyClass(player.LatencyMs)">
-                        @(player.LatencyMs >= 0 ? $"{player.LatencyMs}ms" : "---")
-                    </span>
-                </div>
-            }
-        </div>
-    }
-
-    @* '我的按键' 下拉 — 仅非观战者可见 *@
-    @if (!IsSpectator && ProfileNames.Count > 0)
-    {
-        <div class="pl-profile-selector">
-            <label class="pl-profile-label">我的按键</label>
-            <select class="pl-profile-dropdown" value="@CurrentProfileIndex"
-                    @onchange="OnProfileIndexChanged">
-                @for (int i = 0; i < ProfileNames.Count; i++)
-                {
-                    <option value="@i">@ProfileNames[i]</option>
-                }
-            </select>
-        </div>
-    }
 </div>
 
 @code {
     [Parameter] public List<PlayerSlot> Players { get; set; } = new();
     [Parameter] public bool IsHost { get; set; }
     [Parameter] public bool IsSpectator { get; set; }
-    [Parameter] public List<string> ProfileNames { get; set; } = new();
-    [Parameter] public int CurrentProfileIndex { get; set; }
     [Parameter] public int MaxPlayers { get; set; } = 4;
     [Parameter] public string MyParticipantId { get; set; } = "";
     [Parameter] public EventCallback<(string ParticipantId, int NewSlotIndex)> OnReassignSlot { get; set; }
-    [Parameter] public EventCallback<int> OnMyProfileChanged { get; set; }
     [Parameter] public EventCallback<string> OnKickPlayer { get; set; }
     [Parameter] public EventCallback<string> OnPromoteSpectator { get; set; }
     [Parameter] public EventCallback<string> OnDemotePlayer { get; set; }
@@ -176,14 +147,6 @@
             {
                 System.Diagnostics.Debug.WriteLine($"OnSlotChanged failed: {ex.Message}");
             }
-        }
-    }
-
-    private async Task OnProfileIndexChanged(ChangeEventArgs e)
-    {
-        if (int.TryParse(e.Value?.ToString(), out var index))
-        {
-            await OnMyProfileChanged.InvokeAsync(index);
         }
     }
 

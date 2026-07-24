@@ -41,10 +41,18 @@ public sealed class UserServiceTests : IDisposable
     // === Default 用户 ===
 
     [Fact]
+    public void DefaultUserName_IsPublicAndEqualsDefault()
+    {
+        // 需求 12: DefaultUserName 改为 public const，供 Lobby 等组件引用
+        Assert.Equal("Default", UserService.DefaultUserName);
+    }
+
+    [Fact]
     public void DefaultUser_Exists_AfterConstruction()
     {
         var svc = CreateService();
         Assert.Equal("Default", svc.CurrentUserName);
+        Assert.Equal(UserService.DefaultUserName, svc.CurrentUserName);
     }
 
     [Fact]

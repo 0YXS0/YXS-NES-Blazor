@@ -38,7 +38,7 @@ YXS-NES-Blazor/
 │   ├── Extensions/           # DI 注册 + Core 初始化
 │   ├── Security/             # CookieSigner, UserPinHasher, MultiplayerTicket(联机安全票据), MultiplayerAuthenticationHandler, MultiplayerHubFilter
 │   ├── Logging/              # LogCleanupHostedService, ShortSourceContextEnricher
-│   └── Utilities/            # AtomicFileWriter, Rle16Encoder(RLE16帧压缩), NESPalette, SafeStoragePath, AudioResampler 等
+│   └── Utilities/            # AtomicFileWriter, AudioVolumeUtility(PCM音量缩放), Rle16Encoder, NESPalette, SafeStoragePath, AudioResampler 等
 ├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
 │   ├── Components/
 │   │   ├── Pages/            # 9 路由页面 + 基类 + 2 布局组件 (详见下文)
@@ -124,20 +124,21 @@ dotnet test                                        # 运行所有测试
 | `InputConfigPanel` / `EmulatorConfigPanel` | 控制器按键映射 / 模拟器参数配置面板 |
 | `VideoConfigPanel` / `AudioConfigPanel` | 视频/音频配置面板 |
 | `UserSelector` / `UserSettingsPanel` / `NavUserButton` | 用户切换 / PIN 管理 / 导航栏用户按钮 |
-| `PlayerList` | 联机房间玩家列表（含踢出/提升/降级按钮、槽位重分配下拉框） |
-| `FpsOverlay` / `ErrorToast` | FPS 实时叠加层 / 错误 Toast 提示 |
+| `PlayerList` | 联机房间玩家列表——双层布局（信息行+操作行），`slot-local` 黄色边框标识本地用户，`pl-crown-host` 放大👑标识房主，`pl-slot-select` NES 主题槽位下拉框 |
+| `ErrorToast` | 错误 Toast 提示 |
 | `RomInfoCard` | ROM 信息卡片展示 |
 
-**ControlBar 权限控制**：`IsHost`（默认 true）控制播放/复位/变速按钮可见性；`ShowRomInfo`（默认 true）控制 ROM 信息条显隐。联机非房主仅保留缩放/比例/全屏/截图。
+**ControlBar**：`IsHost` 控制播放/暂停+软复位+变速按钮；全屏/截图按钮已移除；🎮按键方案按钮位于控制组内；音量滑块（`Volume`/`VolumeChanged`）调用 JS GainNode。
+**FpsOverlay** 已从布局移除（组件保留但不再渲染）。
 
 ### 静态资源 (wwwroot/)
 
 | 路径 | 用途 |
 |------|------|
 | `js/emulatorCanvas.js` | Canvas 像素渲染——`renderNesRle`(RLE16联机/单机)、`renderNesFrame`(RGBA截图/缩略图)、`getCanvasRgba`(联机存档缩略图Canvas捕获) |
-| `js/emulatorAudio.js` | Web Audio API 音频流 JS 互操作 |
+| `js/emulatorAudio.js` | Web Audio API 音频流——GainNode 统一单机/联机音量控制，`setAudioVolume(0-100)`，AudioWorklet + ScriptProcessor 双路径 |
 | `js/emulatorInput.js` | 键盘/手柄/虚拟手柄 + 多端口独立方案(`portFlags[4]`/`setKeyProfiles`/`setPortAssignment`) + 心跳推送 |
-| `js/multiplayerClient.js` | **联机 SignalR 客户端**——MessagePack 协议，SessionStorage 重连，帧/音频 JS 直接消费，`reassignSlot` 槽位重分配 |
+| `js/multiplayerClient.js` | **联机 SignalR 客户端**——MessagePack 协议，SessionStorage 重连，帧/音频 JS 直接消费，5s 间隔 `Ping` 延迟测量→`ReportLatency`，`joinRoom` 重连失败自动回退无 token 重试 |
 | `js/mobileOrientation.js` | 移动端方向检测 (`getOrientation`) + 方向变化监听 (`listenOrientationChange`) |
 | `js/nes-audio-processor.js` | AudioWorklet 处理器（低延迟音频播放） |
 | `js/fullscreen.js` | 全屏 API |
@@ -289,9 +290,10 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **Singleton 不能注入 Scoped 依赖**。SaveStateService 通过调用方传 `userName`；SupporterImpl 通过 `NesUserContext.Current` (AsyncLocal) 获取 userName
 - 联机 `PlayerInputState.ButtonFlags` 为 `volatile uint`（x64 原子读写）
 - `RoomService._connToRoom` 为 `ConcurrentDictionary<string, string>`（O(1) 连接→房间查找）
-- `GameRoom.Participants` 为普通 `Dictionary<string, RoomParticipant>` — 受命令队列保护，单线程访问
+- `GameRoom.Participants` 为 `ConcurrentDictionary<string, RoomParticipant>` — 使用 `TryAdd`/`TryRemove`（需 `out _` 参数），支持 EnqueueAsync 外 `UpdateSnapshot` 安全读取
 - `RoomService._roomLocks` 已移除，改为 `GameRoom.EnqueueAsync()` Actor 模型串行化
-- **断线重连**：`MarkDisconnectedAsync`（标记 IsConnected=false）→ `JoinRoomAsync` 通过 `ReconnectToken`(SHA256 哈希) + 重连宽限期(120s)恢复原槽位；`OriginalHostUserId` 确保原房主重连恢复 Host 角色
+- **断线重连**：`MarkDisconnectedAsync`（标记 IsConnected=false，房主断线→立即 `PromoteNextHost` 晋升）→ `JoinRoomAsync` 通过 `ReconnectToken`(SHA256 哈希) + 重连宽限期(120s)恢复原槽位；`OriginalHostUserId` 确保原房主重连恢复 Host 角色。`CleanupRoomAsync` 定时检测 `hostMissing`，无可用 Guest → 销毁房间
+- **AtomicFileWriter**: 使用 per-file `SemaphoreSlim`（静态 `ConcurrentDictionary` 缓存）串行化写入 + GUID 前缀临时文件名避免并发冲突。`SemaphoreSlim` 对象不会自动清理（长期运行需关注内存）
 
 ### 多实例隔离 ⚠️
 
@@ -333,9 +335,8 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **数据模型**: `CfgWebKeyMap.Profiles`（`List<CfgKeyProfile>`，每项含 `Name`+`KeyMap`）+ `PortProfileAssignment`（`int[4]`，端口→方案索引）
 - **构造默认**: `Profiles` 初始为空，由 `ConfigurationService.EnsureDefaultWebKeyMap()` 填充 "默认" 方案
 - **UI 入口**: 
-  - Settings 页面 → "按键方案" 标签 → `InputConfigPanel.razor`（方案管理 + 键位编辑 + 端口分配三区域）
-  - 模拟器桌面端 → ControlBar 内 `nes-select-sm` 下拉框（单机）/ ControlBar 弹窗按钮（单机 `KeyProfileModal.razor`）
-  - 联机 → `PlayerList.razor` 底部 "我的按键" 下拉（仅非观战者可见）
+  - Settings 页面 → "按键方案" 标签 → `InputConfigPanel.razor`（方案管理 + 键位编辑 + P1~P4 端口分配）
+  - 模拟器桌面端 → ControlBar 🎮 按钮打开 `KeyProfileModal.razor`（单机联机通用，打开时自动暂停游戏）
 - **JS 多端口**: `emulatorInput.js` 使用 `portFlags[4]` 替代单一 `currentFlags`，`setKeyProfiles(profilesJson, assignmentJson)` + `setPortAssignment(json)` 独立更新
 - **联机防篡改**: `OnInputChangeCombined(raw0~raw3)` 中仅取 `mySlot` 端口的 flags 发送，其余丢弃
 - **单机多P**: `NESHostService.LoadRomAsync` 根据活跃端口数自动判断 `fourPlayer`（≥2 个不同方案 → `true`）
@@ -443,7 +444,7 @@ Host.CreateDefaultBuilder().ConfigureWebHost(web => {
 ### 运行测试
 
 ```bash
-dotnet test                                          # 全量（~522 项，~2s）
+dotnet test                                          # 全量（533 项，~2s）
 dotnet test --filter "FullyQualifiedName~NESHostService"   # 单类
 dotnet test --filter "FullyQualifiedName~GameRoomAuthorization" # 单类
 dotnet test --filter "test_name"                           # 单个方法
@@ -462,11 +463,12 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 
 | 维度 | 状态 |
 |------|------|
-| 单机/联机统一界面 | ✅ 已完成：`Emulator.razor` + `EmulatorPageBase` 基类 + 桌面/移动布局分离 |
-| 联机架构 | ✅ 已完成：JS SignalR 客户端 + SessionStorage 重连 + MessagePack 协议 + 安全票据 + 房主恢复(OriginalHostUserId) + 玩家管理(踢出/提升/降级) + 联机存档(缩略图Canvas捕获) |
+| 单机/联机统一界面 | ✅ 已完成：`Emulator.razor` + `EmulatorPageBase` 基类 + 桌面/移动布局分离 + 双击暂停 + 暂停覆盖层 + GainNode 统一音量 |
+| 联机架构 | ✅ 已完成：JS SignalR 客户端 + SessionStorage 重连 + MessagePack 协议 + 安全票据 + 房主恢复+断线晋升 + 玩家管理(踢出/提升/降级) + 联机存档(缩略图Canvas捕获) + 延迟测量 + 观战者音频 |
 | 帧传输 | ✅ 已完成：RLE16 统一帧管线（单机+联机共用 renderNesRle），无损画质，200-2000字节/帧 |
+| UI 优化 | ✅ 已完成：面板240px统一 + CSS令牌扩展(--nes-green/--nes-amber) + 死CSS清理~400行 + 共享标签类 + 设置页精简 + 控制栏音量滑块 + 端口P1-P4 + 卡片双层布局 |
 | Phase 5 待实现 | Rewind、速度模式(50%/200%)、PAL/NTSC 切换、4P 适配器、FDS/NSF 支持、录像回放、房主迁移 |
-| 测试 | `YXS-NES-Blazor.Tests` 含 512 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
+| 测试 | `YXS-NES-Blazor.Tests` 含 533 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
 | CI/CD | `.github/workflows/` 目录存在但为空 |
 | 代码风格 | 无 `.editorconfig`（不强制编码风格规范） |
 
@@ -520,3 +522,27 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 ### JS→Blazor 字节数组传递必须用 Uint8Array
 
 Blazor JS 互操作无法将普通 JS 数组反序列化为 C# `byte[]`，会抛出 `JSON serialization is attempting to deserialize an unexpected byte array`。JS 端必须返回 `new Uint8Array(buffer)`，不能返回 `Array.from(typedArray)`。
+
+### ConcurrentDictionary.TryRemove 必须传 out 参数
+
+`ConcurrentDictionary.TryRemove(key)` 不存在（与 `Dictionary.Remove(key)` 不同）。必须写 `TryRemove(key, out _)`。忘记 `out _` → CS7036 编译错误。
+
+### AtomicFileWriter 信号量永不清理
+
+`AtomicFileWriter._locks`（`ConcurrentDictionary<string, SemaphoreSlim>`）静态字典条目永不删除。删除用户/房间配置后对应锁仍驻留。长期运行建议添加 LRU 清理。
+
+### 联机延迟测量：JS 端 Ping vs ReportLatency
+
+`multiplayerClient.js` 延迟测量用 `connection.invoke('Ping', Date.now())`（避免发送虚假延迟值），再用 `connection.send('ReportLatency', rtt)` 发送实际 RTT。**不要用 `ReportLatency` 做 ping 测量**——会导致 UI 闪现虚假 1ms 延迟。
+
+### 音频音量：GainNode 控制 vs PCM 缩放
+
+音量由 Web Audio API `GainNode`（`emulatorAudio.js`）统一控制，单机/联机共用同一 AudioContext。`AudioVolumeUtility.ScaleVolume` 保留但不再调用。`EmulatorPageBase.OnVolumeChanged` 直接调用 `JS.InvokeVoidAsync("setAudioVolume", _volume)` 推送到 JS。
+
+### 联机面板布局
+
+联机模式下 `LeftPanel` = 房间信息卡 + PlayerList；`RightPanel` = ROM 列表标签 + 存档标签（房主）。两者宽度统一 240px。非房主 `pl-slot-actions` 不渲染空 div。
+
+### SaveStatePanel 页脚
+
+已移除 `save-footer-indicator`（"槽位 X"）和 `save-footer-spacer`。按钮简化为 `💾存档` `📂读档` `🗑删除`（带 tooltip）。读档按钮改为金色（`--nes-gold`）。

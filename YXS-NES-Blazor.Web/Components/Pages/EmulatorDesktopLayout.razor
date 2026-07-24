@@ -3,21 +3,37 @@
 
 <div class="emulator-shell desktop">
     <div class="emulator-upper">
-        @* 左侧面板 — ROM 列表 或 房间信息 *@
+        @* 左侧面板 — 单机=ROM列表，联机=房间信息+玩家列表 *@
         <LeftPanel Mode="@Base._mode"
                    CurrentRomId="@Base._romId"
                    RoomInfo="@Base._roomInfo"
                    IsHost="@Base._isHost"
                    OnRomSelected="Base.HandleRomSelected"
-                   OnLeaveRoom="Base.LeaveRoom" />
+                   OnLeaveRoom="Base.LeaveRoom"
+                   Players="@Base._players"
+                   IsSpectator="@Base.IsLocalSpectator"
+                   MaxPlayers="@(Base._roomInfo?.MaxPlayers ?? 2)"
+                   MyParticipantId="@Base._myParticipantId"
+                   OnReassignSlot="Base.ReassignSlot"
+                   OnKickPlayer="Base.HandleKickPlayer"
+                   OnPromoteSpectator="Base.HandlePromoteSpectator"
+                   OnDemotePlayer="Base.HandleDemotePlayer" />
 
         @* Canvas 区域 *@
         <div class="canvas-wrapper" id="emulator-canvas-area">
             @if (Base._isRomLoaded)
             {
                 <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
-                           AspectRatio="@Base._aspectRatio" />
-                <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
+                           OnCanvasDblClick="Base.TogglePause" />
+                @if (Base._isPaused)
+                {
+                    <div class="pause-overlay">
+                        <div class="pause-overlay-content">
+                            <div class="pause-icon">⏸</div>
+                            <div class="pause-text">已暂停</div>
+                        </div>
+                    </div>
+                }
             }
             else
             {
@@ -37,27 +53,18 @@
             }
         </div>
 
-        @* 右侧面板 — 存档管理 或 玩家列表+聊天 *@
+        @* 右侧面板 — 单机=存档管理，联机=ROM列表+存档 *@
         <RightPanel Mode="@Base._mode"
+                    IsHost="@Base._isHost"
                     RomId="@Base._romId"
+                    CurrentRomId="@Base._romId"
                     CurrentSlot="@Base._currentSlot"
                     SaveSlots="@Base._saveSlots"
                     OnSave="Base.HandleSaveState"
                     OnLoad="Base.HandleLoadState"
                     OnSlotChange="s => { Base._currentSlot = s; Base.RefreshUI(); }"
                     OnDeleteSlot="Base.HandleDeleteSlot"
-                    Players="@Base._players"
-                    IsHost="@Base._isHost"
-                    IsSpectator="@Base.IsLocalSpectator"
-                    ProfileNames="@Base.ProfileNames"
-                    CurrentProfileIndex="@Base.CurrentProfileIndex"
-                    MaxPlayers="@(Base._roomInfo?.MaxPlayers ?? 2)"
-                    MyParticipantId="@Base._myParticipantId"
-                    OnReassignSlot="Base.ReassignSlot"
-                    OnMyProfileChanged="Base.OnMyProfileChanged"
-                    OnKickPlayer="Base.HandleKickPlayer"
-                    OnPromoteSpectator="Base.HandlePromoteSpectator"
-                    OnDemotePlayer="Base.HandleDemotePlayer" />
+                    OnRomSelected="Base.HandleRomSelected" />
     </div>
 
     @* ════════════════════════════════════════════════
@@ -69,36 +76,25 @@
             <ControlBar IsPaused="@Base._isPaused"
                         SpeedMultiplier="@Base._speedMultiplier"
                         Scale="@(Base._canvasScale.ToString())"
-                        AspectRatio="@Base._aspectRatio"
                         RomName="@(Base._romInfo?.GameName ?? "")"
                         MapperNo="@(Base._romInfo?.MapperNo ?? 0)"
                         Region="@(Base._romInfo?.Region ?? "")"
                         IsHost="@(Base._mode != EmulatorMode.Multiplayer || Base._isHost)"
                         ShowRomInfo="@(Base._mode == EmulatorMode.Single)"
-                        ShowKeyProfileButton="@(Base._mode != EmulatorMode.Multiplayer)"
-                        OnKeyProfileClick="() => Base._showKeyProfileModal = true"
-                        ShowKeyProfileDropdown="@(Base._mode == EmulatorMode.Multiplayer && !Base.IsLocalSpectator)"
-                        ProfileNames="@Base.ProfileNames"
-                        CurrentProfileIndex="@Base.CurrentProfileIndex"
-                        OnProfileChanged="Base.OnMyProfileChanged"
+                        Volume="@Base._volume"
+                        VolumeChanged="Base.OnVolumeChanged"
+                        OnKeyProfileClick="Base.OnKeyProfileClick"
                         OnTogglePause="Base.TogglePause"
                         OnSoftReset="Base.HandleSoftReset"
-                        OnHardReset="Base.HandleHardReset"
-                        OnFullscreen="Base.ToggleFullscreen"
-                        OnScreenshot="Base.TakeScreenshot"
                         SpeedMultiplierChanged="Base.OnSpeedMultiplierChanged"
-                        ScaleChanged="Base.OnScaleChanged"
-                        AspectRatioChanged="Base.OnAspectRatioChanged" />
+                        ScaleChanged="Base.OnScaleChanged" />
         }
     </div>
 </div>
 
-@* 按键方案弹窗（仅单机桌面端） *@
-@if (Base._mode != EmulatorMode.Multiplayer)
-{
-    <KeyProfileModal Visible="@Base._showKeyProfileModal"
-                    OnClose="async () => { await Base.PushKeyProfilesToJs(); Base._showKeyProfileModal = false; Base.RefreshUI(); }" />
-}
+@* 按键方案弹窗（桌面端，单机与联机均可访问） *@
+<KeyProfileModal Visible="@Base._showKeyProfileModal"
+                OnClose="Base.OnKeyProfileClose" />
 
 @code {
     [Parameter] public EmulatorPageBase Base { get; set; } = default!;

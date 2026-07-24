@@ -130,7 +130,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                     RomId = string.IsNullOrWhiteSpace(request.RomId) ? null : request.RomId,
                     Password = request.IsPrivate ? HashPassword(request.Password!) : null
                 };
-                room.Participants.Add(participantId, host);
+                room.Participants.TryAdd(participantId, host);
                 room.OriginalHostUserId = actor.UserId;
                 room.RefreshCounts();
                 room.Version++;
@@ -304,7 +304,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                     SlotIndex = slotIndex,
                     Role = role
                 };
-                room.Participants.Add(participantId, participant);
+                room.Participants.TryAdd(participantId, participant);
                 if (restoreHost)
                 {
                     room.HostParticipantId = participantId;
@@ -362,7 +362,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             var participant = FindByConnection(room, actor.ConnectionId);
             if (participant is null) return (Participant: (RoomParticipant?)null, NewHost: (RoomParticipant?)null, Destroy: false);
 
-            room.Participants.Remove(participant.ParticipantId);
+            room.Participants.TryRemove(participant.ParticipantId, out _);
             ClearInput(room, participant);
             RoomParticipant? newHost = null;
             var destroy = false;
@@ -401,21 +401,28 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         if (!_connectionToRoom.TryGetValue(connectionId, out var roomId)
             || !_rooms.TryGetValue(roomId, out var room)) return;
 
-        var changed = await room.EnqueueAsync(() =>
+        var (changed, newHost) = await room.EnqueueAsync<(bool Changed, RoomParticipant? NewHost)>(() =>
         {
             var participant = FindByConnection(room, connectionId);
-            if (participant is null || !participant.IsConnected) return false;
+            if (participant is null || !participant.IsConnected) return (false, null);
             participant.IsConnected = false;
             participant.DisconnectedAt = DateTime.UtcNow;
             ClearInput(room, participant);
+
+            RoomParticipant? newHost = null;
+            if (participant.ParticipantId == room.HostParticipantId)
+                newHost = PromoteNextHost(room);
+
             room.RefreshCounts();
             room.Version++;
-            return true;
+            return (true, newHost);
         }, ct);
 
         if (!changed) return;
         var snapshot = UpdateSnapshot(room);
         await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
+        if (newHost is not null)
+            await _hubContext.Clients.Group(room.RoomGroupName).HostChanged(newHost.ParticipantId);
         await BroadcastRoomListUpdatedAsync();
     }
 
@@ -469,7 +476,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             if (target.Role == PlayerRole.Host)
                 throw new InvalidOperationException("不能踢出房主");
 
-            room.Participants.Remove(targetParticipantId);
+            room.Participants.TryRemove(targetParticipantId, out _);
             ClearInput(room, target);
             room.RefreshCounts();
             room.Version++;
@@ -780,13 +787,13 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         }, ct);
     }
 
-    public Task UpdateLatencyAsync(
+    public async Task UpdateLatencyAsync(
         MultiplayerActor actor,
         int latencyMs,
         CancellationToken ct = default)
     {
-        if (!TryGetActorRoom(actor, out var room)) return Task.CompletedTask;
-        return room.EnqueueAsync(() =>
+        if (!TryGetActorRoom(actor, out var room)) return;
+        await room.EnqueueAsync(() =>
         {
             var participant = RequireParticipant(room, actor.ConnectionId);
             participant.LatencyMs = Math.Clamp(latencyMs, 0, 60_000);
@@ -794,6 +801,9 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 Volatile.Write(ref room.InputStates[participant.SlotIndex].LatencyMs, participant.LatencyMs);
             room.Version++;
         }, ct);
+        // 广播房间更新以刷新客户端信号显示
+        var snapshot = UpdateSnapshot(room);
+        await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
     }
 
     public async Task SendChatMessageAsync(
@@ -921,6 +931,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     private async Task RunEncodeLoopAsync(GameRoom room, int generation, CancellationToken ct)
     {
         if (room.FrameChannel is null) return;
+        // 观战者音频累积：奇帧不发送视频，但累积音频到偶帧合并发送，保证 60Hz 音频速率
+        var pendingSpectatorAudio = new List<byte>();
         await foreach (var raw in room.FrameChannel.Reader.ReadAllAsync(ct))
         {
             if (room.Generation != generation) break;
@@ -940,18 +952,34 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 {
                     _hubContext.Clients.Group(room.PlayerGroupName).ReceiveFrame(playerFrame)
                 };
-                // 观众固定降为 30 FPS 且不传音频，避免观战放大出口带宽。
-                if ((raw.FrameNumber & 1) == 0 && Volatile.Read(ref room.ConnectedSpectators) > 0)
+                // 观众视频 30 FPS（偶帧发送），音频合并奇帧累积的数据以保持 60Hz 速率
+                if (Volatile.Read(ref room.ConnectedSpectators) > 0)
                 {
-                    sends.Add(_hubContext.Clients.Group(room.SpectatorGroupName).ReceiveFrame(new FrameDataPayload
+                    if (raw.AudioData is { Length: > 0 })
+                        pendingSpectatorAudio.AddRange(raw.AudioData);
+
+                    if ((raw.FrameNumber & 1) == 0)
                     {
-                        RoomId = room.RoomId,
-                        FrameNumber = raw.FrameNumber,
-                        FrameData = raw.Pixels,
-                        AudioData = null,
-                        PlayerCount = raw.PlayerCount,
-                        Timestamp = playerFrame.Timestamp
-                    }));
+                        var combinedAudio = pendingSpectatorAudio.Count > 0
+                            ? pendingSpectatorAudio.ToArray()
+                            : null;
+                        pendingSpectatorAudio.Clear();
+
+                        sends.Add(_hubContext.Clients.Group(room.SpectatorGroupName).ReceiveFrame(new FrameDataPayload
+                        {
+                            RoomId = room.RoomId,
+                            FrameNumber = raw.FrameNumber,
+                            FrameData = raw.Pixels,
+                            AudioData = combinedAudio,
+                            PlayerCount = raw.PlayerCount,
+                            Timestamp = playerFrame.Timestamp
+                        }));
+                    }
+                }
+                else
+                {
+                    // 无观战者时清空累积音频，避免重新加入后混入旧音频
+                    pendingSpectatorAudio.Clear();
                 }
                 await Task.WhenAll(sends);
             }
@@ -1042,7 +1070,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 .ToList();
             foreach (var participant in removed)
             {
-                room.Participants.Remove(participant.ParticipantId);
+                room.Participants.TryRemove(participant.ParticipantId, out _);
                 ClearInput(room, participant);
             }
 
@@ -1050,12 +1078,25 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             if (removed.Any(p => p.ParticipantId == room.HostParticipantId))
                 newHost = PromoteNextHost(room);
 
+            // 检测房主是否存在且连接——房主断线且无可用 Guest 晋升时销毁房间
+            var hostMissing = false;
+            if (newHost is null)
+            {
+                var currentHost = room.Participants.Values
+                    .FirstOrDefault(p => p.ParticipantId == room.HostParticipantId);
+                hostMissing = currentHost is not { IsConnected: true };
+                if (hostMissing)
+                    newHost = PromoteNextHost(room);
+            }
+
             room.RefreshCounts();
             if (removed.Count > 0) room.Version++;
             var noConnected = room.ConnectedPlayers == 0 && room.ConnectedSpectators == 0;
             var destroy = room.State is RoomState.Closing or RoomState.Closed
                 || (noConnected && room.LastActiveAt.HasValue && now - room.LastActiveAt.Value > EmptyRoomTimeout)
-                || (room.State == RoomState.Waiting && now - room.CreatedAt > IdleWaitingRoomTimeout);
+                || (room.State == RoomState.Waiting && now - room.CreatedAt > IdleWaitingRoomTimeout)
+                // 房主缺失且无可用晋升者 → 销毁
+                || (hostMissing && newHost is null && !noConnected);
             return (Removed: removed, NewHost: newHost, Destroy: destroy);
         }, ct);
 

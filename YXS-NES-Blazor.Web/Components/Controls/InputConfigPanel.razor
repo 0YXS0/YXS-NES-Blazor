@@ -63,7 +63,7 @@
             var portIdx = i;
             var assigned = _portAssignment.Length > portIdx ? _portAssignment[portIdx] : 0;
             <div class="nes-port-item" style="display:flex;align-items:center;gap:8px;">
-                <span class="nes-port-label" style="min-width:48px;font-weight:bold;color:#e8c84a;">端口 @portIdx</span>
+                <span class="nes-port-label" style="min-width:48px;font-weight:bold;color:#e8c84a;">P@(portIdx + 1)</span>
                 <select class="nes-select nes-select-sm" style="flex:1;"
                         value="@assigned"
                         @onchange="@(e => OnPortAssignmentChanged(portIdx, e))">
@@ -288,9 +288,10 @@
             }
 
             // 同步 PortProfileAssignment
-            if (cfg.webKeyMap.PortProfileAssignment.Length >= 4)
-                for (int i = 0; i < 4; i++)
-                    cfg.webKeyMap.PortProfileAssignment[i] = i < _portAssignment.Length ? _portAssignment[i] : 0;
+            if (cfg.webKeyMap.PortProfileAssignment.Length < 4)
+                cfg.webKeyMap.PortProfileAssignment = new int[4];
+            for (int i = 0; i < 4; i++)
+                cfg.webKeyMap.PortProfileAssignment[i] = i < _portAssignment.Length ? _portAssignment[i] : 0;
         });
     }
 

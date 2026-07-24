@@ -4,31 +4,30 @@
     <div class="rom-drop-zone @(_isDragOver ? "drag-over" : "")"
          @ondragover="OnDragOver"
          @ondragleave="() => _isDragOver = false"
-         @ondrop="OnDrop"
-         style="padding:2rem;cursor:pointer;position:relative;">
-        <div style="text-align:center;">
-            <div style="font-size:2.5rem;opacity:0.3;">📁</div>
-            <p style="margin:0.5rem 0 0;color:var(--nes-cream-muted);font-size:0.85rem;">拖拽 ROM 文件到此处</p>
-            <p style="color:#444;font-size:0.7rem;margin:0.25rem 0 0;">或点击选择文件</p>
+         @ondrop="OnDrop">
+        <div class="rom-uploader-body">
+            <div class="rom-uploader-icon">📁</div>
+            <p class="rom-uploader-text">拖拽 ROM 文件到此处</p>
+            <p class="rom-uploader-hint">或点击选择文件</p>
         </div>
         @* 透明覆盖层：点击任意位置触发文件选择，无需 JS *@
         <InputFile OnChange="OnFileSelected" accept=".nes,.fds,.nsf"
-                   style="position:absolute;inset:0;opacity:0;cursor:pointer;" />
+                   class="rom-uploader-input" />
     </div>
 
     @if (_isUploading)
     {
-        <div style="text-align:center;margin-top:0.5rem;">
+        <div class="rom-uploader-loading">
             <div class="spinner-border spinner-border-sm" role="status" style="color:var(--nes-cream-muted);"></div>
-            <span style="margin-left:0.5rem;font-size:0.75rem;color:var(--nes-cream-muted);">上传中...</span>
+            <span class="rom-uploader-loading-text">上传中...</span>
         </div>
     }
 
     @if (!string.IsNullOrEmpty(_error))
     {
-        <div style="margin-top:0.5rem;padding:0.5rem 0.75rem;background:rgba(229,37,33,0.12);border:1px solid rgba(229,37,33,0.3);border-radius:4px;color:#f4a0a0;font-size:0.75rem;display:flex;justify-content:space-between;align-items:center;">
+        <div class="rom-uploader-error">
             <span>@_error</span>
-            <button style="background:none;border:none;color:#f4a0a0;font-size:1.1rem;cursor:pointer;padding:0 0.25rem;line-height:1;"
+            <button class="rom-uploader-error-btn"
                     @onclick="() => _error = null">✕</button>
         </div>
     }

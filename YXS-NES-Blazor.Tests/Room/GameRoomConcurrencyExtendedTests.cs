@@ -49,7 +49,7 @@ public sealed class GameRoomConcurrencyExtendedTests
                     }
                     else
                     {
-                        room.Participants.Remove($"conn-{idx - 1}");
+                        room.Participants.TryRemove($"conn-{idx - 1}", out _);
                     }
                     room.RefreshCounts();
                     Interlocked.Increment(ref completed);
@@ -80,7 +80,7 @@ public sealed class GameRoomConcurrencyExtendedTests
         // 断线：移除参与者 + 清零输入
         await room.EnqueueAsync(() =>
         {
-            room.Participants.Remove("conn-1");
+            room.Participants.TryRemove("conn-1", out _);
             room.InputStates[0].ButtonFlags = 0;
             room.RefreshCounts();
         }, cts.Token);

@@ -6,8 +6,7 @@
 @if (Visible)
 {
     <div class="modal-backdrop-custom" @onclick="HandleClose">
-        <div class="modal-custom key-profile-modal" @onclick:stopPropagation="true"
-             style="width:480px; max-width:94vw;">
+        <div class="modal-custom key-profile-modal kpm-modal" @onclick:stopPropagation="true">
             @* ── 标题栏 ── *@
             <div class="modal-custom-header">
                 <h6>🎮 按键方案</h6>
@@ -15,12 +14,12 @@
             </div>
 
             @* ── 内容区 ── *@
-            <div class="modal-custom-body" style="padding:1rem 1.25rem;">
+            <div class="modal-custom-body kpm-body">
                 @* ─── 区域1: 方案管理 ─── *@
-                <div style="margin-bottom:1.25rem;">
-                    <h4 class="nes-subsection-title" style="margin-top:0;margin-bottom:0.5rem;">方案管理</h4>
-                    <div style="display:flex;gap:0.35rem;align-items:center;margin-bottom:0.35rem;">
-                        <select class="nes-select" style="flex:1;min-width:0;"
+                <div class="kpm-section">
+                    <h4 class="nes-subsection-title kpm-section-title">方案管理</h4>
+                    <div class="kpm-profile-row">
+                        <select class="nes-select kpm-select"
                                 value="@_selectedProfileIndex"
                                 @onchange="OnProfileSelected">
                             @for (int i = 0; i < _profiles.Count; i++)
@@ -34,21 +33,19 @@
                                 disabled="@(_profiles.Count <= 1)">🗑</button>
                     </div>
                     @* 重命名行 *@
-                    <div style="display:flex;gap:0.35rem;align-items:center;">
+                    <div class="kpm-profile-row">
                         @if (_isRenaming)
                         {
-                            <input type="text" style="flex:1;padding:0.25rem 0.5rem;font-size:0.75rem;
-                                           background:var(--nes-darkest);border:1px solid var(--nes-red);
-                                           color:var(--nes-cream);border-radius:2px;"
+                            <input type="text" class="kpm-rename-input"
                                    @bind="_renameText" @bind:event="oninput"
                                    placeholder="方案名称..." maxlength="20" />
-                            <button class="nes-ctrl-btn" style="color:var(--nes-green,#4caf50);"
+                            <button class="nes-ctrl-btn kpm-rename-btn"
                                     @onclick="ConfirmRename" title="确认">✓</button>
                             <button class="nes-ctrl-btn" @onclick="CancelRename" title="取消">✗</button>
                         }
                         else
                         {
-                            <span style="font-size:0.72rem;color:var(--nes-cream-muted);flex:1;">
+                            <span class="kpm-profile-name">
                                 @CurrentProfileName
                             </span>
                             <button class="nes-ctrl-btn" @onclick="StartRename" title="重命名">✎</button>
@@ -57,8 +54,8 @@
                 </div>
 
                 @* ─── 区域2: 键位编辑 ─── *@
-                <div style="margin-bottom:1.25rem;">
-                    <h4 class="nes-subsection-title" style="margin-top:0;margin-bottom:0.5rem;">键位编辑</h4>
+                <div class="kpm-section">
+                    <h4 class="nes-subsection-title kpm-section-title">键位编辑</h4>
                     <div class="nes-keymap-grid">
                         @foreach (var btn in _buttons)
                         {
@@ -80,16 +77,15 @@
 
                 @* ─── 区域3: 端口分配 ─── *@
                 <div>
-                    <h4 class="nes-subsection-title" style="margin-top:0;margin-bottom:0.5rem;">端口分配</h4>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;">
+                    <h4 class="nes-subsection-title kpm-section-title">端口分配</h4>
+                    <div class="kpm-port-grid">
                         @for (int port = 0; port < 4; port++)
                         {
-                            <div style="display:flex;align-items:center;gap:0.5rem;">
-                                <span style="min-width:24px;font-family:var(--nes-font-display);
-                                             font-size:0.55rem;color:#5a5a5a;">
+                            <div class="kpm-port-item">
+                                <span class="kpm-port-label">
                                     P@(port + 1)
                                 </span>
-                                <select class="nes-select nes-select-sm" style="flex:1;"
+                                <select class="nes-select nes-select-sm kpm-select"
                                         value="@_portAssignments[port]"
                                         @onchange="@(e => OnPortAssignmentChanged(port, e))">
                                     @for (int p = 0; p < _profiles.Count; p++)
@@ -105,7 +101,7 @@
 
             @* ── 底部 ── *@
             <div class="modal-custom-footer">
-                <button class="nes-btn-user-primary" @onclick="HandleClose" style="padding:0.35rem 1.2rem;">
+                <button class="nes-btn-user-primary kpm-footer-btn" @onclick="HandleClose">
                     ✔ 完成
                 </button>
             </div>

@@ -38,15 +38,6 @@
                 <div class="settings-crt-screen" @key="_resetKey">
                     @switch (_activeTab)
                     {
-                        case "video":
-                            <VideoConfigPanel />
-                            break;
-                        case "audio":
-                            <AudioConfigPanel />
-                            break;
-                        case "emulator":
-                            <EmulatorConfigPanel />
-                            break;
                         case "key-profiles":
                             <InputConfigPanel />
                             break;
@@ -79,13 +70,10 @@
                OnUserChanged="HandleUserChanged" />
 
 @code {
-    private string _activeTab = "video";
+    private string _activeTab = "key-profiles";
 
     private static readonly (string Key, string Label, string Icon)[] _tabs =
     {
-        ("video",     "图像",   "🖥"),
-        ("audio",     "声音",   "🔊"),
-        ("emulator",  "模拟器", "⚡"),
         ("key-profiles", "按键方案", "🎮"),
         ("user",   "用户",   "👤"),
     };

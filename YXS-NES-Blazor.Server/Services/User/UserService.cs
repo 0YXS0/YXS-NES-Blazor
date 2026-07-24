@@ -26,7 +26,7 @@ public class UserService
     private static readonly Regex _validNameRegex = new(@"^[\w一-鿿-]+$", RegexOptions.Compiled);
 
     private const int MaxNameLength = 32;
-    private const string DefaultUserName = "Default";
+    public static readonly string DefaultUserName = "Default";
 
     // === 状态 ===
 
@@ -379,14 +379,22 @@ public class UserService
 
     private UserInfo? LoadUserFromFile(string path)
     {
-        var json = File.ReadAllText(path);
-        var user = JsonSerializer.Deserialize<UserInfo>(json);
-        if (user is not null && string.IsNullOrWhiteSpace(user.Id))
+        try
         {
-            user.Id = Guid.NewGuid().ToString("N");
-            SaveUser(user);
+            var json = File.ReadAllText(path);
+            var user = JsonSerializer.Deserialize<UserInfo>(json);
+            if (user is not null && string.IsNullOrWhiteSpace(user.Id))
+            {
+                user.Id = Guid.NewGuid().ToString("N");
+                SaveUser(user);
+            }
+            return user;
         }
-        return user;
+        catch (Exception ex) when (ex is IOException or JsonException)
+        {
+            _logger.LogWarning(ex, "用户文件读取失败：Path={Path}", path);
+            return null;
+        }
     }
 
     private void SaveUser(UserInfo user)

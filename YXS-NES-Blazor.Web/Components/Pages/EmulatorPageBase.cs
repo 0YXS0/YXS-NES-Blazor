@@ -19,6 +19,7 @@ using YXS_NES_Blazor.Server.Models.User;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Storage;
+using YXS_NES_Blazor.Server.Utilities;
 using YXS_NES_Blazor.Web.Services.Multiplayer;
 using VirtualNes.Core;
 
@@ -46,6 +47,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     [Inject] internal IMultiplayerClientService Multiplayer { get; set; } = default!;
     [Inject] internal NavigationManager NavigationManager { get; set; } = default!;
     [Inject] internal IHttpContextAccessor HttpContextAccessor { get; set; } = default!;
+    [Inject] internal IAudioService AudioService { get; set; } = default!;
 
     // ============================================================
     //  查询参数（由路由页面 Emulator.razor 通过 [SupplyParameterFromQuery] 传递）
@@ -66,13 +68,11 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     internal bool _isRomLoaded;
     internal bool _isPaused;
-    internal bool _showFps = true;
     internal bool _isMobile;
     internal bool _showLeftPanel;
     internal bool _showRightPanel;
     internal string _romId = "";
     internal int _canvasScale;
-    internal string _aspectRatio = "8:7";
     internal string _speedMultiplier = "1";
     internal int _currentSlot;
     internal int _currentFps;
@@ -119,6 +119,10 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     // 按键方案弹窗状态（桌面端 ControlBar 触发，移动端不加 C4）
     internal bool _showKeyProfileModal;
+    internal bool _wasRunningBeforeKeyProfile;
+
+    // 音量（0-100，控制栏滑块控制）
+    internal int _volume = 100;
 
     // ============================================================
     //  面板控制（虚方法，移动端子类覆写）
@@ -275,6 +279,11 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 // 联机模式：订阅独立 MultiplayerHub 客户端事件并加入房间
                 _multiplayerInitLoading = true;
                 try { await InitMultiplayer(); }
+                catch (Exception ex)
+                {
+                    _errorToast.Show("联机恢复失败", ex.Message);
+                    _mode = EmulatorMode.Single;
+                }
                 finally { _multiplayerInitLoading = false; }
             }
             else
@@ -297,6 +306,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             if (_isRomLoaded && !string.IsNullOrEmpty(_lastLoadedRom))
             {
                 _saveSlots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, _lastLoadedRom);
+                StateHasChanged();
             }
 
             // URL ROM 参数加载
@@ -789,17 +799,39 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         _isPaused = false;
     }
 
-    internal void HandleHardReset()
+    /// <summary>按键方案按钮点击：仅在游戏运行时暂停，保存暂停前状态</summary>
+    internal void OnKeyProfileClick()
     {
-        if (_mode == EmulatorMode.Multiplayer)
+        if (_showKeyProfileModal) return;
+        if (_mode != EmulatorMode.Multiplayer)
         {
-            if (!_isHost) return;
-            _ = Multiplayer.ResetGameAsync();
-            return;
+            if (!_isPaused)
+            {
+                EnsureAudioResumed();
+                NesHost.Pause();
+                _isPaused = true;
+                _wasRunningBeforeKeyProfile = true;
+            }
+            else
+            {
+                _wasRunningBeforeKeyProfile = false;
+            }
         }
-        EnsureAudioResumed();
-        NesHost.Reset();
-        _isPaused = false;
+        _showKeyProfileModal = true;
+    }
+
+    /// <summary>按键方案弹窗关闭：仅当弹窗前正在运行时恢复游戏</summary>
+    internal void OnKeyProfileClose()
+    {
+        if (!_showKeyProfileModal) return;
+        _showKeyProfileModal = false;
+        if (_wasRunningBeforeKeyProfile)
+        {
+            NesHost.Resume();
+            _isPaused = false;
+        }
+        _ = PushKeyProfilesToJs();
+        StateHasChanged();
     }
 
     internal void OnSpeedMultiplierChanged(double speed)
@@ -812,7 +844,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     }
 
     internal void OnScaleChanged(int scale) => _canvasScale = scale;
-    internal void OnAspectRatioChanged(string ratio) => _aspectRatio = ratio;
 
     // ============================================================
     //  单机帧回调
@@ -863,6 +894,13 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"renderNesRle failed: {ex.Message}"); }
             finally { Interlocked.Decrement(ref _framePending); }
         });
+    }
+
+    internal async void OnVolumeChanged(int volume)
+    {
+        _volume = Math.Clamp(volume, 0, 100);
+        try { await JS.InvokeVoidAsync("setAudioVolume", _volume); }
+        catch { /* SSR 或断开连接时静默忽略 */ }
     }
 
     internal void OnAudioFromService(byte[] pcmData)
@@ -1111,22 +1149,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal bool IsLocalSpectator =>
         _players.FirstOrDefault(p => p.ParticipantId == _myParticipantId)?.Role == PlayerRole.Spectator;
 
-    /// <summary>所有按键方案名称列表</summary>
-    internal List<string> ProfileNames =>
-        ConfigService.GetConfig().webKeyMap.Profiles.Select(p => p.Name).ToList();
-
-    /// <summary>本地玩家当前端口分配的方案索引</summary>
-    internal int CurrentProfileIndex
-    {
-        get
-        {
-            int mySlot = _players.FirstOrDefault(p => p.ParticipantId == _myParticipantId)?.SlotIndex ?? 0;
-            if (mySlot < 0 || mySlot >= 4) return 0;
-            var assign = ConfigService.GetConfig().webKeyMap.PortProfileAssignment;
-            return mySlot < assign.Length ? assign[mySlot] : 0;
-        }
-    }
-
     /// <summary>房主重分配玩家槽位（仅房主生效）</summary>
     internal async Task ReassignSlot((string ParticipantId, int NewSlotIndex) args)
     {
@@ -1138,36 +1160,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         catch (Exception ex)
         {
             _errorToast.Show("槽位重分配失败", ex.Message);
-        }
-    }
-
-    /// <summary>
-    /// 玩家在联机房间中选择自己的按键方案。更新本地端口分配并推送到 JS。
-    /// </summary>
-    internal async Task OnMyProfileChanged(int profileIndex)
-    {
-        try
-        {
-            int mySlot = _players.FirstOrDefault(p => p.ParticipantId == _myParticipantId)?.SlotIndex ?? 0;
-            if (mySlot < 0 || mySlot >= 4) return;
-
-            ConfigService.UpdateConfig(cfg =>
-            {
-                if (cfg.webKeyMap.PortProfileAssignment.Length > mySlot)
-                    cfg.webKeyMap.PortProfileAssignment[mySlot] = profileIndex;
-            });
-            // SSR 阶段和断线时跳过 JS 互操作
-            try
-            {
-                var json = System.Text.Json.JsonSerializer.Serialize(
-                    ConfigService.GetConfig().webKeyMap.PortProfileAssignment);
-                await JS.InvokeVoidAsync("setPortAssignment", json);
-            }
-            catch (Exception) { /* SSR 预渲染或 Circuit 断开时不可用 */ }
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"OnMyProfileChanged failed: {ex.Message}");
         }
     }
 

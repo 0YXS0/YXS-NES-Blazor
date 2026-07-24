@@ -5,43 +5,13 @@
    ============================================ */
 
 .right-panel {
-    width: 280px;
+    width: 240px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
     background: #0d0d0d;
     border-left: 2px solid #1a1a1a;
     overflow: hidden;
-}
-
-/* === 标签栏 (联机模式) === */
-.right-panel-tabs {
-    display: flex;
-    flex-shrink: 0;
-    border-bottom: 2px solid #1a1a1a;
-}
-
-.right-panel-tab {
-    flex: 1;
-    padding: 0.35rem 0;
-    font-family: var(--nes-font-display);
-    font-size: 0.35rem;
-    color: #555;
-    background: #111;
-    border: none;
-    border-bottom: 2px solid transparent;
-    cursor: pointer;
-    transition: color 0.15s, border-color 0.15s;
-}
-
-.right-panel-tab:hover {
-    color: #999;
-}
-
-.right-panel-tab.active {
-    color: var(--nes-gold, #f7d44a);
-    border-bottom-color: var(--nes-gold, #f7d44a);
-    background: #141414;
 }
 
 /* === 标题栏 (单机模式) === */
@@ -54,9 +24,21 @@
 
 .right-panel-title {
     font-family: var(--nes-font-display);
-    font-size: 0.4rem;
+    font-size: 0.45rem;
     color: #ccc;
     letter-spacing: 0.05em;
+}
+
+/* === 紧凑标签栏 (联机模式) === */
+.rp-tabs {
+    gap: 0;
+    border-bottom: 1px solid var(--nes-border);
+}
+.rp-tabs .nes-tab {
+    flex: 1;
+    flex-shrink: 0;
+    padding: 0.3rem 0.3rem;
+    font-size: 0.35rem;
 }
 
 /* === 内容区 === */
@@ -64,6 +46,7 @@
     flex: 1;
     overflow: hidden;
     min-height: 0;
+    padding: 0.35rem 0.5rem;
 }
 
 /* === 嵌入组件适配 === */
@@ -76,5 +59,9 @@
 }
 
 .right-panel .savestate-panel {
+    height: 100%;
+}
+
+.right-panel .rom-list {
     height: 100%;
 }

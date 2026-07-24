@@ -4,14 +4,14 @@
 <canvas id="nes-canvas" @ref="_canvasRef" width="256" height="224"
         class="@(_fitMode ? "nes-canvas-fit" : "")"
         style="@GetCanvasStyle()"
-        @onclick="OnCanvasClick">
+        @ondblclick="OnCanvasDblClick">
 </canvas>
 
 @code {
     [Parameter] public byte[]? FrameData { get; set; }
     [Parameter] public int Scale { get; set; } = 0;
-    [Parameter] public string AspectRatio { get; set; } = "8:7";
     [Parameter] public bool FitToContainer { get; set; }
+    [Parameter] public EventCallback OnCanvasDblClick { get; set; }
 
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
@@ -56,7 +56,6 @@
     // 注：帧渲染由 Emulator.razor 通过 OnFrameReady 事件直接调用 JS，
     // 不再通过 Blazor 渲染周期中转，避免重复渲染和参数传播延迟。
 
-    private void OnCanvasClick() { /* 可扩展：点击画面暂停等 */ }
 
     public void Dispose()
     {

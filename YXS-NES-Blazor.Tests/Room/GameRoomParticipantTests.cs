@@ -45,7 +45,7 @@ public sealed class GameRoomParticipantTests
     {
         var room = CreateRoom();
         room.Participants["conn-p1"] = MakeParticipant("p1", PlayerRole.Guest, 0);
-        room.Participants.Remove("conn-p1");
+        room.Participants.TryRemove("conn-p1", out _);
 
         Assert.Empty(room.Participants);
     }

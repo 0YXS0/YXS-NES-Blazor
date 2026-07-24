@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -43,7 +44,7 @@ internal sealed class GameRoom : IAsyncDisposable
     public string HostStorageKey { get; set; }
     public string OriginalHostUserId { get; set; } = "";
 
-    public Dictionary<string, RoomParticipant> Participants { get; } = new(StringComparer.Ordinal);
+    public ConcurrentDictionary<string, RoomParticipant> Participants { get; } = new(StringComparer.Ordinal);
     public PlayerInputState[] InputStates { get; } = { new(), new(), new(), new() };
     public NESRunner? Runner { get; set; }
     public CancellationTokenSource? FrameCts { get; set; }

@@ -6,6 +6,7 @@
 let audioCtx = null;
 let workletNode = null;
 let scriptNode = null;  // AudioWorklet 不可用时的降级
+let gainNode = null;    // 音量控制 GainNode（所有路径共用）
 
 window.initAudio = async function (sampleRate) {
     if (audioCtx) {
@@ -22,12 +23,17 @@ window.initAudio = async function (sampleRate) {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     }
 
+    // ★ 创建 GainNode 用于音量控制，连接至 destination
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = 1.0;
+    gainNode.connect(audioCtx.destination);
+
     // ★ AudioWorklet 优先 → 不支持时降级 createScriptProcessor
     if (audioCtx.audioWorklet) {
         try {
             await audioCtx.audioWorklet.addModule('/js/nes-audio-processor.js');
             workletNode = new AudioWorkletNode(audioCtx, 'nes-audio-processor');
-            workletNode.connect(audioCtx.destination);
+            workletNode.connect(gainNode);
             console.log('Audio: AudioWorklet 已激活');
             return;
         } catch (e) {
@@ -54,7 +60,7 @@ window.initAudio = async function (sampleRate) {
             }
         }
     };
-    scriptNode.connect(audioCtx.destination);
+    scriptNode.connect(gainNode);
     console.log('Audio: createScriptProcessor（降级模式）');
 };
 
@@ -68,6 +74,14 @@ window.tryResumeAudioSync = function () {
         audioCtx.resume().catch(function (e) {
             console.warn('AudioContext resume failed:', e.message);
         });
+    }
+};
+
+window.setAudioVolume = function (volume) {
+    // volume: 0-100, 映射到 gain 0.0-1.0
+    if (gainNode) {
+        var gain = Math.max(0, Math.min(100, volume)) / 100.0;
+        gainNode.gain.value = gain;
     }
 };
 
@@ -105,6 +119,7 @@ window.resumeAudio = async function () {
 window.closeAudio = function () {
     if (workletNode) { workletNode.disconnect(); workletNode = null; }
     if (scriptNode) { scriptNode.disconnect(); scriptNode = null; }
+    if (gainNode) { gainNode.disconnect(); gainNode = null; }
     if (audioCtx) { audioCtx.close(); audioCtx = null; }
     window._audioBuffer = null;
 };

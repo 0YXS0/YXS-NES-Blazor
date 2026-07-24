@@ -31,8 +31,16 @@
             @if (Base._isRomLoaded)
             {
                 <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
-                           AspectRatio="@Base._aspectRatio" />
-                <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
+                           OnCanvasDblClick="Base.TogglePause" />
+                @if (Base._isPaused)
+                {
+                    <div class="pause-overlay">
+                        <div class="pause-overlay-content">
+                            <div class="pause-icon">⏸</div>
+                            <div class="pause-text">已暂停</div>
+                        </div>
+                    </div>
+                }
                 <VirtualGamepad Orientation="portrait" />
             }
             else
@@ -63,7 +71,6 @@
                               OnTogglePause="Base.TogglePause"
                               OnToggleLeftPanel="() => Base.TogglePanel(true)"
                               OnToggleRightPanel="() => Base.TogglePanel(false)"
-                              OnScreenshot="Base.TakeScreenshot"
                               OnFullscreen="Base.ToggleFullscreen" />
         }
     </div>
@@ -85,8 +92,16 @@ else
                 @if (Base._isRomLoaded)
                 {
                     <NESCanvas FrameData="@Base._currentFrame" Scale="@Base._canvasScale"
-                               AspectRatio="@Base._aspectRatio" />
-                    <FpsOverlay Fps="@Base._currentFps" Visible="@Base._showFps" />
+                               OnCanvasDblClick="Base.TogglePause" />
+                    @if (Base._isPaused)
+                    {
+                        <div class="pause-overlay">
+                            <div class="pause-overlay-content">
+                                <div class="pause-icon">⏸</div>
+                                <div class="pause-text">已暂停</div>
+                            </div>
+                        </div>
+                    }
                 }
                 else
                 {
@@ -124,7 +139,6 @@ else
                                   OnTogglePause="Base.TogglePause"
                                   OnToggleLeftPanel="() => Base.TogglePanel(true)"
                                   OnToggleRightPanel="() => Base.TogglePanel(false)"
-                                  OnScreenshot="Base.TakeScreenshot"
                                   OnFullscreen="Base.ToggleFullscreen" />
             </div>
         }
@@ -135,38 +149,37 @@ else
    抽屉面板（滑入式）
    ════════════════════════════════════════════════ *@
 
-@* 左侧抽屉 — ROM 列表 / 房间信息 *@
+@* 左侧抽屉 — 单机=ROM列表，联机=房间信息+玩家列表 *@
 <MobileDrawer Side="left" Open="@Base._showLeftPanel" OnClose="Base.CloseAllPanels">
     <LeftPanel Mode="@Base._mode"
                CurrentRomId="@Base._romId"
                RoomInfo="@Base._roomInfo"
                IsHost="@Base._isHost"
                OnRomSelected="Base.HandleRomSelected"
-               OnLeaveRoom="Base.LeaveRoom" />
+               OnLeaveRoom="Base.LeaveRoom"
+               Players="@Base._players"
+               IsSpectator="@Base.IsLocalSpectator"
+               MaxPlayers="@(Base._roomInfo?.MaxPlayers ?? 2)"
+               MyParticipantId="@Base._myParticipantId"
+               OnReassignSlot="Base.ReassignSlot"
+               OnKickPlayer="Base.HandleKickPlayer"
+               OnPromoteSpectator="Base.HandlePromoteSpectator"
+               OnDemotePlayer="Base.HandleDemotePlayer" />
 </MobileDrawer>
 
-@* 右侧抽屉 — 存档管理 / 玩家列表+聊天 *@
+@* 右侧抽屉 — 单机=存档管理，联机=ROM列表+存档 *@
 <MobileDrawer Side="right" Open="@Base._showRightPanel" OnClose="Base.CloseAllPanels">
     <RightPanel Mode="@Base._mode"
+                IsHost="@Base._isHost"
                 RomId="@Base._romId"
+                CurrentRomId="@Base._romId"
                 CurrentSlot="@Base._currentSlot"
                 SaveSlots="@Base._saveSlots"
                 OnSave="Base.HandleSaveState"
                 OnLoad="Base.HandleLoadState"
                 OnSlotChange="s => { Base._currentSlot = s; Base.RefreshUI(); }"
                 OnDeleteSlot="Base.HandleDeleteSlot"
-                Players="@Base._players"
-                IsHost="@Base._isHost"
-                IsSpectator="@Base.IsLocalSpectator"
-                ProfileNames="@Base.ProfileNames"
-                CurrentProfileIndex="@Base.CurrentProfileIndex"
-                MaxPlayers="@(Base._roomInfo?.MaxPlayers ?? 2)"
-                MyParticipantId="@Base._myParticipantId"
-                OnReassignSlot="Base.ReassignSlot"
-                OnMyProfileChanged="Base.OnMyProfileChanged"
-                OnKickPlayer="Base.HandleKickPlayer"
-                OnPromoteSpectator="Base.HandlePromoteSpectator"
-                OnDemotePlayer="Base.HandleDemotePlayer" />
+                OnRomSelected="Base.HandleRomSelected" />
 </MobileDrawer>
 
 @code {
