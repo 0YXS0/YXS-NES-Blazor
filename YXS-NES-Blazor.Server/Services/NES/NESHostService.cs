@@ -59,7 +59,7 @@ public class NESHostService : INESHostService, IDisposable
         _inputPolling = inputPolling;
         _configService = configService;
         _userService = userService;
-        _runner = new NESRunner(null, supporter);
+        _runner = new NESRunner(null, supporter, _romStorage);
         _runner.SetUserName(userService.CurrentUserName);
         var num = Interlocked.Increment(ref s_instanceCounter);
         _instanceTag = $"Single {num:D4}";

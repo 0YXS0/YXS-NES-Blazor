@@ -110,10 +110,12 @@ public sealed class ServiceRegistrationTests : IDisposable
         var services = new ServiceCollection();
         services.AddNesEmulatorServices();
 
-        // RoomService 以工厂形式注册为 IHostedService，且与 Singleton RoomService 同实例
-        var hosted = Assert.Single(services, d => d.ServiceType == typeof(IHostedService));
-        Assert.Equal(ServiceLifetime.Singleton, hosted.Lifetime);
-        Assert.NotNull(hosted.ImplementationFactory);
+        // RoomService 以工厂形式注册为 IHostedService
+        // RomFolderScannerHostedService 以具体类型注册为 IHostedService
+        var hostedServices = services.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
+        Assert.NotEmpty(hostedServices);
+        Assert.Contains(hostedServices, d => d.ImplementationFactory != null); // RoomService
+        Assert.Contains(hostedServices, d => d.ImplementationType == typeof(RomFolderScannerHostedService));
     }
 
     [Fact]

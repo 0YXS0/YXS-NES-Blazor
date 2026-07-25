@@ -47,16 +47,7 @@
             {
                 <div class="canvas-placeholder">
                     <div class="placeholder-icon">🎮</div>
-                    <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "点击上方📋选择 ROM 或上传 ROM 开始游戏")</p>
-                    @if (Base._mode != EmulatorMode.Multiplayer)
-                    {
-                        <div class="placeholder-actions">
-                            <RomUploader OnUploaded="Base.OnRomUploaded" />
-                            <a href="library" class="home-btn home-btn-secondary" style="font-size:0.7rem;padding:0.4rem 0.8rem;">
-                                <span class="home-btn-emoji">📚</span> 浏览游戏库
-                            </a>
-                        </div>
-                    }
+                    <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "从左侧选择游戏开始")</p>
                 </div>
             }
         </div>
@@ -107,13 +98,7 @@ else
                 {
                     <div class="canvas-placeholder">
                         <div class="placeholder-icon">🎮</div>
-                        <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "点击手柄按钮打开 ROM 列表开始游戏")</p>
-                        @if (Base._mode != EmulatorMode.Multiplayer)
-                        {
-                            <a href="library" class="home-btn home-btn-secondary" style="font-size:0.65rem;padding:0.35rem 0.7rem;">
-                                <span class="home-btn-emoji">📚</span> 浏览游戏库
-                            </a>
-                        }
+                        <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "从左侧选择游戏开始")</p>
                     </div>
                 }
             </div>

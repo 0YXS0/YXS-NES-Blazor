@@ -1,4 +1,5 @@
 @using YXS_NES_Blazor.Server.Models.Storage
+@implements IDisposable
 @inject IRomStorageService RomStorage
 @inject UserService UserService
 
@@ -38,7 +39,7 @@
                 {
                     "favorites" => "还没有收藏的游戏",
                     "recent" => "还没有游玩记录",
-                    _ => "还没有上传 ROM"
+                    _ => "还没有 ROM 文件"
                 })
             </div>
         }
@@ -94,6 +95,19 @@
     {
         _allRoms = RomStorage.GetRomList();
         RefreshDisplayList();
+        RomStorage.OnRomLibraryChanged += OnLibraryChanged;
+    }
+
+    private void OnLibraryChanged()
+    {
+        _allRoms = RomStorage.GetRomList();
+        RefreshDisplayList();
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        RomStorage.OnRomLibraryChanged -= OnLibraryChanged;
     }
 
     private void SwitchTab(TabType tab)
@@ -182,9 +196,9 @@
     private static string GetRomTitle(RomFileInfo rom, bool isCurrent)
     {
         var name = rom.GameName ?? rom.FileName;
-        var parts = new List<string> { name };
+        var parts = new List<string> { name, $"ID: {rom.RomId}" };
         if (isCurrent) parts.Add("— 当前运行");
         if (!rom.IsLoadable) parts.Add("(不兼容)");
-        return string.Join(" ", parts);
+        return string.Join(" | ", parts);
     }
 }

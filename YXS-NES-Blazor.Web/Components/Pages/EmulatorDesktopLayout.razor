@@ -39,16 +39,7 @@
             {
                 <div class="canvas-placeholder">
                     <div class="placeholder-icon">🎮</div>
-                    <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "从左侧列表选择 ROM 开始游戏，或上传本地 ROM 文件")</p>
-                    @if (Base._mode != EmulatorMode.Multiplayer)
-                    {
-                        <div class="placeholder-actions">
-                            <RomUploader OnUploaded="Base.OnRomUploaded" />
-                            <a href="library" class="home-btn home-btn-secondary">
-                                <span class="home-btn-emoji">📚</span> 浏览游戏库
-                            </a>
-                        </div>
-                    }
+                    <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "从左侧选择游戏开始")</p>
                 </div>
             }
         </div>

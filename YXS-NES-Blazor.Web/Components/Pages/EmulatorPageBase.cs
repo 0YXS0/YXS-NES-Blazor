@@ -730,22 +730,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal async Task OnRomUploaded(RomUploadResult result)
-    {
-        if (result.Success && result.RomId is not null)
-        {
-            var loaded = await LoadRom(result.RomId);
-            if (!loaded)
-            {
-                RomStorage.MarkAsFailed(result.RomId);
-            }
-        }
-        else
-        {
-            _errorToast.Show("上传失败", result.ErrorMessage ?? "未知错误");
-        }
-    }
-
     // ============================================================
     //  播放控制
     // ============================================================

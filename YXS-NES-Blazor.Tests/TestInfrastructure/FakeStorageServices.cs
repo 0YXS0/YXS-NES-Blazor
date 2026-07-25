@@ -15,6 +15,8 @@ internal sealed class FakeRomStorage : IRomStorageService
 {
     private readonly ConcurrentDictionary<string, byte[]> _roms = new();
 
+    public event Action? OnRomLibraryChanged;
+
     public void AddRom(string romId, byte[] romBytes) => _roms[romId] = romBytes;
 
     public byte[]? GetRomBytes(string romId)
@@ -50,6 +52,18 @@ internal sealed class FakeRomStorage : IRomStorageService
     public List<PlayHistoryEntry> GetPlayHistory(string userName) => [];
 
     public void AddPlayHistory(string userName, string romId, int durationSeconds) { }
+
+    // === 使用计数 ===
+
+    public void AddUsage(string romId) { }
+
+    public void RemoveUsage(string romId) { }
+
+    // === 文件系统监控（Fake 空实现） ===
+
+    public Task StartMonitoringAsync() => Task.CompletedTask;
+
+    public Task StopMonitoringAsync() => Task.CompletedTask;
 }
 
 /// <summary>

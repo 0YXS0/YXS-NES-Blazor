@@ -12,7 +12,7 @@ VirtualNes.Core  ←  YXS-NES-Blazor.Server  ←  YXS-NES-Blazor.Web
 ```
 
 - **VirtualNes.Core** — VirtuaNES (C++) 移植，CPU/PPU/APU/Mapper/ROM/MMU
-- **YXS-NES-Blazor.Server** — 业务逻辑中间层，NES 实例管理、SignalR、ROM 存储、联机房间等
+- **YXS-NES-Blazor.Server** — 业务逻辑中间层，NES 实例管理、SignalR、ROM 扫描存储、联机房间等
 - **YXS-NES-Blazor.Web** — Blazor Server 前端，纯 UI 层，DI 调用 Server 层
 
 > 目录名用连字符（`YXS-NES-Blazor.Server`），C# 命名空间用下划线（`YXS_NES_Blazor.Server`）。
@@ -31,7 +31,7 @@ YXS-NES-Blazor/
 │   ├── Supporter/            # 平台抽象层 (静态服务定位器)
 │   └── CoreLibs/             # CRC, ROMClasses, NesConfig 等工具
 ├── YXS-NES-Blazor.Server/    # 业务逻辑层 (net10.0)
-│   ├── Services/             # NES/Audio/Background/Room/RomStorage/SaveState/Configuration/User
+│   ├── Services/             # NES/Audio/Background/RomFolderScanner/Room/RomStorage/SaveState/Configuration/User
 │   ├── Hubs/                 # EmulatorHub + MultiplayerHub + 客户端接口
 │   ├── Models/               # Game/Room/Storage/User DTO（含 MultiplayerActor, JoinRoomResult, ChatMessagePayload）
 │   ├── Impl/                 # DebugerImpl, SupporterImpl, WebSoundDataBuffer
@@ -41,15 +41,16 @@ YXS-NES-Blazor/
 │   └── Utilities/            # AtomicFileWriter, AudioVolumeUtility(PCM音量缩放), Rle16Encoder, NESPalette, SafeStoragePath, AudioResampler 等
 ├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
 │   ├── Components/
-│   │   ├── Pages/            # 9 路由页面 + 基类 + 2 布局组件 (详见下文)
-│   │   ├── Controls/         # 23 控件 (详见下文)
+│   │   ├── Pages/            # 8 路由页面 + 基类 + 2 布局组件 (详见下文)
+│   │   ├── Controls/         # 21 控件 (详见下文)
 │   │   └── Layout/           # MainLayout, NavMenu, ReconnectModal
 │   ├── Services/             # Multiplayer/MultiplayerClientService（联机 JS 客户端 C# 控制面）
 │   ├── wwwroot/              # 静态资源（CSS, JS, fonts, Bootstrap）
 │   └── Program.cs            # 启动入口
 ├── YXS-NES-Blazor.Tests/     # xUnit 测试（512 项，含 §10 Hub 集成测试）
 ├── Doc/                      # 10 份领域化设计文档
-└── NesFile/                  # 测试用 ROM
+├── NesFile/                  # 测试用 ROM
+└── roms/                     # ROM 文件自动扫描目录（管理员放入文件即自动入库）
 ```
 
 设计文档（10 份，入口见 `Doc/README.md`）：
@@ -91,13 +92,12 @@ dotnet test                                        # 运行所有测试
 
 ## Web UI 结构
 
-### 页面 (Pages/) — 9 个路由页面 + 基类 + 2 个布局组件
+### 页面 (Pages/) — 8 个路由页面 + 基类 + 2 个布局组件
 
 | 页面 | 路由 | 功能 |
 |------|------|------|
-| Home | `/` | 首页/模拟器入口 |
-| Emulator | `/emulator` `/emulator/{romId}` `?room={roomId}` | **统一**模拟器页面——继承 `EmulatorPageBase`，按设备分发给 `EmulatorDesktopLayout`/`EmulatorMobileLayout` |
-| RomLibrary | `/library` | ROM 库管理（上传/收藏/历史） |
+| Emulator | `/` `/emulator` `/emulator/{romId}` `?room={roomId}` | **统一**模拟器页面——继承 `EmulatorPageBase`，按设备分发给 `EmulatorDesktopLayout`/`EmulatorMobileLayout` |
+| RomLibrary | `/library` | ROM 只读画廊（浏览/收藏/历史） |
 | Lobby | `/lobby` | 联机大厅（房间列表/创建/加入） |
 | Room | `/room/{roomId}` | **兼容重定向** → `/emulator?room={roomId}` |
 | Settings | `/settings` | 输入/视频/音频/模拟器/控制器/用户设置 |
@@ -108,11 +108,11 @@ dotnet test                                        # 运行所有测试
 - `EmulatorDesktopLayout.razor` — 桌面端三栏布局（左面板 | Canvas | 右面板 + 底部 ControlBar）
 - `EmulatorMobileLayout.razor` — 移动端双模式布局（竖屏：Canvas+虚拟手柄；横屏：左侧 D-Pad | Canvas | 右侧 A/B + 底部浮动条），通过 `getOrientation()` 检测 + `listenOrientationChange` 监听切换
 
-### 核心控件 (Controls/) — 23 个
+### 核心控件 (Controls/) — 21 个
 
 | 控件 | 功能 |
 |------|------|
-| `NESCanvas` | 渲染 NES 帧画面（Canvas 2D，JS 互操作；双击全屏已移除，仅保留单击） |
+| `NESCanvas` | 渲染 NES 帧画面（Canvas 2D，JS 互操作；双击全屏已移除，仅保留单击）；未加载 ROM 时显示"从左侧选择游戏开始"占位提示 |
 | `VirtualGamepad` | 虚拟手柄触控输入——支持竖屏全手柄和横屏分体（D-Pad + A/B）两种模式 |
 | `SaveStatePanel` / `SaveThumbnail` | 存档卡片网格列表（10 项 CRT 缩略图 + 底部操作栏：存档/读档/删除）|
 | `ControlBar` | 桌面端模拟器控制栏（播放/暂停/复位/倍速等；截图和全屏按钮已移除） |
@@ -120,13 +120,12 @@ dotnet test                                        # 运行所有测试
 | `MobileDrawer` | 移动端滑入式抽屉面板（左侧 ROM 列表/房间信息，右侧存档/玩家列表） |
 | `LeftPanel` | 左侧面板：单机=ROM列表，联机=房间信息+ROM列表 |
 | `RightPanel` | 右侧面板：单机=存档管理，联机=玩家列表+存档[房主]（标签切换，聊天已移除） |
-| `RomList` / `RomUploader` | ROM 列表（全部/收藏/最近标签+搜索过滤）/ ROM 文件拖拽上传 |
+| `RomList` | ROM 列表（全部/收藏/最近标签+搜索过滤），订阅 `OnRomLibraryChanged` 自动刷新 |
 | `InputConfigPanel` / `EmulatorConfigPanel` | 控制器按键映射 / 模拟器参数配置面板 |
 | `VideoConfigPanel` / `AudioConfigPanel` | 视频/音频配置面板 |
 | `UserSelector` / `UserSettingsPanel` / `NavUserButton` | 用户切换 / PIN 管理 / 导航栏用户按钮 |
 | `PlayerList` | 联机房间玩家列表——双层布局（信息行+操作行），`slot-local` 黄色边框标识本地用户，`pl-crown-host` 放大👑标识房主，`pl-slot-select` NES 主题槽位下拉框 |
 | `ErrorToast` | 错误 Toast 提示 |
-| `RomInfoCard` | ROM 信息卡片展示 |
 
 **ControlBar**：`IsHost` 控制播放/暂停+软复位+变速按钮；全屏/截图按钮已移除；🎮按键方案按钮位于控制组内；音量滑块（`Volume`/`VolumeChanged`）调用 JS GainNode。
 **FpsOverlay** 已从布局移除（组件保留但不再渲染）。
@@ -164,7 +163,7 @@ dotnet test                                        # 运行所有测试
 
 | 生命周期 | 服务 | 原因 |
 |---------|------|------|
-| **Singleton** | DebugerImpl, SupporterImpl, ConfigurationService, RomStorageService, SaveStateService, NESInstanceManager, RoomService, MultiplayerTicketService（8 项） | 静态 Core 依赖或全局共享 |
+| **Singleton** | DebugerImpl, SupporterImpl, ConfigurationService, RomStorageService, SaveStateService, NESInstanceManager, RoomService, MultiplayerTicketService, RomFolderScannerHostedService（9 项） | 静态 Core 依赖或全局共享 |
 | **Scoped** | NESHostService, AudioService, InputPollingService, FrameTimerService, AudioLoopService, AutoSaveService, UserService, MultiplayerClientService（8 项） | 每个浏览器标签页独立 NES 实例和配置 |
 
 - **WebSoundDataBuffer**: 已从 DI 移除——由 NESRunner 内部创建，通过 `INESHostService.SoundBuffer` 暴露。
@@ -180,7 +179,7 @@ dotnet test                                        # 运行所有测试
 ### NESRunner 统一引擎
 
 `Server/Services/NES/NESRunner.cs` — 不绑定 DI 生命周期，被单机 NESHostService 和联机 GameRoom 共用。封装：
-- **生命周期**: `CreateAsync(romBytes, fourPlayer, romInfo, romId)`（`_createLock` 内原子设置 CurrentRomId + NES 构造）、`Dispose()`（SemaphoreSlim.Wait 3s 超时）、`CreateNsfAsync(romBytes)`、`SwitchDisk(side)`（反射调 Mapper）
+- **生命周期**: `CreateAsync(romBytes, fourPlayer, romInfo, romId, romStorage)`（`_createLock` 内原子设置 CurrentRomId + NES 构造；`romStorage` 用于 ROM 使用计数追踪）、`Dispose()`（SemaphoreSlim.Wait 3s 超时）、`CreateNsfAsync(romBytes)`、`SwitchDisk(side)`（反射调 Mapper）
 - **帧循环**: `Tick(ControllerState)` — 锁内 pad.Sync → EmulateFrame → apu.Process → ConvertFrameBuffer(RGBA) + EncodeRle(RLE16) → FrameCount++。OnFrameReady 事件发送 RLE16 压缩数据（单机联机共用）
 - **状态**: `GetState()`/`LoadState()`/`Reset()`/`SoftReset()`（均在 `_nesLock` 下）
 - **控制**: `SetRenderMethod`/`SetVideoMode`(反射)/`SetChannelMute`/`GetChannelMute`(反射)
@@ -189,6 +188,20 @@ dotnet test                                        # 运行所有测试
 - 内部使用 `SemaphoreSlim _nesLock(1,1)` + 静态 `_createLock(1,1)`
 
 NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，构造时调用 `_runner.SetUserName()`，负责输入聚合和 CurrentRomId 管理。
+
+### ROM 文件夹自动扫描
+
+`RomStorageService` 使用 **文件夹扫描 + FSW 事件 + 定时轮询** 双重机制自动管理 ROM 库：
+
+- **`roms/` 输入目录**：管理员将 NES ROM 文件放入 `roms/` 即自动导入，无需 UI 上传操作
+- **`data/roms/` 存储目录**：导入后的 ROM 文件以 `{romId}.nes` 格式存储并设为 `FileAttributes.ReadOnly`
+- **`RomFolderScannerHostedService`**（Singleton，`AddHostedService` 注册）：随应用生命周期启停，提供：
+  - `FileSystemWatcher` 实时监听 `roms/` 目录变更（Created/Changed/Renamed）
+  - `Timer` 120s 保底扫描，确保最终一致性
+- **三级指纹变更检测**：`File.Exists` → Size/Time → SHA-256，轻量轮询避免重复哈希
+- **SHA-256 去重**：相同内容的 ROM 只入库一次（`_hashIndex` 索引）
+- **使用计数追踪**：`AddUsage`/`RemoveUsage` 防止删除正在运行的 ROM（标记 `IsLoadable=false` 替代）
+- **`OnRomLibraryChanged` 事件**：扫描完成后触发，UI（RomList/RomLibrary）自动刷新
 
 ### Emulator 统一页面（基类 + 布局组件分离）
 
@@ -255,7 +268,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **设备隔离**: UserInfo 含 `DeviceIds` 字段（`List<string>`），`nes_device` Cookie 持久化设备 GUID。`GetAllUsers()` 仅返回当前设备登录过的用户 + Default
 - **创建/登录分离**: UserSelector 列表视图底部双按钮——"登录已有用户"（左）、"注册新用户"（右）
 - **配置跟随**: `IConfigurationService.LoadUserConfig(userName)` — 读取 `data/users/{userName}/config.json`，**字段级原地复制**到 `_config`（不替换引用，Core 层自动感知）
-- **ROM 收藏/历史**: `IRomStorageService` 新增 `GetFavorites/AddFavorite/RemoveFavorite/IsFavorite` + `GetPlayHistory/AddPlayHistory`
+- **ROM 收藏/历史**: `IRomStorageService` 的 `GetFavorites/AddFavorite/RemoveFavorite/IsFavorite` + `GetPlayHistory/AddPlayHistory`
 - **Cookie 自动登录**: `MainLayout.razor` 读取 `nes_user` + `nes_device` Cookie → `InitializeFromCookie(cookieValue, deviceId)`
 - **用户切换配置热加载**: `EmulatorPageBase.OnUserChanged` → `ConfigService.LoadUserConfig(userName)`
 
@@ -380,7 +393,7 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 ③ AddHttpContextAccessor()
 ④ AddNesEmulatorServices() — Server 层所有服务注册
 ⑤ AddNesSignalR() — SignalR Hub 注册 + MessagePack 协议支持
-⑥ AddHostedService<LogCleanupHostedService>()
+⑥ AddHostedService<LogCleanupHostedService>() + AddHostedService<RomFolderScannerHostedService>()
 ⑦ AddRazorComponents().AddInteractiveServerComponents()
 ⑧ app.InitializeNesCore() — 必须在任何 NES 操作前执行
 ⑨ MapHub("/hubs/emulator") + MapHub("/hubs/multiplayer")
@@ -389,7 +402,7 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 
 **Dispose 模式：** `EmulatorPageBase` 实现 `IAsyncDisposable` + `async ValueTask DisposeAsync()`，每个后台服务 StopAsync 独立 try-catch。`EmulatorMobileLayout` 也实现 `IAsyncDisposable`（清理方向监听）。NESRunner 为同步 `IDisposable`（SemaphoreSlim.Wait 3s 超时保护）。
 
-**初始化顺序：** `CoreIntegrationExtensions.InitializeNesCore()`：① `Debuger.Setup` → ② `LoadConfig` → ③ `Supporter.Setup` → ④ 创建 data 子目录 → ⑤ 存档迁移 `MigrateFromFlatFormat()`
+**初始化顺序：** `CoreIntegrationExtensions.InitializeNesCore()`：① `Debuger.Setup` → ② `LoadConfig` → ③ `Supporter.Setup` → ④ 创建 data、roms/、data/roms/ 子目录 → ⑤ 存档迁移 `MigrateFromFlatFormat()`
 
 **PPU 像素格式 & 统一帧管线：** `GetScreenPtr()` 返回 `uint*`（6-bit 调色板索引 0-63）。`ConvertFrameBuffer()` 裁剪 272×240→256×224，通过 `NESPalette.GetColor()` 查表生成 RGBA `_frameBuffer`(229KB)，供 `GetFramePixels()`（缩略图/存档用）。同时 `EncodeRle()` 将调色板索引经 `Rle16Encoder.Encode` 压缩为 RLE16 格式（典型 200-2000 字节），通过 `OnFrameReady` 事件发送给单机 Blazor Circuit 和联机 SignalR。JS 端 `renderNesRle` 统一解码+查表渲染到 Canvas。
 
@@ -416,7 +429,7 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 |------|----------|----------|
 | `FakeSupporter` | `ISupporterImpl` | 内存 ROM/SRAM/FDS 操作，记录到 `ConcurrentQueue` |
 | `FakeNesHostService` | `INESHostService` | 可设置状态，带 `CountingSignal`（StateProbed/Ticked/SaveStateRead） |
-| `FakeRomStorage` | `IRomStorageService` | 内存 ROM 存储，`AddRom` + `GetRomBytes` |
+| `FakeRomStorage` | `IRomStorageService` | 内存 ROM 存储，`AddRom` + `GetRomBytes`，支持 `OnRomLibraryChanged` 事件 |
 | `FakeSaveStateService` | `ISaveStateService` | 记录存档调用到队列，支持 `ThrowOnNextSave` 一次性异常注入 |
 | `FakeAudioService` | `IAudioService` | 预设采样队列，支持 `ThrowOnNextCollect` |
 | `FakeMultiplayerTicketService` | `IMultiplayerTicketService` | 绕过 Data Protection，票据格式 `"{userId}|{userName}"` |

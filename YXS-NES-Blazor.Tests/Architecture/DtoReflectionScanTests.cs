@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json.Serialization;
 using YXS_NES_Blazor.Server.Models;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Models.Storage;
@@ -80,6 +81,7 @@ public sealed class DtoReflectionScanTests
 
     /// <summary>
     /// 广播 DTO 中的 string 属性不以后缀 "Path" 结尾（防止暴露服务器文件路径）。
+    /// 标记了 [JsonIgnore] 的属性跳过检查（仅服务端内部使用，不序列化到客户端）。
     /// </summary>
     [Fact]
     public void BroadcastDtoProperties_NoFilePathExposure()
@@ -90,6 +92,10 @@ public sealed class DtoReflectionScanTests
         {
             foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
+                // 跳过标记了 [JsonIgnore] 的属性（仅服务端内部使用）
+                if (prop.GetCustomAttribute<JsonIgnoreAttribute>() != null)
+                    continue;
+
                 if (prop.PropertyType == typeof(string)
                     && (prop.Name.EndsWith("Path") || prop.Name.EndsWith("path")))
                 {

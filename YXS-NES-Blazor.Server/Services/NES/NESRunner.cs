@@ -1,6 +1,7 @@
 using System.Reflection;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Models.Storage;
+using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Server.Utilities;
 using NesCore = VirtualNes.Core.NES;
@@ -16,6 +17,7 @@ public class NESRunner : IDisposable
 {
     private readonly ILogger<NESRunner>? _logger;
     private readonly ISupporterImpl? _supporter;
+    private readonly IRomStorageService? _romStorage;
 
     /// <summary>当前用户名（用于 NesUserContext 传播，SRAM 保存到正确用户目录）</summary>
     private string _userName = "Default";
@@ -58,10 +60,12 @@ public class NESRunner : IDisposable
     /// </summary>
     /// <param name="logger">可选日志器（手动 new 时可传 null）</param>
     /// <param name="supporter">可选 ISupporterImpl，用于读取平台配置和设置 ROM 构造上下文</param>
-    public NESRunner(ILogger<NESRunner>? logger = null, ISupporterImpl? supporter = null)
+    public NESRunner(ILogger<NESRunner>? logger = null, ISupporterImpl? supporter = null,
+        IRomStorageService? romStorage = null)
     {
         _logger = logger;
         _supporter = supporter;
+        _romStorage = romStorage;
         _soundBuffer = new WebSoundDataBuffer(null);
     }
 
@@ -163,6 +167,8 @@ public class NESRunner : IDisposable
             CurrentRomId = romId;
             IsRomLoaded = true;
             FrameCount = 0;
+
+            _romStorage?.AddUsage(romId);
 
             _logger?.LogInformation(
                 "NESRunner 创建成功：Mapper #{Mapper}，FourPlayer={FourPlayer}",
@@ -295,6 +301,12 @@ public class NESRunner : IDisposable
         IsRomLoaded = false;
         FrameCount = 0;
         CurrentRomInfo = null;
+
+        // ★ 必须在清空 CurrentRomId 之前调用 RemoveUsage
+        if (CurrentRomId != null)
+        {
+            _romStorage?.RemoveUsage(CurrentRomId);
+        }
         CurrentRomId = null;
         _frameBuffer = [];
         _soundBuffer.ResetBuffer();
@@ -355,7 +367,13 @@ public class NESRunner : IDisposable
         IsRomLoaded = false;
         FrameCount = 0;
         CurrentRomInfo = null;
-        CurrentRomId = null;
+
+        if (CurrentRomId != null)
+        {
+            _romStorage?.RemoveUsage(CurrentRomId);
+            CurrentRomId = null;
+        }
+
         _frameBuffer = [];
         _soundBuffer.ResetBuffer();
 

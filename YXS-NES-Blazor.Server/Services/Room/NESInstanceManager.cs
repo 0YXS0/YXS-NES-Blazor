@@ -9,7 +9,7 @@ namespace YXS_NES_Blazor.Server.Services.Room;
 /// NES 实例管理器（Singleton）。管理联机房间的 NESRunner 实例生命周期。
 /// 不持有帧缓冲字典——帧缓冲由 NESRunner 内部管理。
 /// </summary>
-public class NESInstanceManager : INESInstanceManager
+public class NESInstanceManager : INESInstanceManager, IDisposable
 {
     private readonly ConcurrentDictionary<string, NESRunner> _runners = new();
     private readonly IRomStorageService _romStorage;
@@ -44,7 +44,7 @@ public class NESInstanceManager : INESInstanceManager
 
         var romInfo = _romStorage.ParseRomHeader(romId);
 
-        var runner = new NESRunner(_nesRunnerLogger, _supporter);
+        var runner = new NESRunner(_nesRunnerLogger, _supporter, _romStorage);
         var (success, error) = await runner.CreateAsync(romBytes, fourPlayer, romInfo, romId);
         if (!success)
         {
@@ -55,16 +55,16 @@ public class NESInstanceManager : INESInstanceManager
             return null;
         }
 
-        // ★ 防御：如果同一 roomId 已存在 runner，先释放旧的
-        if (_runners.TryGetValue(roomId, out var oldRunner))
-        {
-            _logger.LogWarning("NESInstanceManager：房间 {RoomId} 已有 NESRunner，先释放旧实例", roomId);
-            _runners.TryRemove(roomId, out _);
-            try { oldRunner.Dispose(); }
-            catch (Exception ex) { _logger.LogWarning(ex, "释放旧 NESRunner 失败"); }
-        }
-
-        _runners[roomId] = runner;
+        // ★ 原子操作：AddOrUpdate 避免并发竞争导致 Runner 泄漏
+        _runners.AddOrUpdate(roomId,
+            _ => runner,
+            (_, existing) =>
+            {
+                _logger.LogWarning("NESInstanceManager：房间 {RoomId} 已有 NESRunner，先释放旧实例", roomId);
+                try { existing.Dispose(); }
+                catch (Exception ex) { _logger.LogWarning(ex, "释放旧 NESRunner 失败"); }
+                return runner;
+            });
         _logger.LogInformation("NESInstanceManager：为房间 {RoomId} 创建 NESRunner（Mapper #{Mapper}，FourPlayer={FourPlayer}）",
             roomId, romInfo?.MapperNo, fourPlayer);
 
@@ -92,5 +92,21 @@ public class NESInstanceManager : INESInstanceManager
 
             _logger.LogInformation("NESInstanceManager：房间 {RoomId} 的 NESRunner 已销毁", roomId);
         }
+    }
+
+    private volatile bool _disposed;
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        foreach (var (roomId, runner) in _runners)
+        {
+            try { runner.Dispose(); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Dispose NESRunner 失败：{RoomId}", roomId); }
+        }
+        _runners.Clear();
+        GC.SuppressFinalize(this);
     }
 }
