@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using VirtualNes.Core;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Services.NES;
@@ -40,8 +41,8 @@ public sealed class NESRunnerMultiRunnerTests
         _fixture.WriteRomFile(rom1Bytes, "multi_rom1.nes");
         _fixture.WriteRomFile(rom2Bytes, "multi_rom2.nes");
 
-        using var runner1 = new NESRunner(null, new FakeSupporter());
-        using var runner2 = new NESRunner(null, new FakeSupporter());
+        using var runner1 = new NESRunner(NullLogger<NESRunner>.Instance, new FakeSupporter());
+        using var runner2 = new NESRunner(NullLogger<NESRunner>.Instance, new FakeSupporter());
 
         var romInfo1 = MakeRomInfo();
         romInfo1.CRC32 = 0x11111111;
@@ -90,8 +91,8 @@ public sealed class NESRunnerMultiRunnerTests
         var romBytes = TestRomFactory.BuildNrom();
         _fixture.WriteRomFile(romBytes, "dispose_isolate.nes");
 
-        using var runner1 = new NESRunner(null, new FakeSupporter());
-        using var runner2 = new NESRunner(null, new FakeSupporter());
+        using var runner1 = new NESRunner(NullLogger<NESRunner>.Instance, new FakeSupporter());
+        using var runner2 = new NESRunner(NullLogger<NESRunner>.Instance, new FakeSupporter());
 
         await runner1.CreateAsync(romBytes, false, MakeRomInfo(), "r1");
         await runner2.CreateAsync(romBytes, false, MakeRomInfo(), "r2");
@@ -116,7 +117,7 @@ public sealed class NESRunnerMultiRunnerTests
         var romBytes = TestRomFactory.BuildNrom();
         _fixture.WriteRomFile(romBytes, "create_lock.nes");
 
-        using var runner1 = new NESRunner(null, new FakeSupporter());
+        using var runner1 = new NESRunner(NullLogger<NESRunner>.Instance, new FakeSupporter());
         await runner1.CreateAsync(romBytes, false, MakeRomInfo(), "lock-1");
 
         // 在第一个 Runner Tick 的同时创建第二个 Runner
@@ -126,7 +127,7 @@ public sealed class NESRunnerMultiRunnerTests
                 runner1.Tick(new ControllerState());
         });
 
-        using var runner2 = new NESRunner(null, new FakeSupporter());
+        using var runner2 = new NESRunner(NullLogger<NESRunner>.Instance, new FakeSupporter());
         var (ok, _) = await runner2.CreateAsync(romBytes, false, MakeRomInfo(), "lock-2");
 
         await tickTask;

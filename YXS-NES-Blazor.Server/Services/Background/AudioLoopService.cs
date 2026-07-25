@@ -16,6 +16,7 @@ namespace YXS_NES_Blazor.Server.Services.Background;
 public class AudioLoopService : IDisposable
 {
     private readonly ILogger<AudioLoopService> _logger;
+    private readonly Serilog.ILogger _log;
     private readonly INESHostService _nesHost;
     private readonly IAudioService _audioService;
     private readonly TimeProvider _timeProvider;
@@ -58,6 +59,8 @@ public class AudioLoopService : IDisposable
         TimeProvider? timeProvider = null)
     {
         _logger = logger;
+        _log = ((_logger as Serilog.ILogger)?.ForContext("LogCategory", "Single").ForContext("InstanceTag", nesHost.InstanceTag))
+            ?? Serilog.Core.Logger.None;
         _nesHost = nesHost;
         _audioService = audioService;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -68,15 +71,16 @@ public class AudioLoopService : IDisposable
     /// </summary>
     public void Start()
     {
+
         if (_started)
         {
-            _logger.LogInformation("AudioLoopService 已启动（SSR 预渲染/交互式渲染双重初始化），忽略重复调用");
+            _log.Information("AudioLoopService 已启动（SSR 预渲染/交互式渲染双重初始化），忽略重复调用");
             return;
         }
         _started = true;
 
         var interval = CollectionInterval;
-        _logger.LogInformation(
+        _log.Information(
             "AudioLoopService 启动，采样率 {Rate}Hz，每次 {Count} 采样，间隔 {Interval:F2}ms",
             SampleRate, SamplesPerTick, interval.TotalMilliseconds);
 
@@ -89,8 +93,9 @@ public class AudioLoopService : IDisposable
     /// </summary>
     public async Task StopAsync()
     {
+
         if (_disposed) return;
-        _logger.LogInformation("AudioLoopService 正在停止...");
+        _log.Information("AudioLoopService 正在停止...");
 
         try { _cts?.Cancel(); }
         catch (ObjectDisposedException) { /* CTS 已释放 */ }
@@ -107,7 +112,7 @@ public class AudioLoopService : IDisposable
             }
         }
 
-        _logger.LogInformation("AudioLoopService 已停止");
+        _log.Information("AudioLoopService 已停止");
         _started = false;
     }
 
@@ -134,7 +139,7 @@ public class AudioLoopService : IDisposable
                     // 检测采样参数变更，重建 PeriodicTimer
                     if (SamplesPerTick != currentSamplesPerTick || SampleRate != currentSampleRate)
                     {
-                        _logger.LogDebug(
+                        _log.Debug(
                             "音频参数变更：采样率 {OldRate}→{NewRate}Hz，块大小 {OldCount}→{NewCount}",
                             currentSampleRate, SampleRate,
                             currentSamplesPerTick, SamplesPerTick);
@@ -178,7 +183,7 @@ public class AudioLoopService : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "音频采集或推送失败");
+            _log.Warning(ex, "音频采集或推送失败");
         }
     }
 
@@ -194,7 +199,7 @@ public class AudioLoopService : IDisposable
         if (samplesPerTick > 0)
             SamplesPerTick = samplesPerTick;
 
-        _logger.LogInformation(
+        _log.Information(
             "音频参数更新：{Rate}Hz / {Count} samples，间隔 {Interval:F2}ms",
             SampleRate, SamplesPerTick, CollectionInterval.TotalMilliseconds);
     }

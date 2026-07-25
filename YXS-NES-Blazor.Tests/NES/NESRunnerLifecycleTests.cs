@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using YXS_NES_Blazor.Server.Models.Storage;
 using YXS_NES_Blazor.Server.Services.NES;
 using YXS_NES_Blazor.Tests.TestInfrastructure;
@@ -28,7 +29,7 @@ public sealed class NESRunnerLifecycleTests
     [Fact]
     public async Task CreateAsync_EmptyOrNullRom_FailsWithoutSideEffects()
     {
-        using var runner = new NESRunner(null, _fixture.Supporter);
+        using var runner = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
 
         var (okEmpty, errEmpty) = await runner.CreateAsync([], fourPlayer: false);
         Assert.False(okEmpty);
@@ -49,7 +50,7 @@ public sealed class NESRunnerLifecycleTests
         1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 })]                       // 头魔数非法
     public async Task CreateAsync_CorruptRom_Fails_AndCleansTempFile(byte[] corruptRom)
     {
-        using var runner = new NESRunner(null, _fixture.Supporter);
+        using var runner = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
         var tempBefore = SnapshotRunnerTempFiles();
 
         var (ok, error) = await runner.CreateAsync(corruptRom, fourPlayer: false, romId: "corrupt-rom");
@@ -75,7 +76,7 @@ public sealed class NESRunnerLifecycleTests
         truncated[3] = 0x1A;
         truncated[4] = 2;
 
-        using var runner = new NESRunner(null, _fixture.Supporter);
+        using var runner = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
         var tempBefore = SnapshotRunnerTempFiles();
 
         var (ok, error) = await runner.CreateAsync(truncated, fourPlayer: false);
@@ -90,7 +91,7 @@ public sealed class NESRunnerLifecycleTests
     [Fact]
     public async Task CreateAsync_ValidRom_SetsAllRunnerState()
     {
-        using var runner = new NESRunner(null, _fixture.Supporter);
+        using var runner = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
         var romInfo = new RomHeaderInfo { IsValid = true, MapperNo = 0, PrgRomSize = 16, ChrRomSize = 8 };
         var tempBefore = SnapshotRunnerTempFiles();
 
@@ -111,7 +112,7 @@ public sealed class NESRunnerLifecycleTests
     [Fact]
     public async Task CreateAsync_WhenRomAlreadyLoaded_FailsAndKeepsExistingRom()
     {
-        using var runner = new NESRunner(null, _fixture.Supporter);
+        using var runner = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
         var (first, firstErr) = await runner.CreateAsync(
             TestRomFactory.BuildNrom(batteryBacked: false), fourPlayer: false, romId: "first-rom");
         Assert.True(first, firstErr);
@@ -130,7 +131,7 @@ public sealed class NESRunnerLifecycleTests
     [Fact]
     public async Task DisposeNesOnly_ClearsState_CleansTempFile_AndAllowsRecreate()
     {
-        using var runner = new NESRunner(null, _fixture.Supporter);
+        using var runner = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
         var tempBefore = SnapshotRunnerTempFiles();
 
         var (ok, err) = await runner.CreateAsync(
@@ -164,7 +165,7 @@ public sealed class NESRunnerLifecycleTests
     [Fact]
     public async Task Dispose_CleansTempFile_AndSecondDisposeIsIdempotent()
     {
-        var runner = new NESRunner(null, _fixture.Supporter);
+        var runner = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
         var tempBefore = SnapshotRunnerTempFiles();
 
         var (ok, err) = await runner.CreateAsync(
@@ -188,7 +189,7 @@ public sealed class NESRunnerLifecycleTests
     [Fact]
     public async Task DisposedRunner_AllPublicOperations_HaveLockedSafeBehavior()
     {
-        var runner = new NESRunner(null, _fixture.Supporter);
+        var runner = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
         var (ok, err) = await runner.CreateAsync(
             TestRomFactory.BuildNrom(batteryBacked: false), fourPlayer: false, romId: "disposed-contract");
         Assert.True(ok, err);
@@ -232,7 +233,7 @@ public sealed class NESRunnerLifecycleTests
     [Fact]
     public async Task CreateAsync_AfterFailure_RunnerRemainsReusable()
     {
-        using var runner = new NESRunner(null, _fixture.Supporter);
+        using var runner = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
 
         var (failed, _) = await runner.CreateAsync(
             [(byte)'X', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], fourPlayer: false);

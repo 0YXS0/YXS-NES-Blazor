@@ -6,3 +6,5 @@ global using Serilog;
 global using Serilog.Context;
 global using VirtualNes.Core;
 global using VirtualNes.Core.Debug;
+global using Microsoft.Data.Sqlite;
+global using YXS_NES_Blazor.Server.Logging;

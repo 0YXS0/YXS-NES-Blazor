@@ -22,6 +22,7 @@ namespace YXS_NES_Blazor.Server.Services.Background;
 public class FrameTimerService : IDisposable
 {
     private readonly ILogger<FrameTimerService> _logger;
+    private readonly Serilog.ILogger _log;
     private readonly INESHostService _nesHost;
     private readonly TimeProvider _timeProvider;
 
@@ -46,6 +47,8 @@ public class FrameTimerService : IDisposable
         TimeProvider? timeProvider = null)
     {
         _logger = logger;
+        _log = ((_logger as Serilog.ILogger)?.ForContext("LogCategory", "Single").ForContext("InstanceTag", nesHost.InstanceTag))
+            ?? Serilog.Core.Logger.None;
         _nesHost = nesHost;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -55,14 +58,15 @@ public class FrameTimerService : IDisposable
     /// </summary>
     public void Start()
     {
+
         if (_started)
         {
-            _logger.LogInformation("FrameTimerService 已启动（SSR 预渲染/交互式渲染双重初始化），忽略重复调用");
+            _log.Information("FrameTimerService 已启动（SSR 预渲染/交互式渲染双重初始化），忽略重复调用");
             return;
         }
         _started = true;
 
-        _logger.LogInformation(
+        _log.Information(
             "FrameTimerService 启动，帧间隔 {Interval:F2}ms（~{Fps:F0}fps）",
             FrameInterval.TotalMilliseconds,
             1000.0 / FrameInterval.TotalMilliseconds);
@@ -76,8 +80,9 @@ public class FrameTimerService : IDisposable
     /// </summary>
     public async Task StopAsync()
     {
+
         if (_disposed) return;
-        _logger.LogInformation("FrameTimerService 正在停止...");
+        _log.Information("FrameTimerService 正在停止...");
 
         try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
 
@@ -93,7 +98,7 @@ public class FrameTimerService : IDisposable
             }
         }
 
-        _logger.LogInformation("FrameTimerService 已停止");
+        _log.Information("FrameTimerService 已停止");
         _started = false;
     }
 
@@ -118,7 +123,7 @@ public class FrameTimerService : IDisposable
                     // 检测帧间隔变更（NTSC ↔ PAL），重建 PeriodicTimer
                     if (currentInterval != FrameInterval)
                     {
-                        _logger.LogDebug(
+                        _log.Debug(
                             "帧间隔变更：{Old:F2}ms → {New:F2}ms",
                             currentInterval.TotalMilliseconds,
                             FrameInterval.TotalMilliseconds);
@@ -162,7 +167,7 @@ public class FrameTimerService : IDisposable
         int behind = _pacer.CompleteCycle(framesToRun, elapsed, _timeProvider.TimestampFrequency, FrameInterval);
         if (behind > 0)
         {
-            _logger.LogWarning(
+            _log.Warning(
                 "帧预算超时：落后 {Behind} 帧，累计债务 {Debt}/{Max}",
                 behind, _pacer.FrameDebt, FrameBudgetPacer.MaxFrameDebt);
         }

@@ -14,49 +14,30 @@ using YXS_NES_Blazor.Web.Services.Multiplayer;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// === Serilog 配置（替换原先的 AddFileLogger） ===
+// === Serilog 配置（SQLite 集中存储） ===
+
+// 捕获 Sink 内部错误（写入文件，便于排查静默失败）
+var selfLogPath = Path.Combine(builder.Environment.ContentRootPath, "data", "logs", "serilog-selflog.log");
+try { Directory.CreateDirectory(Path.GetDirectoryName(selfLogPath)!); } catch { }
+Serilog.Debugging.SelfLog.Enable(msg =>
+{
+    try { File.AppendAllText(selfLogPath, $"[{DateTime.Now:O}] {msg}{Environment.NewLine}"); }
+    catch { /* 无法写入 SelfLog 则放弃 */ }
+});
+
 Log.Logger = new LoggerConfiguration()
     .MinimumLevel.Debug()
     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
     .MinimumLevel.Override("YXS_NES_Blazor.Server.Impl.DebugerImpl", LogEventLevel.Warning)
     .Enrich.WithProperty("App", "YXS-NES")
     .Enrich.WithThreadId()
-    .Enrich.With(new ShortSourceContextEnricher())
-    .WriteTo.Async(a => a.File(
-        Path.Combine(builder.Environment.ContentRootPath, "data/logs/nes-.log"),
-        rollingInterval: RollingInterval.Day,
-        retainedFileCountLimit: 7,
-        outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] [{InstanceTag}] [{ThreadId}] [{SourceContext}] {Message:lj}{NewLine}{Exception}"),
-        bufferSize: 1000)
-    .WriteTo.Logger(lc => lc
-        .MinimumLevel.Warning()
-        .WriteTo.Async(a => a.File(
-            Path.Combine(builder.Environment.ContentRootPath, "data/logs/nes-error-.log"),
-            rollingInterval: RollingInterval.Day,
-            retainedFileCountLimit: 14,
-            outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] [{InstanceTag}] [{ThreadId}] [{SourceContext}] {Message:lj}{NewLine}{Exception}"),
-            bufferSize: 1000))
-    .WriteTo.Map("InstanceTag", "default", (instanceTag, wt) =>
-    {
-        var logsDir = Path.Combine(builder.Environment.ContentRootPath, "data/logs");
-        if (instanceTag != null && instanceTag.StartsWith("Room "))
-        {
-            var roomId = instanceTag[5..];
-            wt.File(Path.Combine(logsDir, "rooms", roomId, "nes-.log"),
-                rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7,
-                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}");
-        }
-        else if (instanceTag != null && instanceTag.StartsWith("Single "))
-        {
-            var instanceId = instanceTag[7..];
-            wt.File(Path.Combine(logsDir, "single", instanceId, "nes-.log"),
-                rollingInterval: RollingInterval.Day, retainedFileCountLimit: 3,
-                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}");
-        }
-    })
-    .WriteTo.Async(a => a.Console(
-        outputTemplate: "[{Level:u3}] [{InstanceTag}] [{SourceContext}] {Message:lj}{NewLine}{Exception}",
-        restrictedToMinimumLevel: LogEventLevel.Information))
+    .Enrich.With<NesLogEnricher>()
+    .WriteTo.Sink(new SqliteLogSink(Path.Combine(builder.Environment.ContentRootPath, "data/logs/logs.db")))
+#if DEBUG
+    .WriteTo.Console(
+        outputTemplate: "[{Level:u3}] [{LogCategory}] [{InstanceTag}] [{SourceContext}] {Message:lj}{NewLine}{Exception}",
+        restrictedToMinimumLevel: LogEventLevel.Information)
+#endif
     .CreateLogger();
 
 builder.Host.UseSerilog();
@@ -104,8 +85,13 @@ builder.Services.AddNesEmulatorServices();
 builder.Services.AddNesSignalR();
 builder.Services.AddScoped<IMultiplayerClientService, MultiplayerClientService>();
 
-// 日志目录清理
-builder.Services.AddHostedService<LogCleanupHostedService>();
+// 日志维护服务（分级清理、备份、健康检查）
+var _logsDir = Path.Combine(builder.Environment.ContentRootPath, "data", "logs");
+builder.Services.AddHostedService(sp =>
+    new NesLogMaintenanceService(
+        sp.GetRequiredService<ILogger<NesLogMaintenanceService>>(),
+        _logsDir,
+        sp.GetService<IConfiguration>()));
 
 // Razor 组件
 builder.Services.AddRazorComponents()

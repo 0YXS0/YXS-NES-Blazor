@@ -37,7 +37,7 @@ YXS-NES-Blazor/
 │   ├── Impl/                 # DebugerImpl, SupporterImpl, WebSoundDataBuffer
 │   ├── Extensions/           # DI 注册 + Core 初始化
 │   ├── Security/             # CookieSigner, UserPinHasher, MultiplayerTicket(联机安全票据), MultiplayerAuthenticationHandler, MultiplayerHubFilter
-│   ├── Logging/              # LogCleanupHostedService, ShortSourceContextEnricher
+│   ├── Logging/              # NesLogCategory, NesLogContext, NesLogEnricher, SqliteLogSink, NesLogMaintenanceService
 │   └── Utilities/            # AtomicFileWriter, AudioVolumeUtility(PCM音量缩放), Rle16Encoder, NESPalette, SafeStoragePath, AudioResampler 等
 ├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
 │   ├── Components/
@@ -86,7 +86,7 @@ dotnet test                                        # 运行所有测试
 | 目标框架 | `netstandard2.0` | `net10.0` | `net10.0` |
 | 语言版本 | C# 8.0 | 最新 | 最新 |
 | 特殊标记 | `AllowUnsafeBlocks` | `AllowUnsafeBlocks` | `InteractiveServer` |
-| 关键依赖 | `System.Memory` 4.6.0 | `Serilog`, `Microsoft.AspNetCore.App` | `Serilog.AspNetCore`, `Serilog.Sinks.File`, `Serilog.Sinks.Async`, `Serilog.Sinks.Map`, `Serilog.Enrichers.Thread`, Bootstrap |
+| 关键依赖 | `System.Memory` 4.6.0 | `Serilog`, `Microsoft.Data.Sqlite`, `Microsoft.AspNetCore.App` | `Serilog.AspNetCore`, `Serilog.Enrichers.Thread`, Bootstrap |
 
 `Microsoft.AspNetCore.App` 框架引用已包含 SignalR、DI、Configuration、Logging、`System.Threading.Channels`。
 
@@ -316,19 +316,66 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - 音频/帧管线（WebSoundDataBuffer → AudioLoopService → EmulatorHub）全部 Scoped，每电路独立
 - 客户端 AudioContext 每浏览器标签页独立，无跨标签通信
 
-### 日志
+### 日志（SQLite 结构化存储）
 
-- **Serilog** 替代自研 FileLogger
-- `Web/Program.cs` 配置：全量 + 错误 + Map 按实例路由 + Console，`bufferSize:1000`，`.Enrich.WithThreadId()`
-- **日志目录结构**：
-  - `data/logs/nes-{date}.log`（全量 Debug+, 7天）
-  - `data/logs/nes-error-{date}.log`（Warning+, 14天）
-  - `data/logs/rooms/{roomId}/nes-{date}.log`（`WriteTo.Map` 按 InstanceTag 自动路由，7天）
-  - `data/logs/single/{instanceId}/nes-{date}.log`（同上，3天）
-- **实例标识**: `NESHostService` — `Interlocked.Increment` 计数器 `"Single 0001"`；`RoomService.RunFrameLoop` — `"Room {roomId}"`。通过 `LogContext.PushProperty("InstanceTag", ...)` 传播
-- **Core 噪音抑制**: `DebugerImpl` 级别覆写为 Warning
-- `ShortSourceContextEnricher` 简化 `{SourceContext}` 为类名
-- `LogCleanupHostedService`（IHostedService）每 6 小时清理 rooms(7d)/single(3d) 过期目录
+日志系统使用 **Serilog + SQLite** 集中存储，替代旧的文件 Sink 架构。
+
+**核心组件**（`Server/Logging/`）：
+
+| 组件 | 职责 |
+|------|------|
+| `NesLogCategory` | 枚举：`System`/`Single`/`Multiplayer`/`Other`，区分日志来源域 |
+| `NesLogContext` | `Begin(category, instanceTag)` 推入 `LogCategory`+`InstanceTag` 到 Serilog 上下文 |
+| `NesLogEnricher` | `ILogEventEnricher`，无显式分类时默认 `LogCategory=System` |
+| `SqliteLogSink` | Serilog Sink，WAL 模式、`ConcurrentQueue` 缓冲、每 100ms/100 条批量 INSERT、独立列写入 |
+| `NesLogMaintenanceService` | `IHostedService`：分级清理（Debug 3d / Info 7d / Warning 30d）+ `incremental_vacuum` + `VACUUM INTO` 备份 + `health-summary.log` 健康检查 |
+
+**SQLite 表设计**：
+
+```sql
+CREATE TABLE Logs (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    Timestamp TEXT NOT NULL,  Level TEXT NOT NULL,
+    LogCategory TEXT NOT NULL DEFAULT 'System',  -- 独立列 + 索引
+    InstanceTag TEXT,         -- 独立列 + 索引（如 "Single 0001"、"Room 000001"）
+    SourceContext TEXT,       -- 独立列（类名）
+    ThreadId INTEGER,         -- 独立列
+    Message TEXT,  Exception TEXT,  Properties TEXT  -- 其余 JSON
+);
+-- 索引: IX_Logs_Timestamp, IX_Logs_Level, IX_Logs_Instance, IX_Logs_Category,
+--        IX_Logs_Level_Inst, IX_Logs_Cat_Level, IX_Logs_Level_Timestamp
+```
+
+**存储目录**：
+
+```
+data/logs/
+├── logs.db               # 唯一日志存储（SQLite）
+├── health-summary.log    # 健康检查文本报告
+└── backup/               # 每日 VACUUM INTO 备份（保留 7 个）
+```
+
+**InstanceTag 作用域**：
+- 单机：`NESHostService` 构造时 `NesLogContext.Begin(Single, "Single 0001")`，`Dispose()` 释放 → **覆盖整个实例生命周期**
+- 联机：`RoomService` 每个房间方法 `NesLogContext.Begin(Multiplayer, "Room XXXXXX")` → **覆盖房间操作全流程**
+- `NESRunner` 构造函数要求非 null 的 `ILogger<NESRunner>`（单机和联机均传入真实 Logger）
+
+**Serilog 配置**（`Program.cs`）：
+```csharp
+.Enrich.With<NesLogEnricher>()
+.WriteTo.Sink(new SqliteLogSink("data/logs/logs.db"))
+#if DEBUG
+.WriteTo.Console(Information+)
+#endif
+```
+
+**关键特性**：
+- **帧循环不阻塞**：`Emit()` 仅入队到 `ConcurrentQueue`，后台线程批量写入，`SemaphoreSlim.Wait(0)` 非阻塞刷盘
+- **降级保护**：SQLite 初始化失败 → 所有日志操作静默降级为空操作，应用不崩溃
+- **分级保留**：Debug 3 天 / Info 7 天 / Warning 30 天 / Error 永久
+- **自动备份**：`VACUUM INTO`（备份+压缩一举两得），每天 3:00 + 关闭时
+- **健康检查**：每 5 分钟 SQL 聚合查询 → `health-summary.log`（含错误摘要 + 生命周期配对检测）
+- **Core 噪音抑制**：`DebugerImpl` 覆写为 Warning
 
 ### 按键映射系统（Web 运行时）
 
@@ -388,12 +435,12 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 **Program.cs 启动流程：**
 
 ```
-① Serilog 配置（全量+错误+Map按实例路由+Console，bufferSize:1000）
+① Serilog 配置（SQLite Sink + #if DEBUG Console）
 ② builder.Host.UseSerilog() 替换默认日志
 ③ AddHttpContextAccessor()
 ④ AddNesEmulatorServices() — Server 层所有服务注册
 ⑤ AddNesSignalR() — SignalR Hub 注册 + MessagePack 协议支持
-⑥ AddHostedService<LogCleanupHostedService>() + AddHostedService<RomFolderScannerHostedService>()
+⑥ AddHostedService<NesLogMaintenanceService>() + AddHostedService<RomFolderScannerHostedService>()
 ⑦ AddRazorComponents().AddInteractiveServerComponents()
 ⑧ app.InitializeNesCore() — 必须在任何 NES 操作前执行
 ⑨ MapHub("/hubs/emulator") + MapHub("/hubs/multiplayer")
@@ -520,9 +567,9 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 
 `RoomState` 新增 `Starting` 时插入在 `Waiting` 和 `Playing` 之间，导致 `Playing`/`Paused`/`Closing` 的值（1→2, 2→3, 3→4）全部偏移。MessagePack 使用整数，旧客户端可能将 `Playing`(2) 误读为旧 `Paused`(2)。
 
-### 联机模式 NESRunner 必须传 ILogger
+### 联机模式 NESRunner 必须传 ILogger（现为强制要求）
 
-`NESInstanceManager.CreateAsync` 传 `new NESRunner(logger, supporter)`，不可传 null。否则 `Tick()` 中 APU/PPU 异常完全静默，运维无法诊断"有声音无画面"/"无声音"等问题。
+`NESRunner` 构造函数要求非 null 的 `ILogger<NESRunner>`（已从 `ILogger<NESRunner>?` 改为强制参数）。单机 `NESHostService` 和联机 `NESInstanceManager` 均通过 DI 注入真实 Logger。`Tick()` 中 APU/PPU 异常通过 Logger 记录，不再静默丢弃。
 
 ### 非 async Task 方法不能用 `return default`
 
@@ -559,3 +606,35 @@ Blazor JS 互操作无法将普通 JS 数组反序列化为 C# `byte[]`，会抛
 ### SaveStatePanel 页脚
 
 已移除 `save-footer-indicator`（"槽位 X"）和 `save-footer-spacer`。按钮简化为 `💾存档` `📂读档` `🗑删除`（带 tooltip）。读档按钮改为金色（`--nes-gold`）。
+
+### FileSystemWatcher Filter 不支持分号分隔多扩展名
+
+.NET `FileSystemWatcher.Filter` **不支持** `"*.nes;*.fds;*.nsf"` 分号分隔多模式——该字符串会被当作单一 DOS 通配符，匹配字面含分号的文件名，实际永不触发。**正确做法**：Filter 设为 `"*.*"`，在事件处理中调用 `IsRomFile()` 按扩展名过滤（`EndsWith(".nes"/".fds"/".nsf")`）。
+
+```csharp
+// 错误：FSW 事件永不触发
+_watcher.Filter = "*.nes;*.fds;*.nsf";
+
+// 正确：在事件处理中过滤
+_watcher.Filter = "*.*";
+private static bool IsRomFile(string path) =>
+    path.EndsWith(".nes", StringComparison.OrdinalIgnoreCase)
+    || path.EndsWith(".fds", StringComparison.OrdinalIgnoreCase)
+    || path.EndsWith(".nsf", StringComparison.OrdinalIgnoreCase);
+```
+
+### DisposeNesOnly 必须先 RemoveUsage 再清空 CurrentRomId
+
+`NESRunner.DisposeNesOnly()`（ROM 切换时调用）在清空 `CurrentRomId` 之前**必须**调用 `_romStorage?.RemoveUsage(CurrentRomId)`。否则后续 `Dispose()` 中 `CurrentRomId == null` 的守卫会跳过 `RemoveUsage`，导致 usageCount 永久泄漏——每次切换 ROM 泄漏一次，累积后大量 ROM 无法被删除。
+
+### RemoveUsage 必须用 CAS 循环保证原子性
+
+`_usageCounts[romId] = count - 1` 是**非原子**的 read-modify-write。两个并发 `RemoveUsage` 可能同时读到 `count=3`，都写入 `2`，丢失一次递减。正确做法：使用 `ConcurrentDictionary.TryUpdate(romId, count - 1, count)` 的 CAS 循环，失败则重试。
+
+### SaveMetadata 必须原子写入
+
+`RomStorageService.SaveMetadata()` 直接 `File.WriteAllText` 覆写 `roms_metadata.json` 不是原子操作。进程崩溃/断电时文件可能处于截断状态，导致重启后**整个 ROM 元数据丢失**。正确做法：写入临时文件 `_metadataPath + ".tmp"`，再 `File.Move(temp, target, overwrite: true)`（同卷原子替换）。
+
+### data/roms/ 文件为只读，删除前需恢复
+
+导入的 ROM 文件 `data/roms/{romId}.nes` 会设 `FileAttributes.ReadOnly`。删除时必须先 `File.SetAttributes(path, FileAttributes.Normal)` 再 `File.Delete(path)`，否则抛出 `UnauthorizedAccessException`。

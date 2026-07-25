@@ -366,3 +366,4 @@ FodyWeavers.xsd
 *.stackdump
 /.ai-flow
 /.codex/environments
+/YXS-NES-Blazor.Web/roms

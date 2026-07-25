@@ -63,6 +63,8 @@ internal sealed class FakeNesHostService : INESHostService
 
     public string? CurrentRomId => _currentRomId;
 
+    public string InstanceTag => "Single 0001";
+
     public bool FourPlayer => false;
 
     public event Action<byte[]>? OnFrameReady

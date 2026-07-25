@@ -1,4 +1,5 @@
 using YXS_NES_Blazor.Server.Impl;
+using YXS_NES_Blazor.Server.Logging;
 using YXS_NES_Blazor.Server.Models.Storage;
 using YXS_NES_Blazor.Server.Services.Background;
 using YXS_NES_Blazor.Server.Services.Configuration;
@@ -46,8 +47,15 @@ public class NESHostService : INESHostService, IDisposable
     /// <summary>单机实例标识（用于日志 InstanceTag）</summary>
     private readonly string _instanceTag;
 
+    /// <inheritdoc />
+    public string InstanceTag => _instanceTag;
+
+    /// <summary>预附加 LogCategory+InstanceTag 的 Logger（ForContext 不依赖 AsyncLocal）</summary>
+    private readonly Serilog.ILogger _log;
+
     public NESHostService(
         ILogger<NESHostService> logger,
+        ILogger<NESRunner> nesRunnerLogger,
         IRomStorageService romStorage,
         ISupporterImpl supporter,
         IInputPollingService inputPolling,
@@ -59,10 +67,13 @@ public class NESHostService : INESHostService, IDisposable
         _inputPolling = inputPolling;
         _configService = configService;
         _userService = userService;
-        _runner = new NESRunner(null, supporter, _romStorage);
+        _runner = new NESRunner(nesRunnerLogger, supporter, _romStorage);
         _runner.SetUserName(userService.CurrentUserName);
         var num = Interlocked.Increment(ref s_instanceCounter);
         _instanceTag = $"Single {num:D4}";
+        _log = ((_logger as Serilog.ILogger)?.ForContext("LogCategory", "Single").ForContext("InstanceTag", _instanceTag))
+            ?? Serilog.Core.Logger.None;
+        _log.Information("NESHostService 已创建：{InstanceTag}", _instanceTag);
     }
 
     // === 状态查询 ===
@@ -119,12 +130,12 @@ public class NESHostService : INESHostService, IDisposable
     /// <returns>加载成功返回 true，ROM 不存在或格式错误返回 false</returns>
     public async Task<bool> LoadRomAsync(string romId)
     {
-        using var _ = Serilog.Context.LogContext.PushProperty("InstanceTag", _instanceTag);
 
+        _log.Information("正在加载 ROM：{RomId}", romId);
         var romBytes = _romStorage.GetRomBytes(romId);
         if (romBytes == null || romBytes.Length == 0)
         {
-            _logger.LogError("ROM 未找到或为空：{RomId}", romId);
+            _log.Error("ROM 未找到或为空：{RomId}", romId);
             return false;
         }
 
@@ -146,19 +157,19 @@ public class NESHostService : INESHostService, IDisposable
                 distinctProfiles.Add(assignment[i]);
             // 3+ 不同方案 = 3P/4P → 启用四人模式（需要四手柄适配器）
             var fourPlayer = distinctProfiles.Count >= 3;
-            _logger.LogDebug("不同按键方案数={DistinctCount}，fourPlayer={FourPlayer}", distinctProfiles.Count, fourPlayer);
+            _log.Debug("不同按键方案数={DistinctCount}，fourPlayer={FourPlayer}", distinctProfiles.Count, fourPlayer);
 
             var (success, error) = await _runner.CreateAsync(romBytes, fourPlayer, romInfo, romId);
             if (!success)
             {
-                _logger.LogError("NESRunner 创建失败：{Error}", error);
+                _log.Error("NESRunner 创建失败：{Error}", error);
                 return false;
             }
 
             _isRunning = true;
             _isPaused = false;
 
-            _logger.LogInformation(
+            _log.Information(
                 "ROM 加载成功：{RomId}，Mapper #{Mapper}，PRG={PrgSize}KB，CHR={ChrSize}KB",
                 romId, romInfo?.MapperNo, romInfo?.PrgRomSize, romInfo?.ChrRomSize);
 
@@ -166,7 +177,7 @@ public class NESHostService : INESHostService, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "NES 实例构造失败：{RomId}", romId);
+            _log.Error(ex, "NES 实例构造失败：{RomId}", romId);
             return false;
         }
     }
@@ -176,6 +187,7 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     public void UnloadRom()
     {
+
         var hadRom = _runner.IsRomLoaded;
 
         _isRunning = false;
@@ -185,7 +197,7 @@ public class NESHostService : INESHostService, IDisposable
         _runner.DisposeNesOnly();  // 仅释放 NES 核心（内部清空 CurrentRomId），保留 Runner 供后续 CreateAsync 复用
 
         if (hadRom)
-            _logger.LogInformation("ROM 已卸载");
+            _log.Information("ROM 已卸载");
     }
 
     /// <summary>
@@ -193,9 +205,10 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     public void Pause()
     {
+
         _isPaused = true;
         _isRunning = false;
-        _logger.LogDebug("NES 已暂停");
+        _log.Information("NES 已暂停");
     }
 
     /// <summary>
@@ -203,15 +216,16 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     public void Resume()
     {
+
         if (!_runner.IsRomLoaded)
         {
-            _logger.LogWarning("无法恢复运行：未加载 ROM");
+            _log.Warning("无法恢复运行：未加载 ROM");
             return;
         }
 
         _isPaused = false;
         _isRunning = true;
-        _logger.LogDebug("NES 已恢复运行");
+        _log.Information("NES 已恢复运行");
     }
 
     /// <summary>
@@ -219,10 +233,11 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     public void Reset()
     {
+
         _runner.Reset();
         _isRunning = true;
         _isPaused = false;
-        _logger.LogInformation("NES 硬件复位完成");
+        _log.Information("NES 硬件复位完成");
     }
 
     /// <summary>
@@ -230,8 +245,9 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     public void SoftReset()
     {
+
         _runner.SoftReset();
-        _logger.LogInformation("NES 软件复位完成");
+        _log.Information("NES 软件复位完成");
     }
 
     // === 帧模拟 ===
@@ -265,7 +281,7 @@ public class NESHostService : INESHostService, IDisposable
         catch (Exception ex)
         {
             // 捕获所有异常防止帧循环任务静默终止
-            _logger.LogError(ex, "Tick 异常：帧模拟失败");
+            _log.Error(ex, "Tick 异常：帧模拟失败");
         }
     }
 
@@ -297,8 +313,9 @@ public class NESHostService : INESHostService, IDisposable
     /// <param name="multiplier">速度倍率，范围 0.25-4.0</param>
     public void SetSpeedMultiplier(double multiplier)
     {
+
         _speedMultiplier = Math.Clamp(multiplier, 0.25, 4.0);
-        _logger.LogDebug("速度倍率设为 {Multiplier}x", _speedMultiplier);
+        _log.Debug("速度倍率设为 {Multiplier}x", _speedMultiplier);
     }
 
     /// <summary>
@@ -307,7 +324,8 @@ public class NESHostService : INESHostService, IDisposable
     public void SetRenderMethod(EnumRenderMethod method)
     {
         _runner.SetRenderMethod(method);
-        _logger.LogDebug("渲染方式设为 {Method}", method);
+
+        _log.Debug("渲染方式设为 {Method}", method);
     }
 
     /// <summary>
@@ -315,8 +333,9 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     public void SetVideoMode(bool pal)
     {
+
         _runner.SetVideoMode(pal);
-        _logger.LogInformation("制式切换为 {Mode}", pal ? "PAL" : "NTSC");
+        _log.Information("制式切换为 {Mode}", pal ? "PAL" : "NTSC");
     }
 
     // === 存档 ===
@@ -334,8 +353,9 @@ public class NESHostService : INESHostService, IDisposable
     /// <param name="stateData"><see cref="GetSaveState"/> 保存的状态数据</param>
     public void LoadSaveState(byte[] stateData)
     {
+
         _runner.LoadState(stateData);
-        _logger.LogDebug("存档已加载（{Bytes} 字节）", stateData.Length);
+        _log.Information("存档已加载（{Bytes} 字节）", stateData.Length);
     }
 
     /// <summary>
@@ -343,7 +363,9 @@ public class NESHostService : INESHostService, IDisposable
     /// </summary>
     public void UpdateUserContext()
     {
+
         _runner.SetUserName(_userService.CurrentUserName);
+        _log.Information("用户上下文已更新：{UserName}", _userService.CurrentUserName);
     }
 
     // === IDisposable ===
@@ -357,6 +379,7 @@ public class NESHostService : INESHostService, IDisposable
         _isPaused = false;
         _directState = default;
 
+        _log.Information("NESHostService 已释放：{InstanceTag}", _instanceTag);
         _runner.Dispose();  // 完整释放（包括 _nesLock + temp 文件，内部清空 CurrentRomId）
         GC.SuppressFinalize(this);
     }

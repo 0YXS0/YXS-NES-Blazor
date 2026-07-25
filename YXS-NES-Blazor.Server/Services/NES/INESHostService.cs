@@ -36,6 +36,9 @@ public interface INESHostService
     /// <summary>当前加载的 ROM ID。由 Scoped NESHostService 管理，供存档操作定位 ROM</summary>
     string? CurrentRomId { get; }
 
+    /// <summary>单机实例标识（如 "Single 0001"），供后台服务设置日志上下文</summary>
+    string InstanceTag { get; }
+
     // 帧数据
     byte[]? GetCurrentFramePixels();
     event Action<byte[]>? OnFrameReady;

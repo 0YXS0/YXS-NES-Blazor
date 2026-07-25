@@ -11,6 +11,7 @@ using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.SaveState;
 using YXS_NES_Blazor.Server.Utilities;
+using YXS_NES_Blazor.Server.Logging;
 
 namespace YXS_NES_Blazor.Server.Services.Room;
 
@@ -44,6 +45,10 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     private readonly ILogger<RoomService> _logger;
     private Task? _cleanupTask;
 
+    private Serilog.ILogger RoomLog(string roomId) =>
+        ((Serilog.ILogger)_logger).ForContext("LogCategory", "Multiplayer")
+                                  .ForContext("InstanceTag", $"Room {roomId}");
+
     public RoomService(
         IHubContext<MultiplayerHub, IMultiplayerClient> hubContext,
         INESInstanceManager nesInstanceManager,
@@ -60,12 +65,14 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        _logger.LogInformation("RoomService 已启动");
         _cleanupTask = RunCleanupLoopAsync(_lifetimeCts.Token);
         return Task.CompletedTask;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        _logger.LogInformation("RoomService 已停止");
         _lifetimeCts.Cancel();
         if (_cleanupTask is not null)
         {
@@ -89,6 +96,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         GameRoom room = null!;
         RoomParticipant host = null!;
         string reconnectToken;
+        IDisposable? scope = null;
+
         try
         {
             if (_rooms.Count >= MaxRooms)
@@ -142,6 +151,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 if (retry >= 5)
                     throw new InvalidOperationException("创建房间失败，请重试");
             }
+            scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
             _connectionToRoom[actor.ConnectionId] = roomId;
             _userToRoom[actor.UserId] = roomId;
             UpdateSnapshot(room);
@@ -157,6 +167,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         }
         finally
         {
+            scope?.Dispose();
             _registryGate.Release();
         }
 
@@ -178,7 +189,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             {
                 _registryGate.Release();
             }
-            _logger.LogWarning("创建房间失败（广播异常），已回滚：Room={RoomId}", room.RoomId);
+            RoomLog(room.RoomId).Warning("创建房间失败（广播异常），已回滚：Room={RoomId}", room.RoomId);
             throw;
         }
         _logger.LogInformation("创建房间：Room={RoomId} HostUserId={UserId}", room.RoomId, actor.UserId);
@@ -195,6 +206,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
         if (!_rooms.TryGetValue(request.RoomId, out var room))
             throw new InvalidOperationException("房间不存在");
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
 
         await _registryGate.WaitAsync(ct);
         try
@@ -356,6 +368,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     public async Task LeaveRoomAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
 
         var result = await room.EnqueueAsync(() =>
         {
@@ -369,6 +382,9 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             if (participant.ParticipantId == room.HostParticipantId)
             {
                 newHost = PromoteNextHost(room);
+                if (newHost is not null)
+                    _logger.LogInformation("房主已迁移（离开）：Room={RoomId} NewHost={NewHost}",
+                        room.RoomId, newHost.UserName);
                 destroy = newHost is null;
             }
             room.LastActiveAt = DateTime.UtcNow;
@@ -378,6 +394,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         }, ct);
 
         if (result.Participant is null) return;
+        _logger.LogInformation("玩家离开房间：Room={RoomId} UserName={UserName} SlotIndex={SlotIndex}",
+            room.RoomId, result.Participant.UserName, result.Participant.SlotIndex);
         RemoveParticipantMappings(result.Participant);
         await RemoveTransportGroupsAsync(room, result.Participant, ct);
         await _hubContext.Clients.Group(room.RoomGroupName)
@@ -400,6 +418,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     {
         if (!_connectionToRoom.TryGetValue(connectionId, out var roomId)
             || !_rooms.TryGetValue(roomId, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
 
         var (changed, newHost) = await room.EnqueueAsync<(bool Changed, RoomParticipant? NewHost)>(() =>
         {
@@ -411,7 +430,12 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
             RoomParticipant? newHost = null;
             if (participant.ParticipantId == room.HostParticipantId)
+            {
                 newHost = PromoteNextHost(room);
+                if (newHost is not null)
+                    _logger.LogInformation("房主已迁移（断线）：Room={RoomId} NewHost={NewHost}",
+                        room.RoomId, newHost.UserName);
+            }
 
             room.RefreshCounts();
             room.Version++;
@@ -465,6 +489,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         var kicked = await room.EnqueueAsync(() =>
         {
             var requestor = RequireParticipant(room, actor.ConnectionId);
@@ -483,6 +508,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             return target;
         }, ct);
 
+        _logger.LogInformation("踢出玩家：Room={RoomId} KickedUser={UserName} Operator={OperatorUserName}",
+            room.RoomId, kicked.UserName, actor.UserName);
         RemoveParticipantMappings(kicked);
         await RemoveTransportGroupsAsync(room, kicked, ct);
         await _hubContext.Clients.Client(kicked.ConnectionId).Kicked("你已被房主移出房间");
@@ -498,8 +525,9 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
 
-        var (success, connId) = await room.EnqueueAsync(() =>
+        var (success, connId, userName, slotIndex) = await room.EnqueueAsync(() =>
         {
             var requestor = RequireParticipant(room, actor.ConnectionId);
             RequireHost(room, requestor);
@@ -529,9 +557,14 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             room.InputStates[freeSlot] = new PlayerInputState();
             room.RefreshCounts();
             room.Version++;
-            return (true, target.ConnectionId);
+            return (true, target.ConnectionId, target.UserName, freeSlot);
         }, ct);
 
+        if (success)
+        {
+            _logger.LogInformation("提升观战者为玩家：Room={RoomId} UserName={UserName} Slot={SlotIndex}",
+                room.RoomId, userName, slotIndex);
+        }
         if (success && connId is not null)
         {
             await _hubContext.Groups.RemoveFromGroupAsync(connId, room.SpectatorGroupName, ct);
@@ -551,8 +584,9 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
 
-        var (success, connId) = await room.EnqueueAsync(() =>
+        var (success, connId, userName, oldSlot) = await room.EnqueueAsync(() =>
         {
             var requestor = RequireParticipant(room, actor.ConnectionId);
             RequireHost(room, requestor);
@@ -572,9 +606,14 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 room.InputStates[oldSlot] = new PlayerInputState();
             room.RefreshCounts();
             room.Version++;
-            return (true, target.ConnectionId);
+            return (true, target.ConnectionId, target.UserName, oldSlot);
         }, ct);
 
+        if (success)
+        {
+            _logger.LogInformation("降级玩家为观战者：Room={RoomId} UserName={UserName} OldSlot={OldSlot}",
+                room.RoomId, userName, oldSlot);
+        }
         if (success && connId is not null)
         {
             await _hubContext.Groups.RemoveFromGroupAsync(connId, room.PlayerGroupName, ct);
@@ -595,6 +634,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         await room.EnqueueAsync(() =>
         {
             var requestor = RequireParticipant(room, actor.ConnectionId);
@@ -629,9 +669,11 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             room.InputStates[newSlotIndex] = new PlayerInputState();
             target.SlotIndex = newSlotIndex;
             room.Version++;
-        }, ct);
+                _logger.LogInformation("槽位重分配：Room={RoomId} Participant={ParticipantId} OldSlot={OldSlot} NewSlot={NewSlot} Occupant={Occupant}",
+                    room.RoomId, targetParticipantId, oldSlotIndex, newSlotIndex, occupant?.ParticipantId ?? "(无)");
+            }, ct);
 
-        var snapshot = UpdateSnapshot(room);
+            var snapshot = UpdateSnapshot(room);
         await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
         await BroadcastRoomListUpdatedAsync();
     }
@@ -639,6 +681,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     public async Task StartGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         await room.EnqueueAsync(async () =>
         {
             var participant = RequireParticipant(room, actor.ConnectionId);
@@ -674,6 +717,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             await BroadcastRoomListUpdatedAsync();
 
             StartFramePipelines(room);
+            _logger.LogInformation("游戏已启动：Room={RoomId} RomId={RomId} MaxPlayers={MaxPlayers}",
+                room.RoomId, room.RomId, room.MaxPlayers);
             return true;
         }, ct);
     }
@@ -681,6 +726,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     public async Task PauseGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         await room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -690,12 +736,14 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             room.PauseGate.Reset();
             room.Version++;
         }, ct);
+        _logger.LogInformation("游戏已暂停：Room={RoomId} Operator={UserName}", room.RoomId, actor.UserName);
         await BroadcastStateAsync(room, c => c.GamePaused());
     }
 
     public async Task ResumeGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         await room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -705,12 +753,14 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             room.PauseGate.Set();
             room.Version++;
         }, ct);
+        _logger.LogInformation("游戏已恢复：Room={RoomId} Operator={UserName}", room.RoomId, actor.UserName);
         await BroadcastStateAsync(room, c => c.GameResumed());
     }
 
     public async Task ResetGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         await room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -718,6 +768,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 throw new InvalidOperationException("游戏尚未开始");
             room.Runner?.Reset();
         }, ct);
+        _logger.LogInformation("游戏已复位：Room={RoomId} Operator={UserName}", room.RoomId, actor.UserName);
         await _hubContext.Clients.Group(room.RoomGroupName).GameReset();
     }
 
@@ -728,6 +779,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     {
         ValidateIdentifier(romId, nameof(romId));
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
+        var oldRomId = room.RomId ?? "(无)";
         await room.EnqueueAsync(async () =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
@@ -765,6 +818,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             StartFramePipelines(room);
             return true;
         }, ct);
+        _logger.LogInformation("更换游戏：Room={RoomId} OldRomId={OldRomId} NewRomId={NewRomId}",
+            room.RoomId, oldRomId, romId);
     }
 
     public Task ProcessPlayerInputAsync(
@@ -793,6 +848,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         await room.EnqueueAsync(() =>
         {
             var participant = RequireParticipant(room, actor.ConnectionId);
@@ -812,6 +868,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         text = text?.Trim() ?? "";
         if (text.Length is < 1 or > 256)
             throw new InvalidOperationException("聊天内容长度必须在 1-256 字符之间");
@@ -855,11 +912,13 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             throw new InvalidOperationException("存档数据超过 8 MiB 上限");
 
         if (!TryGetActorRoom(actor, out var room)) return Task.CompletedTask;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         return room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
             if (room.Runner is null) throw new InvalidOperationException("游戏尚未开始");
             room.Runner.LoadState(stateData);
+            _logger.LogInformation("存档已加载：Room={RoomId} Size={SizeBytes} Operator={UserName}", room.RoomId, stateData.Length, actor.UserName);
         }, ct);
     }
 
@@ -880,7 +939,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
     private async Task RunFrameLoopAsync(GameRoom room, int generation, CancellationToken ct)
     {
-        using var _ = Serilog.Context.LogContext.PushProperty("InstanceTag", $"Room {room.RoomId}");
+        using var _ = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         var intervalTicks = (long)(Stopwatch.Frequency / 60.0);
         var clock = Stopwatch.StartNew();
         long nextTick = clock.ElapsedTicks;
@@ -930,6 +989,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
     private async Task RunEncodeLoopAsync(GameRoom room, int generation, CancellationToken ct)
     {
+        using var _ = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
         if (room.FrameChannel is null) return;
         // 观战者音频累积：奇帧不发送视频，但累积音频到偶帧合并发送，保证 60Hz 音频速率
         var pendingSpectatorAudio = new List<byte>();
@@ -1013,6 +1073,14 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     private async Task DestroyRoomAsync(string roomId, string reason, CancellationToken ct = default)
     {
         if (!_rooms.TryRemove(roomId, out var room)) return;
+        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
+        var participantCount = room.Participants.Count;
+        var connectedPlayers = room.ConnectedPlayers;
+        var connectedSpectators = room.ConnectedSpectators;
+        var gameState = room.State;
+        var gameDuration = room.State is RoomState.Playing or RoomState.Paused
+            ? (int)(DateTime.UtcNow - room.CreatedAt).TotalSeconds
+            : 0;
         _snapshots.TryRemove(roomId, out _);
 
         try
@@ -1041,7 +1109,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         {
             await room.DisposeAsync();
             await BroadcastRoomListUpdatedAsync();
-            _logger.LogInformation("房间已销毁：Room={RoomId} Reason={Reason}", roomId, reason);
+            _logger.LogInformation("房间已销毁：Room={RoomId} Reason={Reason} Participants={Participants} Players={Players} Spectators={Spectators} State={State} Duration={Duration}s",
+                roomId, reason, participantCount, connectedPlayers, connectedSpectators, gameState, gameDuration);
         }
     }
 
@@ -1076,7 +1145,12 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
             RoomParticipant? newHost = null;
             if (removed.Any(p => p.ParticipantId == room.HostParticipantId))
+            {
                 newHost = PromoteNextHost(room);
+                if (newHost is not null)
+                    _logger.LogInformation("房主已迁移（清理移除）：Room={RoomId} NewHost={NewHost}",
+                        room.RoomId, newHost.UserName);
+            }
 
             // 检测房主是否存在且连接——房主断线且无可用 Guest 晋升时销毁房间
             var hostMissing = false;
@@ -1086,7 +1160,12 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                     .FirstOrDefault(p => p.ParticipantId == room.HostParticipantId);
                 hostMissing = currentHost is not { IsConnected: true };
                 if (hostMissing)
+                {
                     newHost = PromoteNextHost(room);
+                    if (newHost is not null)
+                        _logger.LogInformation("房主已迁移（房主缺失）：Room={RoomId} NewHost={NewHost}",
+                            room.RoomId, newHost.UserName);
+                }
             }
 
             room.RefreshCounts();
@@ -1316,6 +1395,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _logger.LogInformation("RoomService 已释放");
         if (!_lifetimeCts.IsCancellationRequested)
             await StopAsync(CancellationToken.None);
         _registryGate.Dispose();

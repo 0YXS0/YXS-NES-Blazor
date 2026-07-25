@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using VirtualNes.Core;
 using YXS_NES_Blazor.Server.Services.NES;
 using YXS_NES_Blazor.Tests.TestInfrastructure;
@@ -34,7 +35,7 @@ public sealed class NESRunnerLifecycleExtendedTests
         var romBytes = TestRomFactory.BuildNrom();
         _fixture.WriteRomFile(romBytes, $"{romId}.nes");
 
-        var runner = new NESRunner(null, new FakeSupporter());
+        var runner = new NESRunner(NullLogger<NESRunner>.Instance, new FakeSupporter());
         var (ok, _) = await runner.CreateAsync(romBytes, false, MakeRomInfo(), romId);
         Assert.True(ok);
         return runner;

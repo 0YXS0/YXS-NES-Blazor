@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using YXS_NES_Blazor.Server.Services.NES;
 using YXS_NES_Blazor.Server.Utilities;
 using YXS_NES_Blazor.Tests.TestInfrastructure;
@@ -30,7 +31,7 @@ public sealed class NESRunnerFrameStateTests : IDisposable
     public NESRunnerFrameStateTests(NesCoreFixture fixture)
     {
         _fixture = fixture;
-        _runner = new NESRunner(null, fixture.Supporter);
+        _runner = new NESRunner(NullLogger<NESRunner>.Instance, fixture.Supporter);
         var (ok, error) = _runner
             .CreateAsync(TestRomFactory.BuildNrom(batteryBacked: false), fourPlayer: false, romId: "frame-state")
             .GetAwaiter().GetResult();

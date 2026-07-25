@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using VirtualNes.Core;
 using YXS_NES_Blazor.Server.Services.NES;
 using YXS_NES_Blazor.Tests.TestInfrastructure;
@@ -19,7 +20,7 @@ public sealed class VnsFormatTests
     {
         var romBytes = TestRomFactory.BuildNrom();
         _fixture.WriteRomFile(romBytes, "vns_test.nes");
-        using var runner = new NESRunner(null, new FakeSupporter());
+        using var runner = new NESRunner(NullLogger<NESRunner>.Instance, new FakeSupporter());
         var romInfo = new YXS_NES_Blazor.Server.Models.Storage.RomHeaderInfo
         {
             MapperNo = 0, PrgRomSize = 16 * 1024, ChrRomSize = 8 * 1024,

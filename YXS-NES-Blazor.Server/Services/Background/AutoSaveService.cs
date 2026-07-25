@@ -10,6 +10,7 @@ namespace YXS_NES_Blazor.Server.Services.Background;
 public class AutoSaveService : IDisposable
 {
     private readonly ILogger<AutoSaveService> _logger;
+    private readonly Serilog.ILogger _log;
     private readonly INESHostService _nesHost;
     private readonly ISaveStateService _saveStateService;
     private readonly UserService _userService;
@@ -61,6 +62,8 @@ public class AutoSaveService : IDisposable
         TimeProvider? timeProvider = null)
     {
         _logger = logger;
+        _log = ((_logger as Serilog.ILogger)?.ForContext("LogCategory", "Single").ForContext("InstanceTag", nesHost.InstanceTag))
+            ?? Serilog.Core.Logger.None;
         _nesHost = nesHost;
         _saveStateService = saveStateService;
         _userService = userService;
@@ -72,14 +75,15 @@ public class AutoSaveService : IDisposable
     /// </summary>
     public void Start()
     {
+
         if (_started)
         {
-            _logger.LogInformation("AutoSaveService 已启动（预渲染/交互式渲染双重初始化），忽略重复调用");
+            _log.Information("AutoSaveService 已启动（预渲染/交互式渲染双重初始化），忽略重复调用");
             return;
         }
         _started = true;
 
-        _logger.LogInformation(
+        _log.Information(
             "AutoSaveService 启动，间隔 {Interval}s，目标槽位 Slot#{Slot}",
             _intervalSeconds, _autoSaveSlot);
 
@@ -92,8 +96,9 @@ public class AutoSaveService : IDisposable
     /// </summary>
     public async Task StopAsync()
     {
+
         if (_disposed) return;
-        _logger.LogInformation("AutoSaveService 正在停止...");
+        _log.Information("AutoSaveService 正在停止...");
 
         try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
 
@@ -109,7 +114,7 @@ public class AutoSaveService : IDisposable
             }
         }
 
-        _logger.LogInformation("AutoSaveService 已停止");
+        _log.Information("AutoSaveService 已停止");
         _started = false;
     }
 
@@ -135,7 +140,7 @@ public class AutoSaveService : IDisposable
                     var newInterval = TimeSpan.FromSeconds(_intervalSeconds);
                     if (Math.Abs(currentInterval.TotalSeconds - newInterval.TotalSeconds) > 0.5)
                     {
-                        _logger.LogDebug(
+                        _log.Debug(
                             "自动存档间隔变更：{Old}s → {New}s",
                             currentInterval.TotalSeconds, newInterval.TotalSeconds);
                         break;
@@ -179,7 +184,7 @@ public class AutoSaveService : IDisposable
             var romId = _nesHost.CurrentRomId;
             if (string.IsNullOrEmpty(romId))
             {
-                _logger.LogDebug("跳过自动存档：无法获取 ROM ID");
+                _log.Debug("跳过自动存档：无法获取 ROM ID");
                 return;
             }
 
@@ -187,7 +192,7 @@ public class AutoSaveService : IDisposable
             var stateData = _nesHost.GetSaveState();
             if (stateData == null || stateData.Length == 0)
             {
-                _logger.LogWarning("跳过自动存档：状态数据为空");
+                _log.Warning("跳过自动存档：状态数据为空");
                 return;
             }
 
@@ -196,13 +201,13 @@ public class AutoSaveService : IDisposable
             _saveStateService.SaveToSlot(userName, romId, _autoSaveSlot, stateData, frameCount: currentFrame);
             _lastSavedFrameCount = currentFrame;
 
-            _logger.LogDebug(
+            _log.Debug(
                 "自动存档完成 Slot#{Slot}：RomId={RomId}，Frame={Frame}，Size={Size}KB",
                 _autoSaveSlot, romId, currentFrame, stateData.Length / 1024);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "自动存档失败");
+            _log.Error(ex, "自动存档失败");
         }
     }
 

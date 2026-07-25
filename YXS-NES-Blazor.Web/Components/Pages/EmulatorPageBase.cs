@@ -289,23 +289,23 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             else
             {
                 // 单机模式：初始化帧/音频/存档循环
+                // 注意：FrameTimer/AudioLoop/AutoSave 在 ROM 加载成功后才启动（LoadRom → EnsureSinglePlayerPipeline）
                 if (!_eventsSubscribed)
                 {
                     NesHost.OnFrameReady += OnFrameFromService;
                     AudioLoop.OnAudioData += OnAudioFromService;
                     _eventsSubscribed = true;
                 }
-                FrameTimer.Start();
-                AudioLoop.Start();
-                AutoSave.Start();
             }
 
             LoadAllSaveSlots();
 
-            // 重新加载当前 ROM 的存档槽位（跨页面导航恢复）
+            // 跨页面导航恢复：ROM 仍在 Scoped NESHostService 中存活，恢复事件订阅和服务运行
             if (_isRomLoaded && !string.IsNullOrEmpty(_lastLoadedRom))
             {
                 _saveSlots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, _lastLoadedRom);
+                _romId = _lastLoadedRom;
+                EnsureSinglePlayerPipeline();
                 StateHasChanged();
             }
 
@@ -1156,11 +1156,8 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         // 单机模式清理
         if (_mode != EmulatorMode.Multiplayer)
         {
-            // 切出页面时暂停 NES 引擎
+            // 切出页面时暂停 NES，但不停止后台服务（Scoped 服务跨导航存活，切回时恢复）
             if (_isRomLoaded) NesHost.Pause();
-            await FrameTimer.StopAsync();
-            await AudioLoop.StopAsync();
-            await AutoSave.StopAsync();
             NesHost.OnFrameReady -= OnFrameFromService;
             AudioLoop.OnAudioData -= OnAudioFromService;
         }

@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.Extensions.Logging.Abstractions;
 using VirtualNes.Core;
 using YXS_NES_Blazor.Server.Services.NES;
 using YXS_NES_Blazor.Tests.TestInfrastructure;
@@ -36,8 +37,8 @@ public sealed class ApuIsolationTests
     [Fact]
     public async Task TwoRunners_AudioPipelines_AreFullyIsolated()
     {
-        using var runner1 = new NESRunner(null, _fixture.Supporter);
-        using var runner2 = new NESRunner(null, _fixture.Supporter);
+        using var runner1 = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
+        using var runner2 = new NESRunner(NullLogger<NESRunner>.Instance, _fixture.Supporter);
 
         var rom1 = TestRomFactory.BuildNrom(batteryBacked: false);
         var rom2 = TestRomFactory.BuildNrom(backgroundColor: 0x16, batteryBacked: false);

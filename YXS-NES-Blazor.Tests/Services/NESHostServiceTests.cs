@@ -48,8 +48,8 @@ public sealed class NESHostServiceTests : IDisposable
     }
 
     private NESHostService CreateService()
-        => new(NullLogger<NESHostService>.Instance, _romStorage, _fixture.Supporter,
-            _inputPolling, _configService, _userService);
+        => new(NullLogger<NESHostService>.Instance, NullLogger<NESRunner>.Instance,
+            _romStorage, _fixture.Supporter, _inputPolling, _configService, _userService);
 
     private void AddTestRom(string romId)
     {
