@@ -32,7 +32,6 @@ public sealed class MultiplayerClientService : IMultiplayerClientService
     public event Func<Task>? GamePaused;
     public event Func<Task>? GameResumed;
     public event Func<Task>? GameReset;
-    public event Func<ChatMessagePayload, Task>? ChatMessageReceived;
     public event Func<string, Task>? Error;
 
     public bool IsConnected { get; private set; }
@@ -129,8 +128,6 @@ public sealed class MultiplayerClientService : IMultiplayerClientService
         => InvokeVoidAsync("multiplayerClient.demotePlayer", ct, participantId);
     public Task ReassignSlotAsync(string participantId, int newSlotIndex, CancellationToken ct = default)
         => InvokeVoidAsync("multiplayerClient.reassignSlot", ct, participantId, newSlotIndex);
-    public Task SendChatAsync(string text, CancellationToken ct = default)
-        => InvokeVoidAsync("multiplayerClient.sendChat", ct, text);
 
     public async Task<byte[]?> RequestSaveStateAsync(CancellationToken ct = default)
     {
@@ -195,7 +192,6 @@ public sealed class MultiplayerClientService : IMultiplayerClientService
     [JSInvokable] public Task OnGamePaused() => InvokeHandlersAsync(GamePaused);
     [JSInvokable] public Task OnGameResumed() => InvokeHandlersAsync(GameResumed);
     [JSInvokable] public Task OnGameReset() => InvokeHandlersAsync(GameReset);
-    [JSInvokable] public Task OnChatMessageReceived(ChatMessagePayload message) => InvokeHandlersAsync(ChatMessageReceived, message);
     [JSInvokable] public Task OnError(string message) => InvokeHandlersAsync(Error, message);
 
     private void ClearCurrentRoom()

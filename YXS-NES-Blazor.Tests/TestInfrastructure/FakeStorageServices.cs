@@ -44,11 +44,6 @@ internal sealed class FakeRomStorage : IRomStorageService
     public Task<Stream?> OpenRomStreamAsync(string romId)
         => Task.FromResult<Stream?>(_roms.TryGetValue(romId, out var bytes) ? new MemoryStream(bytes, writable: false) : null);
 
-    // === 本阶段范围外的成员：安全空实现 ===
-
-    public Task<RomUploadResult> UploadRomAsync(string fileName, Stream fileStream)
-        => throw new NotSupportedException("FakeRomStorage 不支持上传（阶段 003+ 范围）");
-
     public List<RomFileInfo> GetRomList()
         => [.. _metadatas.Values.OrderByDescending(m => m.UploadedAt)];
 

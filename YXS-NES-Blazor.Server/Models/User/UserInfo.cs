@@ -12,7 +12,7 @@ public class UserInfo
     /// <summary>用户名称（唯一标识，大小写敏感）</summary>
     public string Name { get; set; } = "";
 
-    /// <summary>PIN 哈希：SHA256(PIN + ":" + Name)。null 表示无 PIN 保护</summary>
+    /// <summary>PIN 哈希："PBKDF2:120000:{salt_base64}:{hash_base64}"（新格式）或旧 SHA256 十六进制格式。null 表示无 PIN 保护</summary>
     public string? PinHash { get; set; }
 
     /// <summary>创建时间（UTC）</summary>

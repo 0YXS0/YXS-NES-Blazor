@@ -17,7 +17,6 @@ public interface IMultiplayerClientService : IAsyncDisposable
     event Func<Task>? GamePaused;
     event Func<Task>? GameResumed;
     event Func<Task>? GameReset;
-    event Func<ChatMessagePayload, Task>? ChatMessageReceived;
     event Func<string, Task>? Error;
 
     bool IsConnected { get; }
@@ -39,7 +38,6 @@ public interface IMultiplayerClientService : IAsyncDisposable
     Task PromoteSpectatorAsync(string participantId, CancellationToken ct = default);
     Task DemotePlayerAsync(string participantId, CancellationToken ct = default);
     Task ReassignSlotAsync(string participantId, int newSlotIndex, CancellationToken ct = default);
-    Task SendChatAsync(string text, CancellationToken ct = default);
     Task<byte[]?> RequestSaveStateAsync(CancellationToken ct = default);
     Task ApplySaveStateAsync(byte[] stateData, CancellationToken ct = default);
 }

@@ -51,8 +51,9 @@
 
         // 写持久化 Cookie（下次页面刷新时自动登录，不影响当前会话）
         var cookie = UserService.GetSignedCookieValue();
+        var encoded = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(cookie);
         await JS.InvokeVoidAsync("eval",
-            "document.cookie = 'nes_user=' + encodeURIComponent('" + cookie + "') + ';path=/;max-age=31536000;SameSite=Lax'");
+            "document.cookie = 'nes_user=' + encodeURIComponent('" + encoded + "') + ';path=/;max-age=31536000;SameSite=Lax;Secure'");
         StateHasChanged();
     }
 

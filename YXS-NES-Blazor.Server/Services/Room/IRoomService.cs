@@ -27,8 +27,6 @@ public interface IRoomService
 
     Task ProcessPlayerInputAsync(MultiplayerActor actor, GameInputPayload input, CancellationToken ct = default);
     Task UpdateLatencyAsync(MultiplayerActor actor, int latencyMs, CancellationToken ct = default);
-    Task SendChatMessageAsync(MultiplayerActor actor, string text, CancellationToken ct = default);
-
     Task<byte[]?> GetRoomSaveStateAsync(MultiplayerActor actor, CancellationToken ct = default);
     Task LoadRoomSaveStateAsync(MultiplayerActor actor, byte[] stateData, CancellationToken ct = default);
 }

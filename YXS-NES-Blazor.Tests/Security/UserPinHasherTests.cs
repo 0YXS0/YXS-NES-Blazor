@@ -32,13 +32,20 @@ public sealed class UserPinHasherTests
     }
 
     [Fact]
-    public void Hash_SameInput_Twice_ProducesIdenticalHash()
+    public void Hash_ProducesPbkdf2Format()
     {
-        // SHA256 deterministic: 相同输入 = 相同输出
-        var hash1 = UserPinHasher.Hash("1234", "TestUser");
-        var hash2 = UserPinHasher.Hash("1234", "TestUser");
+        // PBKDF2 输出格式 "PBKDF2:120000:{salt_base64}:{hash_base64}"
+        var hash = UserPinHasher.Hash("1234", "TestUser");
+        Assert.StartsWith("PBKDF2:", hash);
 
-        Assert.Equal(hash1, hash2);
+        var parts = hash.Split(':');
+        Assert.Equal(4, parts.Length);
+        Assert.Equal("PBKDF2", parts[0]);
+        Assert.Equal("120000", parts[1]);
+        Assert.NotNull(Convert.FromBase64String(parts[2])); // salt — valid base64
+        Assert.NotNull(Convert.FromBase64String(parts[3])); // hash — valid base64
+        Assert.Equal(16, Convert.FromBase64String(parts[2]).Length); // 16-byte salt
+        Assert.Equal(32, Convert.FromBase64String(parts[3]).Length); // 32-byte hash
     }
 
     [Fact]

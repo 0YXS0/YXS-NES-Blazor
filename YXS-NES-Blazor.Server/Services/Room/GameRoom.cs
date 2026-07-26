@@ -192,7 +192,6 @@ internal sealed class RoomParticipant
     public int LatencyMs { get; set; } = -1;
     public DateTime JoinedAt { get; init; } = DateTime.UtcNow;
     public DateTime? DisconnectedAt { get; set; }
-    public DateTime LastChatAt { get; set; }
 
     public bool VerifyReconnectToken(string token)
     {

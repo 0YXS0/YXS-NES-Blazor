@@ -105,7 +105,6 @@
         connection.on('GamePaused', () => notify('OnGamePaused'));
         connection.on('GameResumed', () => notify('OnGameResumed'));
         connection.on('GameReset', () => notify('OnGameReset'));
-        connection.on('ChatMessageReceived', message => notify('OnChatMessageReceived', toCamelCase(message)));
         connection.on('Error', message => notify('OnError', message));
         connection.on('ReceiveFrame', value => {
             const frame = toCamelCase(value);
@@ -219,7 +218,6 @@
         promoteSpectator: id => invoke('PromoteSpectator', id),
         demotePlayer: id => invoke('DemotePlayer', id),
         reassignSlot: (participantId, newSlotIndex) => invoke('ReassignSlot', participantId, newSlotIndex),
-        sendChat: text => invoke('SendChat', text),
         renderPendingFrame: () => {
             if (pendingFrame && document.getElementById('nes-canvas') && window.renderNesRle) {
                 window.renderNesRle('nes-canvas', pendingFrame).catch(() => {});

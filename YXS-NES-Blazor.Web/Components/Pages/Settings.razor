@@ -90,8 +90,9 @@
 
         // 写持久化 Cookie + 刷新 UI（不导航，由 OnUserChanged 事件驱动刷新）
         var cookie = UserService.GetSignedCookieValue();
+        var encoded = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(cookie);
         await JS.InvokeVoidAsync("eval",
-            "document.cookie = 'nes_user=' + encodeURIComponent('" + cookie + "') + ';path=/;max-age=31536000;SameSite=Lax'");
+            "document.cookie = 'nes_user=' + encodeURIComponent('" + encoded + "') + ';path=/;max-age=31536000;SameSite=Lax;Secure'");
         StateHasChanged();
     }
 

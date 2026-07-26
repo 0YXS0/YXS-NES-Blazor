@@ -89,9 +89,6 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
 
     public Task<long> Ping(long clientTicks) => Task.FromResult(clientTicks);
 
-    public Task SendChat(string text)
-        => _roomService.SendChatMessageAsync(GetActor(), text, Context.ConnectionAborted);
-
     public async Task<byte[]?> RequestSaveState()
     {
         var actor = GetActor();

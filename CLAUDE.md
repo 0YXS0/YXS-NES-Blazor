@@ -33,7 +33,7 @@ YXS-NES-Blazor/
 ├── YXS-NES-Blazor.Server/    # 业务逻辑层 (net10.0)
 │   ├── Services/             # NES/Audio/Background/RomFolderScanner/Room/RomStorage/SaveState/Configuration/User
 │   ├── Hubs/                 # EmulatorHub + MultiplayerHub + 客户端接口
-│   ├── Models/               # Game/Room/Storage/User DTO（含 MultiplayerActor, JoinRoomResult, ChatMessagePayload）
+│   ├── Models/               # Game/Room/Storage/User DTO（含 MultiplayerActor, JoinRoomResult）
 │   ├── Impl/                 # DebugerImpl, SupporterImpl, WebSoundDataBuffer
 │   ├── Extensions/           # DI 注册 + Core 初始化
 │   ├── Security/             # CookieSigner, UserPinHasher, MultiplayerTicket(联机安全票据), MultiplayerAuthenticationHandler, MultiplayerHubFilter
@@ -43,7 +43,7 @@ YXS-NES-Blazor/
 ├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
 │   ├── Components/
 │   │   ├── Pages/            # 8 路由页面 + 基类 + 2 布局组件 (详见下文)
-│   │   ├── Controls/         # 21 控件 (详见下文)
+│   │   ├── Controls/         # 20 控件 (详见下文)
 │   │   └── Layout/           # MainLayout, NavMenu, ReconnectModal
 │   ├── Services/             # Multiplayer/MultiplayerClientService（联机 JS 客户端 C# 控制面）
 │   ├── wwwroot/              # 静态资源（CSS, JS, fonts, Bootstrap）
@@ -109,7 +109,7 @@ dotnet test                                        # 运行所有测试
 - `EmulatorDesktopLayout.razor` — 桌面端三栏布局（左面板 | Canvas | 右面板 + 底部 ControlBar）
 - `EmulatorMobileLayout.razor` — 移动端双模式布局（竖屏：Canvas+虚拟手柄；横屏：左侧 D-Pad | Canvas | 右侧 A/B + 底部浮动条），通过 `getOrientation()` 检测 + `listenOrientationChange` 监听切换
 
-### 核心控件 (Controls/) — 21 个
+### 核心控件 (Controls/) — 20 个
 
 | 控件 | 功能 |
 |------|------|
@@ -129,7 +129,7 @@ dotnet test                                        # 运行所有测试
 | `ErrorToast` | 错误 Toast 提示 |
 
 **ControlBar**：`IsHost` 控制播放/暂停+软复位+变速按钮；全屏/截图按钮已移除；🎮按键方案按钮位于控制组内；音量滑块（`Volume`/`VolumeChanged`）调用 JS GainNode。
-**FpsOverlay** 已从布局移除（组件保留但不再渲染）。
+**FpsOverlay** 已移除。
 
 ### 静态资源 (wwwroot/)
 
@@ -231,7 +231,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 - **MultiplayerHub** (`/hubs/multiplayer`) — 15 Hub 方法 + OnDisconnectedAsync。使用 MessagePack Hub Protocol
 - **IRoomService / RoomService** (Singleton) — 房间 CRUD + `RunFrameLoop`
 - **INESInstanceManager / NESInstanceManager** (Singleton) — `ConcurrentDictionary<string, NESRunner>` 管理房间级 NESRunner
-- **GameRoom** — `internal sealed class GameRoom : IAsyncDisposable`，Actor 模型：`Channel<Func<ValueTask>>` 命令队列（容量512，SingleReader）串行化所有状态变更。`Dictionary<string, RoomParticipant> Participants`（替代 ConcurrentDictionary）、`PlayerInputState[4]`、`AsyncManualResetEvent PauseGate`（替代 ManualResetEventSlim）、`RawRoomFrame` 帧管道记录体、`RoomParticipant`（含 ReconnectTokenHash/LastChatAt）
+- **GameRoom** — `internal sealed class GameRoom : IAsyncDisposable`，Actor 模型：`Channel<Func<ValueTask>>` 命令队列（容量512，SingleReader）串行化所有状态变更。`Dictionary<string, RoomParticipant> Participants`（替代 ConcurrentDictionary）、`PlayerInputState[4]`、`AsyncManualResetEvent PauseGate`（替代 ManualResetEventSlim）、`RawRoomFrame` 帧管道记录体、`RoomParticipant`（含 ReconnectTokenHash）
 - **断线重连**：`MarkDisconnected`（标记 IsConnected=false，保留重连宽限期）→ `JoinRoomAsync` 断线恢复块→恢复原槽位+角色；120s 宽限期后 `PerformCleanup` 清理；`OriginalHostUserId` 确保原房主重连恢复 Host 角色
 
 **Web 层 (JS 客户端 + C# 控制面):**
@@ -263,8 +263,8 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 ### 用户系统
 
 - **UserService** (Scoped) — `CurrentUserName`(默认"Default")、`InitializeFromCookie(cookieValue, deviceId)`(HMAC + 设备关联)、`SwitchTo/Create/ChangePin/Delete/GetAllUsers`、`OnUserChanged` 事件
-- **CookieSigner** — HMACSHA256 签名/验证（固定密钥 `"YXS-NES-Blazor-CookieSigner-2026"`，Cookie 跨重启有效）
-- **UserPinHasher** — `SHA256(password+":"+userName)`，5 次失败锁定 5 分钟
+- **CookieSigner** — ASP.NET Core Data Protection 签名/验证（密钥持久化到 `data/keys/`，Cookie 跨重启有效）
+- **UserPinHasher** — `PBKDF2(SHA256, 120,000迭代, 随机盐)`，兼容旧 SHA256 格式自动升级，5 次失败锁定 5 分钟
 - **NesUserContext** — `AsyncLocal<string?>` 隐式传递 userName 给 Singleton 服务（NESRunner Tick/Dispose 设置，SupporterImpl 读取）
 - **设备隔离**: UserInfo 含 `DeviceIds` 字段（`List<string>`），`nes_device` Cookie 持久化设备 GUID。`GetAllUsers()` 仅返回当前设备登录过的用户 + Default
 - **创建/登录分离**: UserSelector 列表视图底部双按钮——"登录已有用户"（左）、"注册新用户"（右）
@@ -591,10 +591,6 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 - **C# 端**: 添加 `[JsonConverter(typeof(JsonStringEnumConverter))]`（`RoomState`、`PlayerRole` 已添加）
 - **JS 端**: `multiplayerClient.js` 的 `normalizeEnumValues()` 将 MessagePack 整数转为 PascalCase 字符串（匹配 C# 枚举名）
 - 缺少任一侧都会导致反序列化失败
-
-### DateTime 序列化：MessagePack → JS Date → JSON 精度丢失
-
-`ChatMessagePayload.SentAtUnixMs` 使用 `long`（Unix 毫秒时间戳）替代 `DateTime`，避免 MessagePack (ms精度) → JS Date (ms精度) → JSON ISO 8601 → STJ 反序列化链路的精度丢失导致 `JSException`。
 
 ### Rle16Encoder 格式说明
 

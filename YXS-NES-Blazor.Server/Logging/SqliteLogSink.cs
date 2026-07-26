@@ -33,7 +33,11 @@ public class SqliteLogSink : ILogEventSink, IDisposable
     private volatile bool _disposed;
 
     private const int BatchSize = 100;
+    private const int MaxQueueSize = 10000;
     private static readonly TimeSpan FlushInterval = TimeSpan.FromMilliseconds(100);
+
+    private int _droppedCount;
+    private int _queueCount;
 
     /// <summary>
     /// 初始化 SQLite 日志写入器。
@@ -133,6 +137,14 @@ public class SqliteLogSink : ILogEventSink, IDisposable
     {
         if (_disposed || _connection is null) return;
 
+        // 有界队列保护：队列满时静默丢弃，不阻塞调用者（帧循环线程）
+        if (Interlocked.Increment(ref _queueCount) > MaxQueueSize)
+        {
+            Interlocked.Decrement(ref _queueCount);
+            Interlocked.Increment(ref _droppedCount);
+            return;
+        }
+
         _queue.Enqueue(logEvent);
 
         // 队列达到批大小上限时尝试立即刷盘
@@ -157,6 +169,7 @@ public class SqliteLogSink : ILogEventSink, IDisposable
             while (_queue.TryDequeue(out var logEvent) && events.Count < BatchSize)
             {
                 events.Add(logEvent);
+                Interlocked.Decrement(ref _queueCount);
             }
 
             if (events.Count == 0) return;
@@ -295,7 +308,10 @@ public class SqliteLogSink : ILogEventSink, IDisposable
             {
                 var remaining = new List<LogEvent>();
                 while (_queue.TryDequeue(out var logEvent))
+                {
                     remaining.Add(logEvent);
+                    Interlocked.Decrement(ref _queueCount);
+                }
 
                 if (remaining.Count > 0)
                 {

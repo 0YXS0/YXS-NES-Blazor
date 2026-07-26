@@ -594,11 +594,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         return InvokeAsync(StateHasChanged);
     }
 
-    internal Task OnMultiplayerChatMessage(ChatMessagePayload message)
-    {
-        return Task.CompletedTask;
-    }
-
     internal Task OnMultiplayerError(string message)
     {
         _errorToast.Show("联机错误", message);
@@ -676,16 +671,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         {
             _errorToast.Show("降级玩家失败", ex.Message);
         }
-    }
-
-    // ============================================================
-    //  聊天
-    // ============================================================
-
-    internal async Task SendChat(string message)
-    {
-        if (string.IsNullOrWhiteSpace(message)) return;
-        await Multiplayer.SendChatAsync(message);
     }
 
     // ============================================================

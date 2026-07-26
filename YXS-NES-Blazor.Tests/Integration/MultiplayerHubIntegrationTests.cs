@@ -119,24 +119,6 @@ public sealed class MultiplayerHubIntegrationTests : IAsyncDisposable
         await conn.StopAsync();
     }
 
-    // === 聊天消息 ===
-
-    [Fact]
-    public async Task SendChat_DoesNotThrow()
-    {
-        await _fixture.StartAsync();
-        await using var conn = _fixture.CreateConnection();
-        await conn.StartAsync();
-
-        // 先加入房间
-        await conn.InvokeAsync<JoinRoomResult>("CreateRoom",
-            new { RoomName = "ChatRoom", MaxPlayers = 4, IsPrivate = false, Password = (string?)null });
-
-        await conn.InvokeAsync("SendChat", "Hello Hub!");
-        // 不抛异常即通过（广播由 RoomService.IHubContext 处理，FakeRoomService 无 IHubContext）
-        await conn.StopAsync();
-    }
-
     // === LeaveRoom ===
 
     [Fact]

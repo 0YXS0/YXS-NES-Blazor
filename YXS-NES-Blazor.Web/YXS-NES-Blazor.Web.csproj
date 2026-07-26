@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Remove="data\**" />
     <Content Remove="data\**" />
+
     <EmbeddedResource Remove="data\**" />
     <None Remove="data\**" />
   </ItemGroup>

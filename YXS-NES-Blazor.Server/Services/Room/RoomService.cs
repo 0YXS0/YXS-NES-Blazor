@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
@@ -10,7 +9,6 @@ using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.SaveState;
-using YXS_NES_Blazor.Server.Utilities;
 using YXS_NES_Blazor.Server.Logging;
 
 namespace YXS_NES_Blazor.Server.Services.Room;
@@ -860,35 +858,6 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         // 广播房间更新以刷新客户端信号显示
         var snapshot = UpdateSnapshot(room);
         await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
-    }
-
-    public async Task SendChatMessageAsync(
-        MultiplayerActor actor,
-        string text,
-        CancellationToken ct = default)
-    {
-        if (!TryGetActorRoom(actor, out var room)) return;
-        using var scope = NesLogContext.Begin(NesLogCategory.Multiplayer, $"Room {room.RoomId}");
-        text = text?.Trim() ?? "";
-        if (text.Length is < 1 or > 256)
-            throw new InvalidOperationException("聊天内容长度必须在 1-256 字符之间");
-
-        var participant = await room.EnqueueAsync(() =>
-        {
-            var p = RequireParticipant(room, actor.ConnectionId);
-            var now = DateTime.UtcNow;
-            if ((now - p.LastChatAt).TotalMilliseconds < 500)
-                throw new InvalidOperationException("发言过于频繁，请稍后再试");
-            p.LastChatAt = now;
-            return p;
-        }, ct);
-        await _hubContext.Clients.Group(room.RoomGroupName).ChatMessageReceived(new ChatMessagePayload
-        {
-            ParticipantId = participant.ParticipantId,
-            Sender = participant.UserName,
-            Text = text,
-            SentAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-        });
     }
 
     public Task<byte[]?> GetRoomSaveStateAsync(MultiplayerActor actor, CancellationToken ct = default)

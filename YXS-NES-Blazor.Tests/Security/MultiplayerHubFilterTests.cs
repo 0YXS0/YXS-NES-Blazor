@@ -121,7 +121,6 @@ public sealed class MultiplayerHubFilterTests
     {
         var calls = GetCalls();
         calls.GetOrAdd(Key("dc-1", "CreateRoom"), _ => new Queue<long>());
-        calls.GetOrAdd(Key("dc-1", "SendChat"), _ => new Queue<long>());
         calls.GetOrAdd(Key("dc-2", "CreateRoom"), _ => new Queue<long>());
 
         // 模拟 OnDisconnectedAsync 清理
@@ -148,10 +147,6 @@ public sealed class MultiplayerHubFilterTests
 
         var joinRoom = ((int, TimeSpan))method.Invoke(null, ["JoinRoom"])!;
         Assert.Equal(12, joinRoom.Item1);
-
-        var sendChat = ((int, TimeSpan))method.Invoke(null, ["SendChat"])!;
-        Assert.Equal(10, sendChat.Item1);
-        Assert.Equal(TimeSpan.FromSeconds(10), sendChat.Item2);
 
         var sendInput = ((int, TimeSpan))method.Invoke(null, ["SendInput"])!;
         Assert.Equal(180, sendInput.Item1);

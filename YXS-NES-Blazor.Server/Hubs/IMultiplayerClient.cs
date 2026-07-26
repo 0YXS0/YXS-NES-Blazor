@@ -27,9 +27,6 @@ public interface IMultiplayerClient
     /// <summary>房主变更</summary>
     Task HostChanged(string newHostParticipantId);
 
-    /// <summary>收到经过服务器身份校验与净化的聊天消息</summary>
-    Task ChatMessageReceived(ChatMessagePayload message);
-
     /// <summary>被踢出房间</summary>
     Task Kicked(string reason);
 

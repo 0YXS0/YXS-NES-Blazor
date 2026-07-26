@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace YXS_NES_Blazor.Server.Security;
 
-/// <summary>Hub 方法级滑动窗口限速，防止创建、加入、聊天和输入洪泛。</summary>
+/// <summary>Hub 方法级滑动窗口限速，防止创建、加入和输入洪泛。</summary>
 public sealed class MultiplayerHubFilter : IHubFilter
 {
     private readonly ConcurrentDictionary<string, Queue<long>> _calls = new();
@@ -48,8 +48,8 @@ public sealed class MultiplayerHubFilter : IHubFilter
     {
         "CreateRoom" => (3, TimeSpan.FromMinutes(1)),
         "JoinRoom" => (12, TimeSpan.FromMinutes(1)),
-        "SendChat" => (10, TimeSpan.FromSeconds(10)),
         "SendInput" => (180, TimeSpan.FromSeconds(1)),
+        "RequestSaveState" => (5, TimeSpan.FromMinutes(1)),
         "ApplySaveState" => (5, TimeSpan.FromMinutes(1)),
         _ => (0, TimeSpan.Zero) // 未知方法不限流
     };

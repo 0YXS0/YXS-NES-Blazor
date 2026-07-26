@@ -29,7 +29,6 @@ public sealed class DtoReflectionScanTests
         typeof(PlayerSlot),
         typeof(RomFileInfo),
         typeof(RomHeaderInfo),
-        typeof(RomUploadResult),
         typeof(SaveSlotInfo),
         typeof(PlayHistoryEntry),
     ];

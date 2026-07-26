@@ -92,8 +92,9 @@
         // ★ 确保设备 Cookie 写入浏览器（1 年有效）
         try
         {
+            var encoded = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(_deviceId);
             await JSRuntime.InvokeVoidAsync("eval",
-                "document.cookie = 'nes_device=' + encodeURIComponent('" + _deviceId + "') + ';path=/;max-age=31536000;SameSite=Lax'");
+                "document.cookie = 'nes_device=' + encodeURIComponent('" + encoded + "') + ';path=/;max-age=31536000;SameSite=Lax;Secure'");
         }
         catch
         {
@@ -107,7 +108,7 @@
             try
             {
                 await JSRuntime.InvokeVoidAsync("eval",
-                    "document.cookie = 'nes_user=;path=/;max-age=0'");
+                    "document.cookie = 'nes_user=;path=/;max-age=0;Secure'");
             }
             catch
             {

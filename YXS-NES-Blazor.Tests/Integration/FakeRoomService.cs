@@ -161,9 +161,6 @@ public sealed class FakeRoomService : IRoomService
     public string? FindRoomIdByConnection(string connectionId)
         => _connToRoom.TryGetValue(connectionId, out var roomId) ? roomId : null;
 
-    public Task SendChatMessageAsync(MultiplayerActor actor, string text, CancellationToken ct = default)
-        => Task.CompletedTask;
-
     // === 安全空实现 ===
     public Task ReassignSlotAsync(MultiplayerActor actor, string targetParticipantId, int newSlotIndex, CancellationToken ct = default) => Task.CompletedTask;
     public Task KickPlayerAsync(MultiplayerActor actor, string targetParticipantId, CancellationToken ct = default) => Task.CompletedTask;
