@@ -37,6 +37,7 @@ YXS-NES-Blazor/
 │   ├── Impl/                 # DebugerImpl, SupporterImpl, WebSoundDataBuffer
 │   ├── Extensions/           # DI 注册 + Core 初始化
 │   ├── Security/             # CookieSigner, UserPinHasher, MultiplayerTicket(联机安全票据), MultiplayerAuthenticationHandler, MultiplayerHubFilter
+│   ├── Data/                 # RomDatabase（ROM 元数据 SQLite 访问层）
 │   ├── Logging/              # NesLogCategory, NesLogContext, NesLogEnricher, SqliteLogSink, NesLogMaintenanceService
 │   └── Utilities/            # AtomicFileWriter, AudioVolumeUtility(PCM音量缩放), Rle16Encoder, NESPalette, SafeStoragePath, AudioResampler 等
 ├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
@@ -47,7 +48,7 @@ YXS-NES-Blazor/
 │   ├── Services/             # Multiplayer/MultiplayerClientService（联机 JS 客户端 C# 控制面）
 │   ├── wwwroot/              # 静态资源（CSS, JS, fonts, Bootstrap）
 │   └── Program.cs            # 启动入口
-├── YXS-NES-Blazor.Tests/     # xUnit 测试（512 项，含 §10 Hub 集成测试）
+├── YXS-NES-Blazor.Tests/     # xUnit 测试（562 项，含 §10 Hub 集成测试）
 ├── Doc/                      # 10 份领域化设计文档
 ├── NesFile/                  # 测试用 ROM
 └── roms/                     # ROM 文件自动扫描目录（管理员放入文件即自动入库）
@@ -86,7 +87,7 @@ dotnet test                                        # 运行所有测试
 | 目标框架 | `netstandard2.0` | `net10.0` | `net10.0` |
 | 语言版本 | C# 8.0 | 最新 | 最新 |
 | 特殊标记 | `AllowUnsafeBlocks` | `AllowUnsafeBlocks` | `InteractiveServer` |
-| 关键依赖 | `System.Memory` 4.6.0 | `Serilog`, `Microsoft.Data.Sqlite`, `Microsoft.AspNetCore.App` | `Serilog.AspNetCore`, `Serilog.Enrichers.Thread`, Bootstrap |
+| 关键依赖 | `System.Memory` 4.6.0 | `Serilog`, `Microsoft.Data.Sqlite`, `Microsoft.AspNetCore.App`, `SignalR.Protocols.MessagePack` | `Serilog.AspNetCore`, `Serilog.Enrichers.Thread`, Bootstrap |
 
 `Microsoft.AspNetCore.App` 框架引用已包含 SignalR、DI、Configuration、Logging、`System.Threading.Channels`。
 
@@ -163,7 +164,7 @@ dotnet test                                        # 运行所有测试
 
 | 生命周期 | 服务 | 原因 |
 |---------|------|------|
-| **Singleton** | DebugerImpl, SupporterImpl, ConfigurationService, RomStorageService, SaveStateService, NESInstanceManager, RoomService, MultiplayerTicketService, RomFolderScannerHostedService（9 项） | 静态 Core 依赖或全局共享 |
+| **Singleton** | DebugerImpl, SupporterImpl, ConfigurationService, RomDatabase, RomStorageService, SaveStateService, NESInstanceManager, RoomService, MultiplayerTicketService, RomFolderScannerHostedService, NesLogMaintenanceService（11 项） | 静态 Core 依赖或全局共享 |
 | **Scoped** | NESHostService, AudioService, InputPollingService, FrameTimerService, AudioLoopService, AutoSaveService, UserService, MultiplayerClientService（8 项） | 每个浏览器标签页独立 NES 实例和配置 |
 
 - **WebSoundDataBuffer**: 已从 DI 移除——由 NESRunner 内部创建，通过 `INESHostService.SoundBuffer` 暴露。
@@ -377,6 +378,50 @@ data/logs/
 - **健康检查**：每 5 分钟 SQL 聚合查询 → `health-summary.log`（含错误摘要 + 生命周期配对检测）
 - **Core 噪音抑制**：`DebugerImpl` 覆写为 Warning
 
+### ROM 管理（SQLite 存储）
+
+ROM 元数据、用户收藏和游玩历史使用 **SQLite** 存储（`data/roms.db`），替代旧的 JSON 文件方案。
+
+**核心组件**：
+
+| 组件 | 路径 | 职责 |
+|------|------|------|
+| `RomDatabase` | `Server/Data/RomDatabase.cs` | SQLite 访问层：建表、CRUD、WAL 模式、`_readLock`/`_writeLock` 双锁并发控制 |
+| `RomStorageService` | `Server/Services/RomStorage/` | 业务逻辑层：ROM 导入/删除、FSW 监控、使用计数。注入 `RomDatabase` |
+| `RomFolderScannerHostedService` | `Server/Services/RomStorage/` | `IHostedService` 包装，启动 FSW + 120s 定时轮询 |
+
+**SQLite 表设计**：
+
+```sql
+-- RomMetadata（替代 roms_metadata.json，HeaderInfo 展开为列）
+CREATE TABLE RomMetadata (
+    RomId TEXT PRIMARY KEY,  FileName, FileSize, GameName, UploadedAt, IsLoadable,
+    SourceFilePath, FileHash, LastKnownSize, LastKnownWriteTime,
+    HeaderIsValid, HeaderGameName, MapperNo, PrgRomSize, ChrRomSize,
+    HasSRAM, HasTrainer, Mirroring, CRC32, Region, IsVsUnisystem, IsFDS, IsNSF
+);
+-- UserFavorites：UserName + RomId 复合主键
+-- PlayHistory：Id 自增，按 UserName+PlayedAt 查询，保留最近 20 条/用户
+```
+
+**存储目录**：
+
+```
+data/
+├── roms.db                # ROM 元数据 + 收藏 + 历史（SQLite）
+├── roms/{romId}.nes       # ROM 二进制文件（文件系统，不变）
+├── logs/logs.db           # 日志数据库（独立）
+└── state/                 # 存档（JSON 文件，不变）
+```
+
+**关键设计**：
+- `IRomStorageService` 接口不变——所有调用方零改动
+- 三个 `ConcurrentDictionary`（`_romIndex`、`_hashIndex`、`_sourcePathIndex`）被 SQL 查询替代
+- `SaveMetadata()`/`LoadMetadata()` 被删除——SQLite 事务天然原子
+- `RomDatabase._readLock` 和 `_writeLock` 使用独立 `SemaphoreSlim(1,1)`，5 秒超时
+- 初始化失败时 `_connection == null` → 所有方法静默降级（返回空列表/null/false）
+- ROM 二进制文件保留在 `data/roms/{romId}.nes`（文件系统）
+
 ### 按键映射系统（Web 运行时）
 
 `CfgWebKeyMap`（Core 层新增）存储 NES 按钮名 → 浏览器 `KeyboardEvent.code` 字符串映射。
@@ -435,14 +480,14 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 **Program.cs 启动流程：**
 
 ```
-① Serilog 配置（SQLite Sink + #if DEBUG Console）
+① Serilog 配置（SQLite Sink + NesLogEnricher + #if DEBUG Console + SelfLog）
 ② builder.Host.UseSerilog() 替换默认日志
 ③ AddHttpContextAccessor()
-④ AddNesEmulatorServices() — Server 层所有服务注册
+④ AddNesEmulatorServices() — Server 层所有服务注册（含 RomDatabase Singleton）
 ⑤ AddNesSignalR() — SignalR Hub 注册 + MessagePack 协议支持
 ⑥ AddHostedService<NesLogMaintenanceService>() + AddHostedService<RomFolderScannerHostedService>()
 ⑦ AddRazorComponents().AddInteractiveServerComponents()
-⑧ app.InitializeNesCore() — 必须在任何 NES 操作前执行
+⑧ app.InitializeNesCore() — 必须在任何 NES 操作前执行（含 roms.db + logs.db 初始化）
 ⑨ MapHub("/hubs/emulator") + MapHub("/hubs/multiplayer")
 ⑩ MapRazorComponents<App>().AddInteractiveServerRenderMode()
 ```
@@ -634,6 +679,29 @@ private static bool IsRomFile(string path) =>
 ### SaveMetadata 必须原子写入
 
 `RomStorageService.SaveMetadata()` 直接 `File.WriteAllText` 覆写 `roms_metadata.json` 不是原子操作。进程崩溃/断电时文件可能处于截断状态，导致重启后**整个 ROM 元数据丢失**。正确做法：写入临时文件 `_metadataPath + ".tmp"`，再 `File.Move(temp, target, overwrite: true)`（同卷原子替换）。
+
+### Blazor Server 中 LogContext.PushProperty 不跨渲染周期流通
+
+`Serilog.Context.LogContext.PushProperty` 依赖 `AsyncLocal`。Blazor Server 中 DI 构造和 UI 事件处理运行在不同 `ExecutionContext`，`AsyncLocal` 值不会从构造函数流向 LoadRomAsync 等用户交互方法。**正确做法**：使用 `((Serilog.ILogger)_logger).ForContext("LogCategory", "Single").ForContext("InstanceTag", tag)` 在日志事件级别附加属性，不依赖 `AsyncLocal`。
+
+```csharp
+// ❌ 错误：构造函数 scope 不会流向 UI 事件方法
+_logScope = NesLogContext.Begin(NesLogCategory.Single, _instanceTag);
+
+// ✅ 正确：ForContext 附加属性到日志事件本身
+_log = ((Serilog.ILogger)_logger).ForContext("LogCategory", "Single").ForContext("InstanceTag", _instanceTag);
+_log.Information("...");  // 使用 _log 而非 _logger
+```
+
+同样原因，`Microsoft.Extensions.Logging.ILogger.BeginScope()` 在 Blazor Server 中也不可靠。RoomService 的 `NesLogContext.Begin` 在 EnqueueAsync 回调内部也因 Channel 线程切换而失效——应使用 `RoomLog()` 辅助方法内联 `ForContext`。
+
+### SqliteConnectionStringBuilder 不接受裸文件路径
+
+`new SqliteConnectionStringBuilder("D:\\path\\to\\db")` 抛出 `ArgumentException`。必须使用 `$"Data Source={path}"` 格式。`SqliteLogSink` 和 `RomDatabase` 构造函数均接受文件路径，内部构建连接字符串。
+
+### 服务跨导航存活（Scoped 生命周期）
+
+NESHostService、FrameTimerService、AudioLoopService、AutoSaveService 均为 Scoped（每 Blazor Circuit 独立），天然跨页面导航存活。`EmulatorPageBase.DisposeAsync` 中应只调用 `NesHost.Pause()`，**不应调用后台服务的 `StopAsync()`**——否则切回时服务已死、无声音无帧。`OnAfterRenderAsync(firstRender)` 中检测 `_isRomLoaded` 时调用 `EnsureSinglePlayerPipeline()` 恢复事件订阅。
 
 ### data/roms/ 文件为只读，删除前需恢复
 

@@ -14,10 +14,26 @@ namespace YXS_NES_Blazor.Tests.TestInfrastructure;
 internal sealed class FakeRomStorage : IRomStorageService
 {
     private readonly ConcurrentDictionary<string, byte[]> _roms = new();
+    private readonly ConcurrentDictionary<string, RomFileInfo> _metadatas = new();
+    private readonly ConcurrentDictionary<string, List<string>> _favorites = new();
+    private readonly ConcurrentDictionary<string, List<PlayHistoryEntry>> _histories = new();
+    private readonly ConcurrentDictionary<string, int> _usageCounts = new();
 
     public event Action? OnRomLibraryChanged;
 
-    public void AddRom(string romId, byte[] romBytes) => _roms[romId] = romBytes;
+    public void AddRom(string romId, byte[] romBytes)
+    {
+        _roms[romId] = romBytes;
+        _metadatas[romId] = new RomFileInfo
+        {
+            RomId = romId,
+            FileName = $"{romId}.nes",
+            FileSize = romBytes.Length,
+            UploadedAt = DateTime.UtcNow,
+            HeaderInfo = RomParser.ParseHeader(romBytes),
+            IsLoadable = true,
+        };
+    }
 
     public byte[]? GetRomBytes(string romId)
         => _roms.TryGetValue(romId, out var bytes) ? bytes : null;
@@ -33,31 +49,96 @@ internal sealed class FakeRomStorage : IRomStorageService
     public Task<RomUploadResult> UploadRomAsync(string fileName, Stream fileStream)
         => throw new NotSupportedException("FakeRomStorage 不支持上传（阶段 003+ 范围）");
 
-    public List<RomFileInfo> GetRomList() => [];
+    public List<RomFileInfo> GetRomList()
+        => [.. _metadatas.Values.OrderByDescending(m => m.UploadedAt)];
 
-    public RomFileInfo? GetRomInfo(string romId) => null;
+    public RomFileInfo? GetRomInfo(string romId)
+        => _metadatas.TryGetValue(romId, out var info) ? info : null;
 
-    public Task DeleteRomAsync(string romId) => Task.CompletedTask;
+    public Task DeleteRomAsync(string romId)
+    {
+        _metadatas.TryRemove(romId, out _);
+        _roms.TryRemove(romId, out _);
+        _usageCounts.TryRemove(romId, out _);
+        return Task.CompletedTask;
+    }
 
-    public void MarkAsFailed(string romId) { }
+    public void MarkAsFailed(string romId)
+    {
+        if (_metadatas.TryGetValue(romId, out var info))
+            info.IsLoadable = false;
+    }
 
-    public List<string> GetFavorites(string userName) => [];
+    // === 用户收藏 ===
 
-    public void AddFavorite(string userName, string romId) { }
+    public List<string> GetFavorites(string userName)
+        => _favorites.TryGetValue(userName, out var favs) ? [.. favs] : [];
 
-    public void RemoveFavorite(string userName, string romId) { }
+    public void AddFavorite(string userName, string romId)
+    {
+        var favs = _favorites.GetOrAdd(userName, _ => []);
+        lock (favs)
+        {
+            if (!favs.Contains(romId))
+                favs.Add(romId);
+        }
+    }
 
-    public bool IsFavorite(string userName, string romId) => false;
+    public void RemoveFavorite(string userName, string romId)
+    {
+        if (_favorites.TryGetValue(userName, out var favs))
+        {
+            lock (favs)
+            {
+                favs.Remove(romId);
+            }
+        }
+    }
 
-    public List<PlayHistoryEntry> GetPlayHistory(string userName) => [];
+    public bool IsFavorite(string userName, string romId)
+        => _favorites.TryGetValue(userName, out var favs) && favs.Contains(romId);
 
-    public void AddPlayHistory(string userName, string romId, int durationSeconds) { }
+    // === 游玩历史 ===
+
+    public List<PlayHistoryEntry> GetPlayHistory(string userName)
+        => _histories.TryGetValue(userName, out var hist) ? [.. hist] : [];
+
+    public void AddPlayHistory(string userName, string romId, int durationSeconds)
+    {
+        var hist = _histories.GetOrAdd(userName, _ => []);
+        lock (hist)
+        {
+            // 去重：移除同 ROM 的旧记录
+            hist.RemoveAll(h => h.RomId == romId);
+            // 添加新记录
+            hist.Add(new PlayHistoryEntry
+            {
+                RomId = romId,
+                PlayedAt = DateTime.UtcNow,
+                DurationSeconds = durationSeconds,
+            });
+            // 保留最近 20 条
+            while (hist.Count > 20)
+                hist.RemoveAt(0);
+        }
+    }
 
     // === 使用计数 ===
 
-    public void AddUsage(string romId) { }
+    public void AddUsage(string romId)
+        => _usageCounts.AddOrUpdate(romId, 1, (_, count) => count + 1);
 
-    public void RemoveUsage(string romId) { }
+    public void RemoveUsage(string romId)
+    {
+        // CAS 循环保证减法原子性
+        while (true)
+        {
+            if (!_usageCounts.TryGetValue(romId, out var count) || count <= 0)
+                return;
+            if (_usageCounts.TryUpdate(romId, count - 1, count))
+                return;
+        }
+    }
 
     // === 文件系统监控（Fake 空实现） ===
 

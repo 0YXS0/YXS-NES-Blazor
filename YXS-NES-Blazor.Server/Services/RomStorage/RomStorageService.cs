@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using YXS_NES_Blazor.Server.Data;
 using YXS_NES_Blazor.Server.Models.Storage;
 using YXS_NES_Blazor.Server.Utilities;
 
@@ -9,33 +9,24 @@ namespace YXS_NES_Blazor.Server.Services.RomStorage;
 
 /// <summary>
 /// ROM 文件存储服务。
-/// 负责 ROM 导入（通过 roms/ 目录 FSW 扫描）、内存缓存、磁盘持久化及元数据索引管理。
-/// ROM 文件存储于 {ContentRoot}/data/roms/，元数据索引存储于 roms_metadata.json。
+/// 负责 ROM 导入（通过 roms/ 目录 FSW 扫描）、内存缓存、SQLite 持久化及文件系统监控。
+/// ROM 文件存储于 {ContentRoot}/data/roms/，元数据存储于 data/roms.db。
 /// </summary>
 public class RomStorageService : IRomStorageService
 {
     private readonly ILogger<RomStorageService> _logger;
+    private readonly RomDatabase _db;
     private readonly string _romsDir;       // {ContentRoot}/data/roms/ — 已入库 ROM 存储目录
     private readonly string _romsWatchDir;  // {ContentRoot}/roms/ — 外部文件监控目录
-    private readonly string _metadataPath;
     private readonly string _rootPath;
 
     /// <summary>ROM 字节内存缓存（romId → 字节数组），避免每次访问读取磁盘</summary>
     private readonly ConcurrentDictionary<string, byte[]> _romCache = new();
 
-    /// <summary>ROM 元数据索引（romId → RomFileInfo），内存镜像 of roms_metadata.json</summary>
-    private readonly ConcurrentDictionary<string, RomFileInfo> _romIndex = new();
-
     /// <summary>缓存总字节数（用于 LRU 淘汰决策）</summary>
     private long _cachedBytes;
 
     // === 文件系统监控 ===
-
-    /// <summary>SHA-256 哈希 → romId 去重索引</summary>
-    private readonly ConcurrentDictionary<string, string> _hashIndex = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>源文件绝对路径 → romId 索引</summary>
-    private readonly ConcurrentDictionary<string, string> _sourcePathIndex = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>文件系统监控器</summary>
     private FileSystemWatcher? _watcher;
@@ -55,47 +46,23 @@ public class RomStorageService : IRomStorageService
     /// <summary>ROM 缓存上限（100MB），超出时淘汰最旧条目</summary>
     private const long MaxCachedBytes = 100 * 1024 * 1024;
 
-    private static readonly JsonSerializerOptions s_jsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true
-    };
-
-    public RomStorageService(ILogger<RomStorageService> logger, IWebHostEnvironment env)
+    public RomStorageService(ILogger<RomStorageService> logger, IWebHostEnvironment env, RomDatabase db)
     {
         _logger = logger;
+        _db = db;
         _rootPath = env.ContentRootPath;
         _romsDir = Path.Combine(_rootPath, "data", "roms");
         _romsWatchDir = Path.Combine(_rootPath, "roms");
-        _metadataPath = Path.Combine(_romsDir, "roms_metadata.json");
 
         // 确保 ROM 存储目录存在
         if (!Directory.Exists(_romsDir))
             Directory.CreateDirectory(_romsDir);
-
-        // 从磁盘恢复元数据索引（支持应用重启后 ROM 列表不丢失）
-        LoadMetadata();
-
-        // 构建哈希索引（已有文件哈希条目）
-        RebuildHashIndex();
-    }
-
-    /// <summary>从现有索引重建哈希索引（重启后恢复去重表）</summary>
-    private void RebuildHashIndex()
-    {
-        foreach (var (romId, info) in _romIndex)
-        {
-            if (!string.IsNullOrEmpty(info.FileHash))
-                _hashIndex[info.FileHash] = romId;
-            if (!string.IsNullOrEmpty(info.SourceFilePath))
-                _sourcePathIndex[info.SourceFilePath] = romId;
-        }
     }
 
     // === 公共接口 ===
 
     /// <summary>
-    /// 上传 ROM 文件。验证头部格式 → 写入磁盘 → 内存缓存 → 更新元数据索引。
+    /// 上传 ROM 文件。验证头部格式 → 写入磁盘 → 内存缓存 → 写入数据库。
     /// </summary>
     public async Task<RomUploadResult> UploadRomAsync(string fileName, Stream fileStream)
     {
@@ -130,7 +97,7 @@ public class RomStorageService : IRomStorageService
         headerInfo.GameName ??= Path.GetFileNameWithoutExtension(fileName);
         headerInfo.Region = RomParser.DetectRegion(fileName);
 
-        // 6. 创建 RomFileInfo 并更新缓存
+        // 6. 创建 RomFileInfo
         var romInfo = new RomFileInfo
         {
             RomId = romId,
@@ -145,11 +112,10 @@ public class RomStorageService : IRomStorageService
         EnsureCacheCapacity(romBytes.Length);
 
         _romCache[romId] = romBytes;
-        _romIndex[romId] = romInfo;
         Interlocked.Add(ref _cachedBytes, romBytes.Length);
 
-        // 7. 持久化元数据索引
-        SaveMetadata();
+        // 7. 写入数据库
+        _db.InsertRom(romInfo);
 
         _logger.LogInformation(
             "ROM 上传成功：{RomId}，{GameName}，Mapper #{Mapper}，{Size}KB",
@@ -182,9 +148,9 @@ public class RomStorageService : IRomStorageService
     /// </summary>
     public List<RomFileInfo> GetRomList()
     {
-        return _romIndex.Values
-            .OrderByDescending(r => r.UploadedAt)
-            .ToList();
+        if (!_db.IsAvailable)
+            _logger.LogWarning("ROM 数据库不可用，返回空列表（可能由于初始化降级）");
+        return _db.GetAllRoms();
     }
 
     /// <summary>
@@ -192,8 +158,7 @@ public class RomStorageService : IRomStorageService
     /// </summary>
     public RomFileInfo? GetRomInfo(string romId)
     {
-        _romIndex.TryGetValue(romId, out var info);
-        return info;
+        return _db.GetRom(romId);
     }
 
     /// <summary>
@@ -202,16 +167,17 @@ public class RomStorageService : IRomStorageService
     /// </summary>
     public void MarkAsFailed(string romId)
     {
-        if (_romIndex.TryGetValue(romId, out var info))
+        var info = _db.GetRom(romId);
+        if (info != null)
         {
             info.IsLoadable = false;
-            SaveMetadata();
+            _db.UpdateRom(info);
             _logger.LogWarning("ROM 已标记为不兼容：{RomId}，{GameName}", romId, info.GameName);
         }
     }
 
     /// <summary>
-    /// 删除 ROM：检查使用计数 → 清除内存缓存 → 删除磁盘文件（先移除只读属性） → 更新索引。
+    /// 删除 ROM：检查使用计数 → 清除内存缓存 → 删除磁盘文件（先移除只读属性） → 删除数据库记录。
     /// 正在运行的 ROM 标记 IsLoadable=false 而不删除文件。
     /// </summary>
     public Task DeleteRomAsync(string romId)
@@ -222,22 +188,21 @@ public class RomStorageService : IRomStorageService
         if (_usageCounts.TryGetValue(romId, out var count) && count > 0)
         {
             _logger.LogWarning("ROM 正在使用中（{Count} 个引用），标记为不可加载：{RomId}", count, romId);
-            if (_romIndex.TryGetValue(romId, out var info))
+            var info = _db.GetRom(romId);
+            if (info != null)
+            {
                 info.IsLoadable = false;
-            SaveMetadata();
+                _db.UpdateRom(info);
+            }
             return Task.CompletedTask;
         }
 
         // 清除内存缓存
         if (_romCache.TryRemove(romId, out var cachedBytes))
             Interlocked.Add(ref _cachedBytes, -cachedBytes.Length);
-        _romIndex.TryRemove(romId, out var removedInfo);
 
-        // 从哈希 / 路径索引中移除
-        if (removedInfo?.FileHash != null)
-            _hashIndex.TryRemove(removedInfo.FileHash, out _);
-        if (removedInfo?.SourceFilePath != null)
-            _sourcePathIndex.TryRemove(removedInfo.SourceFilePath, out _);
+        // 删除数据库记录
+        _db.DeleteRom(romId);
 
         // 删除磁盘文件（先移除只读属性）
         var filePath = Path.Combine(_romsDir, $"{romId}.nes");
@@ -253,9 +218,6 @@ public class RomStorageService : IRomStorageService
         {
             _logger.LogWarning(ex, "删除 ROM 文件失败：{Path}", filePath);
         }
-
-        // 更新元数据索引
-        SaveMetadata();
 
         return Task.CompletedTask;
     }
@@ -412,7 +374,7 @@ public class RomStorageService : IRomStorageService
             {
                 try
                 {
-                    if (_sourcePathIndex.ContainsKey(filePath))
+                    if (_db.GetRomBySourcePath(filePath) != null)
                     {
                         skipped++;
                         continue;
@@ -459,7 +421,8 @@ public class RomStorageService : IRomStorageService
         var toReimport = new List<string>();
 
         // 1. 验证现有条目（先收集，不修改集合）
-        foreach (var (romId, info) in _romIndex)
+        var allRoms = _db.GetAllRoms();
+        foreach (var info in allRoms)
         {
             try
             {
@@ -470,8 +433,8 @@ public class RomStorageService : IRomStorageService
 
                 if (!File.Exists(srcPath))
                 {
-                    _logger.LogInformation("源文件已删除：{Path} → 移除 ROM {RomId}", srcPath, romId);
-                    toDelete.Add(romId);
+                    _logger.LogInformation("源文件已删除：{Path} → 移除 ROM {RomId}", srcPath, info.RomId);
+                    toDelete.Add(info.RomId);
                     continue;
                 }
 
@@ -485,15 +448,16 @@ public class RomStorageService : IRomStorageService
                 {
                     info.LastKnownSize = fi.Length;
                     info.LastKnownWriteTime = fi.LastWriteTimeUtc;
+                    _db.UpdateRom(info);
                     continue;
                 }
 
-                _logger.LogInformation("源文件已变更：{Path} → 重新导入 ROM {RomId}", srcPath, romId);
+                _logger.LogInformation("源文件已变更：{Path} → 重新导入 ROM {RomId}", srcPath, info.RomId);
                 toReimport.Add(srcPath);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "LightweightCheck 检查 ROM {RomId} 异常", romId);
+                _logger.LogWarning(ex, "LightweightCheck 检查 ROM {RomId} 异常", info.RomId);
             }
         }
 
@@ -523,7 +487,7 @@ public class RomStorageService : IRomStorageService
 
         foreach (var filePath in files)
         {
-            if (_sourcePathIndex.ContainsKey(filePath))
+            if (_db.GetRomBySourcePath(filePath) != null)
                 continue;
             try { await ImportRomFromFileAsync(filePath); }
             catch (Exception ex) { _logger.LogWarning(ex, "LightweightCheck 导入新文件 {Path} 失败", filePath); }
@@ -574,7 +538,7 @@ public class RomStorageService : IRomStorageService
 
     /// <summary>
     /// 从源文件导入 ROM：SHA-256 去重 → ParseHeader 验证 → 复制到 data/roms/{romId}.nes
-    /// → 设只读属性 → 更新索引。
+    /// → 设只读属性 → 写入数据库。
     /// </summary>
     private async Task<bool> ImportRomFromFileAsync(string filePath)
     {
@@ -584,17 +548,14 @@ public class RomStorageService : IRomStorageService
             _logger.LogDebug("文件哈希：{Hash} ← {Path}", hash, filePath);
 
             // 去重检查
-            if (_hashIndex.TryGetValue(hash, out var existingRomId))
+            var existing = _db.GetRomByHash(hash);
+            if (existing != null)
             {
-                _logger.LogInformation("SHA-256 去重：{Hash} 已存在（RomId={ExistingRomId}），跳过导入", hash, existingRomId);
-                _sourcePathIndex[filePath] = existingRomId;
-                if (_romIndex.TryGetValue(existingRomId, out var existingInfo))
-                {
-                    existingInfo.SourceFilePath = filePath;
-                    existingInfo.LastKnownSize = new FileInfo(filePath).Length;
-                    existingInfo.LastKnownWriteTime = File.GetLastWriteTimeUtc(filePath);
-                    SaveMetadata();
-                }
+                _logger.LogInformation("SHA-256 去重：{Hash} 已存在（RomId={ExistingRomId}），跳过导入", hash, existing.RomId);
+                existing.SourceFilePath = filePath;
+                existing.LastKnownSize = new FileInfo(filePath).Length;
+                existing.LastKnownWriteTime = File.GetLastWriteTimeUtc(filePath);
+                _db.UpdateRom(existing);
                 return false;
             }
 
@@ -634,12 +595,10 @@ public class RomStorageService : IRomStorageService
             EnsureCacheCapacity(romBytes.Length);
 
             _romCache[romId] = romBytes;
-            _romIndex[romId] = romInfo;
-            _hashIndex[hash] = romId;
-            _sourcePathIndex[filePath] = romId;
             Interlocked.Add(ref _cachedBytes, romBytes.Length);
 
-            SaveMetadata();
+            // 写入数据库
+            _db.InsertRom(romInfo);
 
             _logger.LogInformation(
                 "ROM 导入成功：{RomId}，{GameName}，Mapper #{Mapper}，{Size}KB ← {Path}",
@@ -683,7 +642,7 @@ public class RomStorageService : IRomStorageService
                     return;
                 }
 
-                if (!_sourcePathIndex.ContainsKey(e.FullPath))
+                if (_db.GetRomBySourcePath(e.FullPath) == null)
                     await ImportRomFromFileAsync(e.FullPath);
             }
             catch (Exception ex)
@@ -702,14 +661,15 @@ public class RomStorageService : IRomStorageService
         if (!IsRomFile(e.FullPath)) return;
         _logger.LogDebug("FSW Deleted：{Path}", e.FullPath);
 
-        if (_sourcePathIndex.TryRemove(e.FullPath, out var romId))
+        var existing = _db.GetRomBySourcePath(e.FullPath);
+        if (existing != null)
         {
+            var romId = existing.RomId;
             if (_usageCounts.TryGetValue(romId, out var count) && count > 0)
             {
                 _logger.LogWarning("正在运行的 ROM 源文件已删除，标记不可加载：{RomId}", romId);
-                if (_romIndex.TryGetValue(romId, out var info))
-                    info.IsLoadable = false;
-                SaveMetadata();
+                existing.IsLoadable = false;
+                _db.UpdateRom(existing);
             }
             else
             {
@@ -733,7 +693,7 @@ public class RomStorageService : IRomStorageService
                 if (!await WaitForFileSettle(e.FullPath))
                     return;
 
-                if (!_sourcePathIndex.ContainsKey(e.FullPath))
+                if (_db.GetRomBySourcePath(e.FullPath) == null)
                     await ImportRomFromFileAsync(e.FullPath);
             }
             catch (Exception ex)
@@ -752,8 +712,6 @@ public class RomStorageService : IRomStorageService
         if (!IsRomFile(e.OldFullPath) && !IsRomFile(e.FullPath)) return;
         _logger.LogDebug("FSW Renamed：{OldPath} → {NewPath}", e.OldFullPath, e.FullPath);
 
-        _sourcePathIndex.TryRemove(e.OldFullPath, out _);
-
         if (Interlocked.CompareExchange(ref _isScanning, 1, 0) != 0)
             return;
 
@@ -764,7 +722,7 @@ public class RomStorageService : IRomStorageService
                 if (!await WaitForFileSettle(e.FullPath))
                     return;
 
-                if (!_sourcePathIndex.ContainsKey(e.FullPath))
+                if (_db.GetRomBySourcePath(e.FullPath) == null)
                     await ImportRomFromFileAsync(e.FullPath);
             }
             catch (Exception ex)
@@ -805,12 +763,13 @@ public class RomStorageService : IRomStorageService
     }
 
     /// <summary>
-    /// 解析 ROM 头部信息。优先从元数据缓存获取，其次从内存缓存/磁盘加载后解析。
+    /// 解析 ROM 头部信息。优先从数据库获取，其次从内存缓存/磁盘加载后解析。
     /// </summary>
     public RomHeaderInfo? ParseRomHeader(string romId)
     {
-        // 优先从元数据索引获取
-        if (_romIndex.TryGetValue(romId, out var info) && info.HeaderInfo?.IsValid == true)
+        // 优先从数据库获取
+        var info = _db.GetRom(romId);
+        if (info?.HeaderInfo?.IsValid == true)
             return info.HeaderInfo;
 
         // 回退：从 ROM 字节重新解析
@@ -831,53 +790,6 @@ public class RomStorageService : IRomStorageService
     }
 
     // === 私有方法 ===
-
-    /// <summary>
-    /// 从 roms_metadata.json 恢复元数据索引（应用重启后）。
-    /// </summary>
-    private void LoadMetadata()
-    {
-        if (!File.Exists(_metadataPath))
-            return;
-
-        try
-        {
-            var json = File.ReadAllText(_metadataPath);
-            var list = JsonSerializer.Deserialize<List<RomFileInfo>>(json, s_jsonOptions);
-            if (list != null)
-            {
-                foreach (var item in list)
-                {
-                    if (!string.IsNullOrEmpty(item.RomId))
-                        _romIndex[item.RomId] = item;
-                }
-                _logger.LogInformation("从磁盘恢复 ROM 元数据：{Count} 个 ROM", list.Count);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "ROM 元数据文件损坏，从空索引开始：{Path}", _metadataPath);
-        }
-    }
-
-    /// <summary>
-    /// 将内存中的元数据索引序列化写入 roms_metadata.json（原子写入）。
-    /// </summary>
-    private void SaveMetadata()
-    {
-        try
-        {
-            var list = _romIndex.Values.ToList();
-            var json = JsonSerializer.Serialize(list, s_jsonOptions);
-            var tempPath = _metadataPath + ".tmp";
-            File.WriteAllText(tempPath, json);
-            File.Move(tempPath, _metadataPath, overwrite: true); // 同卷原子替换
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "保存 ROM 元数据失败（内存缓存仍然有效）");
-        }
-    }
 
     /// <summary>
     /// 获取 ROM 字节：先查内存缓存，未命中时从磁盘加载（并回写缓存）。
@@ -979,100 +891,23 @@ public class RomStorageService : IRomStorageService
 
     // === 用户收藏 ===
 
-    private static readonly JsonSerializerOptions s_favJsonOptions = new() { WriteIndented = true };
-
-    private string GetFavoritesPath(string userName)
-        => Path.Combine(_rootPath, "data", "users", userName, "rom_favorites.json");
-
     public List<string> GetFavorites(string userName)
-    {
-        var path = GetFavoritesPath(userName);
-        if (!File.Exists(path)) return [];
-
-        try
-        {
-            var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
-        }
-        catch
-        {
-            return [];
-        }
-    }
+        => _db.GetFavorites(userName);
 
     public void AddFavorite(string userName, string romId)
-    {
-        var favs = GetFavorites(userName);
-        if (!favs.Contains(romId))
-        {
-            favs.Add(romId);
-            WriteFavorites(userName, favs);
-        }
-    }
+        => _db.AddFavorite(userName, romId);
 
     public void RemoveFavorite(string userName, string romId)
-    {
-        var favs = GetFavorites(userName);
-        if (favs.Remove(romId))
-            WriteFavorites(userName, favs);
-    }
+        => _db.RemoveFavorite(userName, romId);
 
     public bool IsFavorite(string userName, string romId)
-        => GetFavorites(userName).Contains(romId);
-
-    private void WriteFavorites(string userName, List<string> favs)
-    {
-        var path = GetFavoritesPath(userName);
-        var dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-            Directory.CreateDirectory(dir);
-        var json = JsonSerializer.Serialize(favs, s_favJsonOptions);
-        File.WriteAllText(path, json);
-    }
+        => _db.IsFavorite(userName, romId);
 
     // === 游玩历史 ===
 
-    private string GetHistoryPath(string userName)
-        => Path.Combine(_rootPath, "data", "users", userName, "rom_history.json");
-
     public List<PlayHistoryEntry> GetPlayHistory(string userName)
-    {
-        var path = GetHistoryPath(userName);
-        if (!File.Exists(path)) return [];
-
-        try
-        {
-            var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<List<PlayHistoryEntry>>(json) ?? [];
-        }
-        catch
-        {
-            return [];
-        }
-    }
+        => _db.GetPlayHistory(userName);
 
     public void AddPlayHistory(string userName, string romId, int durationSeconds)
-    {
-        var history = GetPlayHistory(userName);
-
-        // 去重：同一 romId 只保留最新一条
-        history.RemoveAll(h => h.RomId == romId);
-        history.Insert(0, new PlayHistoryEntry
-        {
-            RomId = romId,
-            PlayedAt = DateTime.UtcNow,
-            DurationSeconds = durationSeconds
-        });
-
-        // 上限 20 条
-        if (history.Count > 20)
-            history = history.Take(20).ToList();
-
-        var path = GetHistoryPath(userName);
-        var dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-            Directory.CreateDirectory(dir);
-        var json = JsonSerializer.Serialize(history, s_favJsonOptions);
-        File.WriteAllText(path, json);
-    }
+        => _db.AddPlayHistory(userName, romId, durationSeconds);
 }

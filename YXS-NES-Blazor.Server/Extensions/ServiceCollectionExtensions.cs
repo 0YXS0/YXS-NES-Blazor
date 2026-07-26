@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using YXS_NES_Blazor.Server.Data;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Services;
 using YXS_NES_Blazor.Server.Services.Audio;
@@ -45,6 +46,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<CookieSigner>();
         services.AddSingleton<IMultiplayerTicketService, MultiplayerTicketService>();
         services.AddSingleton<MultiplayerHubFilter>();
+
+        // === ROM 数据库（Singleton：全局共享一个 SQLite 连接池） ===
+        services.AddSingleton<RomDatabase>();
 
         // === 联机服务（Singleton：跨房间共享） ===
         services.AddSingleton<INESInstanceManager, NESInstanceManager>();

@@ -14,6 +14,7 @@ using YXS_NES_Blazor.Server.Services.Room;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Services.SaveState;
 using YXS_NES_Blazor.Server.Services.User;
+using YXS_NES_Blazor.Server.Data;
 
 namespace YXS_NES_Blazor.Tests.Architecture;
 
@@ -87,6 +88,8 @@ public sealed class ServiceRegistrationTests : IDisposable
     [InlineData(typeof(CookieSigner), ServiceLifetime.Singleton)]
     [InlineData(typeof(MultiplayerHubFilter), ServiceLifetime.Singleton)]
     [InlineData(typeof(TimeProvider), ServiceLifetime.Singleton)]
+    [InlineData(typeof(RomDatabase), ServiceLifetime.Singleton)]
+    [InlineData(typeof(RomStorageService), ServiceLifetime.Singleton)]
     // Scoped：每个浏览器标签页独立 NES 实例和配置
     [InlineData(typeof(INESHostService), ServiceLifetime.Scoped)]
     [InlineData(typeof(IInputPollingService), ServiceLifetime.Scoped)]
@@ -146,6 +149,8 @@ public sealed class ServiceRegistrationTests : IDisposable
         Assert.NotNull(provider.GetRequiredService<IConfigurationService>());
         Assert.NotNull(provider.GetRequiredService<IRoomService>());
         Assert.NotNull(provider.GetRequiredService<IMultiplayerTicketService>());
+        Assert.NotNull(provider.GetRequiredService<RomDatabase>());
+        Assert.NotNull(provider.GetRequiredService<RomStorageService>());
     }
 
     [Fact]
