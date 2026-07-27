@@ -49,7 +49,7 @@ YXS-NES-Blazor/
 │   ├── wwwroot/              # 静态资源（CSS, JS, fonts, Bootstrap）
 │   └── Program.cs            # 启动入口
 ├── YXS-NES-Blazor.Tests/     # xUnit 测试（562 项，含 §10 Hub 集成测试）
-├── Doc/                      # 10 份领域化设计文档
+├── Doc/                      # 11 份设计文档 + 部署指南
 ├── NesFile/                  # 测试用 ROM
 └── roms/                     # ROM 文件自动扫描目录（管理员放入文件即自动入库）
 ```
@@ -328,7 +328,7 @@ NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，�
 | `NesLogCategory` | 枚举：`System`/`Single`/`Multiplayer`/`Other`，区分日志来源域 |
 | `NesLogContext` | `Begin(category, instanceTag)` 推入 `LogCategory`+`InstanceTag` 到 Serilog 上下文 |
 | `NesLogEnricher` | `ILogEventEnricher`，无显式分类时默认 `LogCategory=System` |
-| `SqliteLogSink` | Serilog Sink，WAL 模式、`ConcurrentQueue` 缓冲、每 100ms/100 条批量 INSERT、独立列写入 |
+| `SqliteLogSink` | Serilog Sink，WAL 模式、有界队列（`Interlocked` 原子计数，10000 上限满时静默丢弃）、每 100ms/100 条批量 INSERT |
 | `NesLogMaintenanceService` | `IHostedService`：分级清理（Debug 3d / Info 7d / Warning 30d）+ `incremental_vacuum` + `VACUUM INTO` 备份 + `health-summary.log` 健康检查 |
 
 **SQLite 表设计**：
@@ -481,16 +481,21 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 
 ```
 ① Serilog 配置（SQLite Sink + NesLogEnricher + #if DEBUG Console + SelfLog）
-② builder.Host.UseSerilog() 替换默认日志
-③ AddHttpContextAccessor()
-④ AddNesEmulatorServices() — Server 层所有服务注册（含 RomDatabase Singleton）
-⑤ AddNesSignalR() — SignalR Hub 注册 + MessagePack 协议支持
-⑥ AddHostedService<NesLogMaintenanceService>() + AddHostedService<RomFolderScannerHostedService>()
-⑦ AddRazorComponents().AddInteractiveServerComponents()
-⑧ app.InitializeNesCore() — 必须在任何 NES 操作前执行（含 roms.db + logs.db 初始化）
-⑨ MapHub("/hubs/emulator") + MapHub("/hubs/multiplayer")
-⑩ MapRazorComponents<App>().AddInteractiveServerRenderMode()
+② builder.Host.UseSerilog() + AddDataProtection（密钥持久化 data/keys/）
+③ AddRateLimiter（emulator-connect 30/min/IP + multiplayer-connect 20/min/IP）
+④ AddHttpContextAccessor() + AddNesEmulatorServices() + AddNesSignalR()
+⑤ AddHostedService（NesLogMaintenanceService + RomFolderScannerHostedService）
+⑥ AddRazorComponents().AddInteractiveServerComponents()
+⑦ app.InitializeNesCore()
+⑧ 中间件管道：
+   ExceptionHandler(prod) → ForwardedHeaders(XForwardedFor) → StatusCodePages
+   → RateLimiter → Auth → CSP/安全头 → Antiforgery
+   → MapStaticAssets → MapHub(emulator/multiplayer) → MapRazorComponents
 ```
+
+**部署模式：** 应用纯 HTTP。TLS 由 nginx 反代或 Kestrel TLS 配置处理。`UseHttpsRedirection` 和 `UseHsts` 已移除。`UseForwardedHeaders(XForwardedFor)` 始终启用——信任 loopback(127.0.0.0/8)，无代理时自动回退 `RemoteIpAddress`。
+
+**CSP:** `script-src 'self' 'unsafe-inline' 'unsafe-eval'`。`'unsafe-eval'` 为 Blazor Server JS 互操作必需。
 
 **Dispose 模式：** `EmulatorPageBase` 实现 `IAsyncDisposable` + `async ValueTask DisposeAsync()`，每个后台服务 StopAsync 独立 try-catch。`EmulatorMobileLayout` 也实现 `IAsyncDisposable`（清理方向监听）。NESRunner 为同步 `IDisposable`（SemaphoreSlim.Wait 3s 超时保护）。
 
@@ -502,7 +507,9 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 
 **帧预算补偿：** 单机 FrameTimerService（int 债务）和联机 RunFrameLoop（double 债务）均实现，上限 10 帧。
 
-**Cookie 认证：** `Program.cs` 注册 `AddHttpContextAccessor()` 和 Data Protection，密钥持久化到 `data/keys/`。`MainLayout.razor` 在 SSR 阶段读取 `nes_user` Cookie，经 PersistentComponentState 传递后调用 `UserService.InitializeFromCookie()`；验证失败回退 Default。
+**Cookie 认证：** `Program.cs` 注册 `AddHttpContextAccessor()` 和 Data Protection，密钥持久化到 `data/keys/`。`MainLayout.razor` 在 SSR 阶段读取 `nes_user` Cookie，经 PersistentComponentState 传递后调用 `UserService.InitializeFromCookie()`；验证失败回退 Default。Cookie 不含 `Secure` 标志——公网段由 nginx HTTPS 加密。通过 `emulatorInput.js` 中的 `window.setCookie`/`window.clearCookie` 命名函数写入，不再使用 `eval()`。
+
+**SRAM 存档：** `SupporterImpl.SaveSRAMToFile` / `LoadSRAMFromFile` 通过 `NesUserContext` 获取当前用户名，委托 `SaveStateService` 写入/读取 `data/save/{userName}/{romName}.sav`。注意：`ISupporterImpl` 同时有旧式 `OpenFile(path, name)`，但 SRAM 必须用新的 `LoadSRAMFromFile` 才能正确获得用户上下文。
 
 ## 测试基础设施
 
@@ -549,7 +556,7 @@ Host.CreateDefaultBuilder().ConfigureWebHost(web => {
 ### 运行测试
 
 ```bash
-dotnet test                                          # 全量（533 项，~2s）
+dotnet test                                          # 全量（561 项，~2s）
 dotnet test --filter "FullyQualifiedName~NESHostService"   # 单类
 dotnet test --filter "FullyQualifiedName~GameRoomAuthorization" # 单类
 dotnet test --filter "test_name"                           # 单个方法
@@ -573,7 +580,7 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 | 帧传输 | ✅ 已完成：RLE16 统一帧管线（单机+联机共用 renderNesRle），无损画质，200-2000字节/帧 |
 | UI 优化 | ✅ 已完成：面板240px统一 + CSS令牌扩展(--nes-green/--nes-amber) + 死CSS清理~400行 + 共享标签类 + 设置页精简 + 控制栏音量滑块 + 端口P1-P4 + 卡片双层布局 |
 | Phase 5 待实现 | Rewind、速度模式(50%/200%)、PAL/NTSC 切换、4P 适配器、FDS/NSF 支持、录像回放、房主迁移 |
-| 测试 | `YXS-NES-Blazor.Tests` 含 533 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
+| 测试 | `YXS-NES-Blazor.Tests` 含 561 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
 | CI/CD | `.github/workflows/` 目录存在但为空 |
 | 代码风格 | 无 `.editorconfig`（不强制编码风格规范） |
 
@@ -702,3 +709,23 @@ NESHostService、FrameTimerService、AudioLoopService、AutoSaveService 均为 S
 ### data/roms/ 文件为只读，删除前需恢复
 
 导入的 ROM 文件 `data/roms/{romId}.nes` 会设 `FileAttributes.ReadOnly`。删除时必须先 `File.SetAttributes(path, FileAttributes.Normal)` 再 `File.Delete(path)`，否则抛出 `UnauthorizedAccessException`。
+
+### DISKSYS.ROM 大小写（Linux）
+
+`SupporterImpl.OpenFile_DISKSYS()` 使用 `Directory.EnumerateFiles(biosDir, "DISKSYS.ROM", MatchCasing.CaseInsensitive)` 查找 FDS BIOS 文件。Linux 文件系统区分大小写——用户放置 `disksys.rom`（小写）也能被找到。
+
+### SRAM 存档路径：LoadSRAMFromFile
+
+`NES.cs` 的 `LoadSRAM()` 必须使用 `Supporter.S.LoadSRAMFromFile(romName)`（通过 `NesUserContext` + `SaveStateService`），而不是旧式 `OpenFile("save", romName)`。后者是 CWD 相对路径，且没有用户上下文，导致电池存档写成功但读失败。
+
+### CSP `'unsafe-eval'` — Blazor Server 必需
+
+CSP `script-src` 必须包含 `'unsafe-eval'`。Blazor Server 的 JS 互操作内部使用 `eval()` 来调用浏览器全局函数——即使是 `InvokeVoidAsync("setCookie", ...)` 也会触发。缺失时所有 JS 互操作失败，电路崩溃。
+
+### Cookie 通过命名 JS 函数设置
+
+不得使用 `InvokeVoidAsync("eval", "document.cookie=...")` 设置 Cookie。改用 `emulatorInput.js` 中的 `window.setCookie(name, value, maxAge)` 和 `window.clearCookie(name)`。这避免了 CSP `'unsafe-eval'` 依赖（虽然 CSP 仍需该指令用于 Blazor 框架），且消除了 XSS 注入面。
+
+### JSON 配置文件不支持注释
+
+ASP.NET Core 的 `JsonConfigurationProvider` 使用 `JsonDocument.Parse`，**不支持 `//` 或 `/* */` 注释**。`appsettings.json` 和 `appsettings.Production.json` 必须是纯 JSON。

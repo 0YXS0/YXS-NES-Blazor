@@ -326,3 +326,12 @@ window.stopVirtualGamepad = function () {
         _vgpAbortController = null;
     }
 };
+
+// Cookie 辅助函数（替代 eval，避免 CSP unsafe-eval）
+window.setCookie = function (name, value, maxAge) {
+    var c = name + '=' + encodeURIComponent(value) + ';path=/;max-age=' + maxAge + ';SameSite=Lax';
+    document.cookie = c;
+};
+window.clearCookie = function (name) {
+    document.cookie = name + '=;path=/;max-age=0';
+};

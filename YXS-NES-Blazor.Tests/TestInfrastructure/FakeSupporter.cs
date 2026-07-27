@@ -37,6 +37,8 @@ internal sealed class FakeSupporter : ISupporterImpl
     public void SaveSRAMToFile(byte[] sramContent, string romName)
         => SavedSram.Enqueue((NesUserContext.Current.Value ?? "Default", romName, (byte[])sramContent.Clone()));
 
+    public Stream? LoadSRAMFromFile(string romName) => null;
+
     public void SaveDISKToFile(byte[] diskFileContent, string romName)
         => SavedDisk.Enqueue((NesUserContext.Current.Value ?? "Default", romName, (byte[])diskFileContent.Clone()));
 

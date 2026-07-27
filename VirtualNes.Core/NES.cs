@@ -374,10 +374,7 @@ namespace VirtualNes.Core
             if (!rom.IsSAVERAM())
                 return;
 
-            var saveFileDir = Supporter.S.Config.path.szSavePath;
-            var saveFileName = $"{rom.GetRomName()}.sav";
-
-            var fp = Supporter.S.OpenFile(saveFileDir, saveFileName);
+            var fp = Supporter.S.LoadSRAMFromFile(rom.GetRomName());
 
             try
             {

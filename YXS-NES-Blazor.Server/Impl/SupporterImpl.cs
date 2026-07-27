@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.AspNetCore.Hosting;
 using VirtualNes.Core;
 using YXS_NES_Blazor.Server.Services.Configuration;
@@ -85,8 +86,11 @@ public class SupporterImpl : ISupporterImpl
     /// <returns>BIOS 文件流，不存在时返回 null</returns>
     public Stream? OpenFile_DISKSYS()
     {
-        var biosPath = Path.Combine(_env.ContentRootPath, "data", "bios", "DISKSYS.ROM");
-        if (File.Exists(biosPath))
+        var biosDir = Path.Combine(_env.ContentRootPath, "data", "bios");
+        var biosPath = Directory.Exists(biosDir)
+            ? Directory.EnumerateFiles(biosDir, "DISKSYS.ROM", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive }).FirstOrDefault()
+            : null;
+        if (biosPath != null)
         {
             _logger.LogInformation("FDS BIOS 已加载：{Path}", biosPath);
             return File.OpenRead(biosPath);
@@ -107,6 +111,25 @@ public class SupporterImpl : ISupporterImpl
         var userName = NesUserContext.Current.Value ?? "Default";
         _logger.LogDebug("SRAM 存档：{User}/{RomName}（{Size} 字节）", userName, romName, sramContent.Length);
         _saveStateService.SaveSRAM(userName, romName, sramContent);
+    }
+
+    /// <summary>
+    /// 加载 SRAM 电池存档。通过 <see cref="NesUserContext"/> 获取当前用户名，
+    /// 委托给 <see cref="ISaveStateService.LoadSRAM"/> 从用户隔离路径读取。
+    /// </summary>
+    /// <param name="romName">ROM 名称</param>
+    /// <returns>SRAM 数据流，不存在时返回 null</returns>
+    public Stream? LoadSRAMFromFile(string romName)
+    {
+        var userName = NesUserContext.Current.Value ?? "Default";
+        var data = _saveStateService.LoadSRAM(userName, romName);
+        if (data == null)
+        {
+            _logger.LogDebug("SRAM 存档不存在：{User}/{RomName}", userName, romName);
+            return null;
+        }
+        _logger.LogDebug("SRAM 读档：{User}/{RomName}（{Size} 字节）", userName, romName, data.Length);
+        return new MemoryStream(data);
     }
 
     /// <summary>

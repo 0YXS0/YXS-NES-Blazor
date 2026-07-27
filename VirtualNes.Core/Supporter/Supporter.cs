@@ -19,6 +19,7 @@ namespace VirtualNes.Core
         void GetRomPathInfo(string fname, out string fullPath, out string directPath);
         Stream OpenFile_DISKSYS();
         void SaveSRAMToFile(byte[] sramContent, string romName);
+        Stream? LoadSRAMFromFile(string romName);
         void SaveDISKToFile(byte[] diskFileContent, string romName);
         EmulatorConfig Config { get; }
         void PrepareDirectory(string directPath);

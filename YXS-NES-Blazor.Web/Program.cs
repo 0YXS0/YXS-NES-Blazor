@@ -33,7 +33,7 @@ Log.Logger = new LoggerConfiguration()
     .Enrich.WithProperty("App", "YXS-NES")
     .Enrich.WithThreadId()
     .Enrich.With<NesLogEnricher>()
-    .WriteTo.Sink(new SqliteLogSink(Path.Combine(builder.Environment.ContentRootPath, "data/logs/logs.db")))
+    .WriteTo.Sink(new SqliteLogSink(Path.Combine(builder.Environment.ContentRootPath, "data", "logs", "logs.db")))
 #if DEBUG
     .WriteTo.Console(
         outputTemplate: "[{Level:u3}] [{LogCategory}] [{InstanceTag}] [{SourceContext}] {Message:lj}{NewLine}{Exception}",
@@ -135,7 +135,7 @@ app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
     context.Response.Headers["X-Frame-Options"] = "DENY";
-    context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self'";
+    context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; font-src 'self'";
     context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
     context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
     await next(context);
