@@ -94,7 +94,7 @@
         {
             var encoded = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(_deviceId);
             await JSRuntime.InvokeVoidAsync("eval",
-                "document.cookie = 'nes_device=' + encodeURIComponent('" + encoded + "') + ';path=/;max-age=31536000;SameSite=Lax;Secure'");
+                "document.cookie = 'nes_device=' + encodeURIComponent('" + encoded + "') + ';path=/;max-age=31536000;SameSite=Lax'");
         }
         catch
         {
@@ -108,7 +108,7 @@
             try
             {
                 await JSRuntime.InvokeVoidAsync("eval",
-                    "document.cookie = 'nes_user=;path=/;max-age=0;Secure'");
+                    "document.cookie = 'nes_user=;path=/;max-age=0'");
             }
             catch
             {

@@ -92,7 +92,7 @@
         var cookie = UserService.GetSignedCookieValue();
         var encoded = System.Text.Encodings.Web.JavaScriptEncoder.Default.Encode(cookie);
         await JS.InvokeVoidAsync("eval",
-            "document.cookie = 'nes_user=' + encodeURIComponent('" + encoded + "') + ';path=/;max-age=31536000;SameSite=Lax;Secure'");
+            "document.cookie = 'nes_user=' + encodeURIComponent('" + encoded + "') + ';path=/;max-age=31536000;SameSite=Lax'");
         StateHasChanged();
     }
 

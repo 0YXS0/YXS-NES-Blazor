@@ -8,6 +8,7 @@ using YXS_NES_Blazor.Web.Components;
 using YXS_NES_Blazor.Server.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using YXS_NES_Blazor.Web.Services.Multiplayer;
@@ -113,12 +114,17 @@ var app = builder.Build();
 app.InitializeNesCore();
 
 // HTTP 管道
+// 注：HTTPS 由 nginx 反代或 Kestrel TLS 配置处理，应用层不强制重定向
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    app.UseHsts();
 }
-app.UseHttpsRedirection();
+
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor,
+    KnownNetworks = { new Microsoft.AspNetCore.HttpOverrides.IPNetwork(System.Net.IPAddress.Loopback, 8) }
+});
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseRateLimiter();
 app.UseAuthentication();
