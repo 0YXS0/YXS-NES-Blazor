@@ -29,7 +29,8 @@ public sealed class AutoSaveServiceTests : IDisposable
 
         var env = new FakeWebHostEnvironment(_tempRoot);
         var cookieSigner = new CookieSigner(new EphemeralDataProtectionProvider());
-        _userService = new UserService(NullLogger<UserService>.Instance, env, cookieSigner);
+        _userService = new UserService(NullLogger<UserService>.Instance, env, cookieSigner,
+            _fakeSave, new FakeConfigurationService());
 
         _sut = new AutoSaveService(
             NullLogger<AutoSaveService>.Instance, _fakeHost, _fakeSave, _userService, _time);

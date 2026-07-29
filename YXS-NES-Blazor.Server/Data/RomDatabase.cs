@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.Sqlite;
 using YXS_NES_Blazor.Server.Models.Storage;
@@ -6,7 +7,7 @@ namespace YXS_NES_Blazor.Server.Data;
 
 /// <summary>
 /// ROM 元数据、用户收藏和游玩历史的 SQLite 数据访问层。
-/// 使用 WAL 模式支持并发读取，写入操作通过 SemaphoreSlim(1,1) 串行化。
+/// 使用 WAL 模式支持并发读取，写入操作通过 ReaderWriterLockSlim 串行化。
 /// 初始化失败时静默降级（所有方法成为空操作），保证应用不崩溃。
 /// 遵循 SqliteLogSink 的降级模式：<see cref="_connection"/> 为 null 时所有方法为空操作。
 /// </summary>
@@ -14,8 +15,7 @@ public class RomDatabase : IDisposable
 {
     private readonly ILogger<RomDatabase> _logger;
     private readonly SqliteConnection? _connection;
-    private readonly SemaphoreSlim _readLock = new(1, 1);
-    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly ReaderWriterLockSlim _lock = new(LockRecursionPolicy.NoRecursion);
     private volatile bool _disposed;
 
     /// <summary>锁等待超时（秒），防止 SQLite 卡死时永久挂起</summary>
@@ -27,7 +27,7 @@ public class RomDatabase : IDisposable
         "SourceFilePath, FileHash, LastKnownSize, LastKnownWriteTime, " +
         "HeaderIsValid, HeaderGameName, MapperNo, PrgRomSize, ChrRomSize, " +
         "HasSRAM, HasTrainer, Mirroring, CRC32, Region, " +
-        "IsVsUnisystem, IsFDS, IsNSF";
+        "IsVsUnisystem, IsFDS, IsNSF, PendingDelete";
 
     /// <summary>RomDatabase 是否可用（初始化成功为 true，降级时 false）</summary>
     public bool IsAvailable => _connection is not null;
@@ -91,6 +91,7 @@ public class RomDatabase : IDisposable
                         IsFDS INTEGER NOT NULL DEFAULT 0,
                         IsNSF INTEGER NOT NULL DEFAULT 0
                     );
+
                     CREATE INDEX IF NOT EXISTS IX_RomMetadata_FileHash ON RomMetadata(FileHash);
                     CREATE INDEX IF NOT EXISTS IX_RomMetadata_SourceFilePath ON RomMetadata(SourceFilePath);
                     CREATE INDEX IF NOT EXISTS IX_RomMetadata_GameName ON RomMetadata(GameName);
@@ -112,6 +113,14 @@ public class RomDatabase : IDisposable
                 cmd.ExecuteNonQuery();
             }
 
+            // 幂等地添加 PendingDelete 列（已有列时静默忽略）
+            using (var alterCmd = conn.CreateCommand())
+            {
+                alterCmd.CommandText = "ALTER TABLE RomMetadata ADD COLUMN PendingDelete INTEGER NOT NULL DEFAULT 0;";
+                try { alterCmd.ExecuteNonQuery(); }
+                catch (SqliteException ex) when (ex.SqliteErrorCode == 1 /* SQLITE_ERROR — 列已存在 */) { }
+            }
+
             _connection = conn;
             conn = null; // 所有权转移，防止 finally 释放
         }
@@ -129,7 +138,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return [];
 
-        _readLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterReadLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -147,7 +156,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _readLock.Release();
+            _lock.ExitReadLock();
         }
     }
 
@@ -156,7 +165,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return null;
 
-        _readLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterReadLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -174,7 +183,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _readLock.Release();
+            _lock.ExitReadLock();
         }
     }
 
@@ -183,7 +192,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return null;
 
-        _readLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterReadLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -201,7 +210,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _readLock.Release();
+            _lock.ExitReadLock();
         }
     }
 
@@ -210,7 +219,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return null;
 
-        _readLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterReadLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -228,7 +237,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _readLock.Release();
+            _lock.ExitReadLock();
         }
     }
 
@@ -237,7 +246,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return;
 
-        _writeLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterWriteLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -247,13 +256,13 @@ public class RomDatabase : IDisposable
                     SourceFilePath, FileHash, LastKnownSize, LastKnownWriteTime,
                     HeaderIsValid, HeaderGameName, MapperNo, PrgRomSize, ChrRomSize,
                     HasSRAM, HasTrainer, Mirroring, CRC32, Region,
-                    IsVsUnisystem, IsFDS, IsNSF
+                    IsVsUnisystem, IsFDS, IsNSF, PendingDelete
                 ) VALUES (
                     @RomId, @FileName, @FileSize, @GameName, @UploadedAt, @IsLoadable,
                     @SourceFilePath, @FileHash, @LastKnownSize, @LastKnownWriteTime,
                     @HeaderIsValid, @HeaderGameName, @MapperNo, @PrgRomSize, @ChrRomSize,
                     @HasSRAM, @HasTrainer, @Mirroring, @CRC32, @Region,
-                    @IsVsUnisystem, @IsFDS, @IsNSF
+                    @IsVsUnisystem, @IsFDS, @IsNSF, @PendingDelete
                 )";
             BindRomParams(cmd, info);
             cmd.ExecuteNonQuery();
@@ -264,7 +273,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _writeLock.Release();
+            _lock.ExitWriteLock();
         }
     }
 
@@ -273,7 +282,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return;
 
-        _writeLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterWriteLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -287,7 +296,8 @@ public class RomDatabase : IDisposable
                     MapperNo = @MapperNo, PrgRomSize = @PrgRomSize, ChrRomSize = @ChrRomSize,
                     HasSRAM = @HasSRAM, HasTrainer = @HasTrainer, Mirroring = @Mirroring,
                     CRC32 = @CRC32, Region = @Region,
-                    IsVsUnisystem = @IsVsUnisystem, IsFDS = @IsFDS, IsNSF = @IsNSF
+                    IsVsUnisystem = @IsVsUnisystem, IsFDS = @IsFDS, IsNSF = @IsNSF,
+                    PendingDelete = @PendingDelete
                 WHERE RomId = @RomId";
             BindRomParams(cmd, info);
             cmd.ExecuteNonQuery();
@@ -298,7 +308,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _writeLock.Release();
+            _lock.ExitWriteLock();
         }
     }
 
@@ -307,7 +317,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return;
 
-        _writeLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterWriteLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -321,7 +331,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _writeLock.Release();
+            _lock.ExitWriteLock();
         }
     }
 
@@ -332,7 +342,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return [];
 
-        _readLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterReadLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -351,7 +361,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _readLock.Release();
+            _lock.ExitReadLock();
         }
     }
 
@@ -360,7 +370,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return;
 
-        _writeLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterWriteLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -375,7 +385,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _writeLock.Release();
+            _lock.ExitWriteLock();
         }
     }
 
@@ -384,7 +394,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return;
 
-        _writeLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterWriteLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -399,7 +409,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _writeLock.Release();
+            _lock.ExitWriteLock();
         }
     }
 
@@ -408,7 +418,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return false;
 
-        _readLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterReadLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -425,7 +435,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _readLock.Release();
+            _lock.ExitReadLock();
         }
     }
 
@@ -436,7 +446,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return [];
 
-        _readLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterReadLock();
         try
         {
             using var cmd = _connection.CreateCommand();
@@ -449,7 +459,7 @@ public class RomDatabase : IDisposable
                 result.Add(new PlayHistoryEntry
                 {
                     RomId = reader.GetString(0),
-                    PlayedAt = DateTime.Parse(reader.GetString(1)),
+                    PlayedAt = DateTime.ParseExact(reader.GetString(1), "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
                     DurationSeconds = reader.GetInt32(2)
                 });
             }
@@ -462,7 +472,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _readLock.Release();
+            _lock.ExitReadLock();
         }
     }
 
@@ -475,7 +485,7 @@ public class RomDatabase : IDisposable
     {
         if (_connection is null) return;
 
-        _writeLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        _lock.EnterWriteLock();
         try
         {
             // 1. 删除同用户+同 ROM 的旧记录（去重）
@@ -519,7 +529,7 @@ public class RomDatabase : IDisposable
         }
         finally
         {
-            _writeLock.Release();
+            _lock.ExitWriteLock();
         }
     }
 
@@ -534,12 +544,12 @@ public class RomDatabase : IDisposable
             FileName = reader.GetString(1),
             FileSize = reader.GetInt64(2),
             GameName = reader.IsDBNull(3) ? null : reader.GetString(3),
-            UploadedAt = DateTime.Parse(reader.GetString(4)),
+            UploadedAt = DateTime.ParseExact(reader.GetString(4), "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
             IsLoadable = reader.GetInt32(5) != 0,
             SourceFilePath = reader.IsDBNull(6) ? null : reader.GetString(6),
             FileHash = reader.IsDBNull(7) ? null : reader.GetString(7),
             LastKnownSize = reader.GetInt64(8),
-            LastKnownWriteTime = reader.IsDBNull(9) ? DateTime.MinValue : DateTime.Parse(reader.GetString(9)),
+            LastKnownWriteTime = reader.IsDBNull(9) ? DateTime.MinValue : DateTime.ParseExact(reader.GetString(9), "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
         };
 
         info.HeaderInfo = new RomHeaderInfo
@@ -558,6 +568,8 @@ public class RomDatabase : IDisposable
             IsFDS = reader.GetInt32(21) != 0,
             IsNSF = reader.GetInt32(22) != 0,
         };
+
+        info.PendingDelete = reader.GetInt32(23) != 0;
 
         return info;
     }
@@ -589,6 +601,7 @@ public class RomDatabase : IDisposable
         cmd.Parameters.AddWithValue("@IsVsUnisystem", header?.IsVsUnisystem == true ? 1 : 0);
         cmd.Parameters.AddWithValue("@IsFDS", header?.IsFDS == true ? 1 : 0);
         cmd.Parameters.AddWithValue("@IsNSF", header?.IsNSF == true ? 1 : 0);
+        cmd.Parameters.AddWithValue("@PendingDelete", info.PendingDelete ? 1 : 0);
     }
 
     // ==================== 资源释放 ====================
@@ -598,30 +611,22 @@ public class RomDatabase : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        // 等待正在执行的读取和写入完成
-        _readLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
+        // 等待正在执行的读取和写入完成（超时保护）
+        if (!_lock.TryEnterWriteLock(TimeSpan.FromSeconds(LockTimeoutSeconds)))
+            return;
         try
         {
-            _writeLock.Wait(TimeSpan.FromSeconds(LockTimeoutSeconds));
-            try
+            if (_connection is not null)
             {
-                if (_connection is not null)
-                {
-                    try { _connection.Close(); } catch { }
-                    try { _connection.Dispose(); } catch { }
-                }
-            }
-            finally
-            {
-                _writeLock.Release();
+                try { _connection.Close(); } catch { }
+                try { _connection.Dispose(); } catch { }
             }
         }
         finally
         {
-            _readLock.Release();
+            _lock.ExitWriteLock();
         }
 
-        _writeLock.Dispose();
-        _readLock.Dispose();
+        _lock.Dispose();
     }
 }

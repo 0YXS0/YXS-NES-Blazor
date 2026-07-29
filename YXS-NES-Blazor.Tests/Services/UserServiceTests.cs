@@ -35,7 +35,8 @@ public sealed class UserServiceTests : IDisposable
     private UserService CreateService()
     {
         var env = new FakeWebHostEnvironment(_tempRoot);
-        return new UserService(NullLogger<UserService>.Instance, env, _cookieSigner);
+        return new UserService(NullLogger<UserService>.Instance, env, _cookieSigner,
+            new FakeSaveStateService(), new FakeConfigurationService());
     }
 
     // === Default 用户 ===

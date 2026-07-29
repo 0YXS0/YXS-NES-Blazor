@@ -102,7 +102,7 @@ builder.Services.AddHostedService(sp =>
     new NesLogMaintenanceService(
         sp.GetRequiredService<ILogger<NesLogMaintenanceService>>(),
         _logsDir,
-        sp.GetService<IConfiguration>()));
+        sp.GetRequiredService<IConfiguration>()));
 
 // Razor 组件
 builder.Services.AddRazorComponents()
@@ -112,6 +112,10 @@ var app = builder.Build();
 
 // NES 核心初始化（必须在任何 NES 操作前执行）
 app.InitializeNesCore();
+
+// 管理员引导：读取 AdminUsers 配置，自动创建/提升为 Admin
+var adminUsers = app.Configuration.GetSection("AdminUsers").Get<string[]>();
+app.EnsureAdminUsers(adminUsers);
 
 // HTTP 管道
 // 注：HTTPS 由 nginx 反代或 Kestrel TLS 配置处理，应用层不强制重定向

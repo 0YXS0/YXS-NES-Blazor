@@ -34,10 +34,11 @@ public sealed class NESHostServiceTests : IDisposable
 
         var env = new FakeWebHostEnvironment(_tempRoot);
         var cookieSigner = new CookieSigner(new EphemeralDataProtectionProvider());
-        _userService = new UserService(NullLogger<UserService>.Instance, env, cookieSigner);
+        _configService = new FakeConfigurationService();
+        _userService = new UserService(NullLogger<UserService>.Instance, env, cookieSigner,
+            new FakeSaveStateService(), _configService);
         _romStorage = new FakeRomStorage();
         _inputPolling = new InputPollingService(NullLogger<InputPollingService>.Instance);
-        _configService = new FakeConfigurationService();
     }
 
     public void Dispose()

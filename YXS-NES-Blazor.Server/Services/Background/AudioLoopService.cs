@@ -59,8 +59,10 @@ public class AudioLoopService : IDisposable
         TimeProvider? timeProvider = null)
     {
         _logger = logger;
-        _log = ((_logger as Serilog.ILogger)?.ForContext("LogCategory", "Single").ForContext("InstanceTag", nesHost.InstanceTag))
-            ?? Serilog.Core.Logger.None;
+        _log = Serilog.Log.Logger
+            .ForContext("SourceContext", typeof(AudioLoopService).FullName!)
+            .ForContext("LogCategory", "Single")
+            .ForContext("InstanceTag", nesHost.InstanceTag);
         _nesHost = nesHost;
         _audioService = audioService;
         _timeProvider = timeProvider ?? TimeProvider.System;

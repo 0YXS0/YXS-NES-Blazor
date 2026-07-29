@@ -15,7 +15,7 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
 {
     private readonly IRoomService _roomService;
     private readonly ISaveStateService _saveStateService;
-    private readonly ILogger<MultiplayerHub> _logger;
+    private readonly Serilog.ILogger _logger;
 
     public MultiplayerHub(
         IRoomService roomService,
@@ -24,7 +24,9 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
     {
         _roomService = roomService;
         _saveStateService = saveStateService;
-        _logger = logger;
+        _logger = Serilog.Log.Logger
+            .ForContext("SourceContext", typeof(MultiplayerHub).FullName!)
+            .ForContext("LogCategory", "Multiplayer");
     }
 
     public async Task<JoinRoomResult> CreateRoom(CreateRoomRequest request)
@@ -132,7 +134,7 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
     public override Task OnConnectedAsync()
     {
         var actor = GetActor();
-        _logger.LogInformation("联机连接建立：Connection={ConnectionId} UserId={UserId}",
+        _logger.Information("联机连接建立：Connection={ConnectionId} UserId={UserId}",
             Context.ConnectionId, actor.UserId);
         return base.OnConnectedAsync();
     }
@@ -140,7 +142,7 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         await _roomService.MarkDisconnectedAsync(Context.ConnectionId, CancellationToken.None);
-        _logger.LogInformation("联机连接断开：Connection={ConnectionId}", Context.ConnectionId);
+        _logger.Information("联机连接断开：Connection={ConnectionId}", Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
 

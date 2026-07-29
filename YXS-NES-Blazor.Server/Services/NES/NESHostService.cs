@@ -67,12 +67,14 @@ public class NESHostService : INESHostService, IDisposable
         _inputPolling = inputPolling;
         _configService = configService;
         _userService = userService;
-        _runner = new NESRunner(nesRunnerLogger, supporter, _romStorage);
+        _runner = new NESRunner(nesRunnerLogger, supporter, _romStorage, _instanceTag);
         _runner.SetUserName(userService.CurrentUserName);
         var num = Interlocked.Increment(ref s_instanceCounter);
         _instanceTag = $"Single {num:D4}";
-        _log = ((_logger as Serilog.ILogger)?.ForContext("LogCategory", "Single").ForContext("InstanceTag", _instanceTag))
-            ?? Serilog.Core.Logger.None;
+        _log = Serilog.Log.Logger
+            .ForContext("SourceContext", typeof(NESHostService).FullName!)
+            .ForContext("LogCategory", "Single")
+            .ForContext("InstanceTag", _instanceTag);
         _log.Information("NESHostService 已创建：{InstanceTag}", _instanceTag);
     }
 

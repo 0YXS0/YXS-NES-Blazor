@@ -29,4 +29,7 @@ public class UserInfo
 
     /// <summary>在此设备上登录过的设备 ID 列表。Default 用户不记录设备信息</summary>
     public List<string> DeviceIds { get; set; } = new();
+
+    /// <summary>用户角色：Admin 或 User（默认 User）</summary>
+    public string Role { get; set; } = "User";
 }

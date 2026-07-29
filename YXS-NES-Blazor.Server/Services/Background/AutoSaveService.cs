@@ -62,8 +62,10 @@ public class AutoSaveService : IDisposable
         TimeProvider? timeProvider = null)
     {
         _logger = logger;
-        _log = ((_logger as Serilog.ILogger)?.ForContext("LogCategory", "Single").ForContext("InstanceTag", nesHost.InstanceTag))
-            ?? Serilog.Core.Logger.None;
+        _log = Serilog.Log.Logger
+            .ForContext("SourceContext", typeof(AutoSaveService).FullName!)
+            .ForContext("LogCategory", "Single")
+            .ForContext("InstanceTag", nesHost.InstanceTag);
         _nesHost = nesHost;
         _saveStateService = saveStateService;
         _userService = userService;

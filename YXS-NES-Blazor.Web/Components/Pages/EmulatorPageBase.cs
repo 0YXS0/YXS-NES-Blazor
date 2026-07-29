@@ -694,6 +694,10 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             _saveSlots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, romId);
             _isRomLoaded = true;
             _lastLoadedRom = romId;
+
+            // 记录游玩历史
+            try { RomStorage.AddPlayHistory(UserService.CurrentUserName, romId, 0); }
+            catch { /* 历史记录失败不影响游戏 */ }
             _isPaused = false;
             _frameCount = 0;
             _lastFpsTimestamp = Stopwatch.GetTimestamp();

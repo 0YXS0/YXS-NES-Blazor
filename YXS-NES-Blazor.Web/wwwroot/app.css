@@ -4614,3 +4614,1098 @@ h1:focus { outline: none; }
         padding: 0.6rem 0.7rem;
     }
 }
+
+/* ============================================
+   管理员页面 — 用户管理 / ROM 管理 / 日志
+   NES CRT 终端风格
+   ============================================ */
+
+/* 导航栏管理链接分隔 */
+.admin-first-link {
+    border-left: 1px solid rgba(255, 255, 255, 0.25);
+    padding-left: 1.2rem !important;
+    margin-left: 0.6rem;
+}
+
+.admin-page {
+    width: 100%;
+    max-width: 95vw;
+    margin: 0 auto;
+    padding: clamp(0.5rem, 2vw, 2rem) clamp(0.75rem, 2vw, 2rem);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+}
+
+.admin-header {
+    text-align: center;
+    margin-bottom: clamp(1rem, 2vw, 2rem);
+    flex-shrink: 0;
+}
+
+.admin-title {
+    font-family: var(--nes-font-display);
+    font-size: clamp(0.7rem, 1.5vw, 0.85rem);
+    color: var(--nes-cream);
+    margin: 0 0 0.5rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-shadow: 0 0 16px var(--nes-red-glow);
+}
+
+.admin-subtitle {
+    font-size: clamp(0.7rem, 1.2vw, 0.8rem);
+    color: var(--nes-cream-muted);
+    margin: 0;
+    font-weight: 400;
+}
+
+/* CRT 屏幕框 */
+.admin-crt {
+    position: relative;
+    border: 3px solid #2a2a2a;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow:
+        inset 0 0 80px rgba(0, 0, 0, 0.8),
+        0 0 30px var(--nes-red-glow),
+        0 0 4px rgba(0, 0, 0, 0.5);
+    background: #0a0a0a;
+    margin-bottom: 1.5rem;
+    flex: 1;
+    min-height: 30vh;
+    display: flex;
+    flex-direction: column;
+}
+
+/* 操作列不裁剪按钮 */
+.admin-users-table td:last-child,
+.admin-roms-table td:last-child { overflow: visible; }
+
+.admin-crt-screen {
+    position: relative;
+    z-index: 1;
+    padding: 0;
+    flex: 1;
+    min-height: 0;
+    max-height: 65vh;
+    overflow: auto;
+}
+
+.admin-crt-scanlines {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 0, 0, 0.1) 2px,
+        rgba(0, 0, 0, 0.1) 4px
+    );
+}
+
+/* 空状态 */
+.admin-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 200px;
+}
+
+.admin-empty-text {
+    font-family: var(--nes-font-display);
+    font-size: 0.6rem;
+    color: #333;
+    letter-spacing: 0.15em;
+    animation: admin-blink 1.5s step-end infinite;
+}
+
+@keyframes admin-blink {
+    50% { opacity: 0.3; }
+}
+
+/* 表格 */
+.admin-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: clamp(0.7rem, 1.5vw, 0.82rem);
+    table-layout: fixed;
+}
+
+.admin-table thead th {
+    background: #111;
+    color: var(--nes-cream-muted);
+    font-family: var(--nes-font-display);
+    font-size: clamp(0.4rem, 0.9vw, 0.5rem);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding: 0.6rem 0.5rem;
+    text-align: left;
+    border-bottom: 2px solid #2a2a2a;
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+    z-index: 3;
+}
+
+.admin-table tbody td {
+    padding: 0.5rem 0.5rem;
+    border-bottom: 1px solid #1a1a1a;
+    color: var(--nes-cream);
+    vertical-align: middle;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.admin-table tbody tr:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.admin-table tbody tr.admin-row-admin {
+    background: rgba(229, 37, 33, 0.04);
+}
+
+.admin-table tbody tr.admin-row-admin:hover {
+    background: rgba(229, 37, 33, 0.08);
+}
+
+/* AdminUsers 表格 — 自动列宽 */
+.admin-users-table { table-layout: auto; }
+
+/* AdminRoms 表格列宽 (6列) */
+.admin-roms-table th:nth-child(1), .admin-roms-table td:nth-child(1) { width: 16%; }
+.admin-roms-table th:nth-child(2), .admin-roms-table td:nth-child(2) { width: 28%; }
+.admin-roms-table th:nth-child(3), .admin-roms-table td:nth-child(3) { width: 12%; }
+.admin-roms-table th:nth-child(4), .admin-roms-table td:nth-child(4) { width: 10%; }
+.admin-roms-table th:nth-child(5), .admin-roms-table td:nth-child(5) { width: 10%; }
+.admin-roms-table th:nth-child(6), .admin-roms-table td:nth-child(6) { width: 24%; }
+
+.admin-cell-name {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 500;
+    flex-wrap: nowrap;
+}
+
+.admin-user-icon {
+    font-size: 1rem;
+    flex-shrink: 0;
+}
+
+.admin-cell-date {
+    color: var(--nes-cream-muted);
+    font-family: 'Courier New', monospace;
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.admin-cell-actions {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+}
+
+.admin-cell-muted {
+    color: #444;
+    font-size: 0.75rem;
+}
+
+/* 角色徽章 */
+.admin-role-badge {
+    display: inline-block;
+    font-size: 0.62rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 3px;
+    font-family: var(--nes-font-display);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.admin-role-admin {
+    background: rgba(229, 37, 33, 0.2);
+    color: var(--nes-red);
+    border: 1px solid rgba(229, 37, 33, 0.3);
+}
+
+.admin-role-user {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--nes-cream-muted);
+    border: 1px solid #333;
+}
+
+/* 行内操作按钮 */
+.admin-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.3rem 0.55rem;
+    font-size: 0.72rem;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+    background: transparent;
+    white-space: nowrap;
+    line-height: 1;
+}
+
+.admin-btn-promote {
+    color: var(--nes-gold);
+    border-color: rgba(247, 212, 74, 0.3);
+}
+
+.admin-btn-promote:hover {
+    background: rgba(247, 212, 74, 0.12);
+}
+
+.admin-btn-demote {
+    color: var(--nes-amber);
+    border-color: rgba(243, 156, 18, 0.3);
+}
+
+.admin-btn-demote:hover {
+    background: rgba(243, 156, 18, 0.12);
+}
+
+.admin-btn-delete {
+    color: var(--nes-red);
+    border-color: rgba(229, 37, 33, 0.5);
+    min-width: 28px;
+}
+
+.admin-btn-delete:hover {
+    background: rgba(229, 37, 33, 0.2);
+    border-color: var(--nes-red);
+}
+
+/* 统计底栏 */
+.admin-footer {
+    text-align: center;
+    padding: 0.5rem 0;
+}
+
+.admin-footer-count {
+    font-size: 0.78rem;
+    color: var(--nes-cream-muted);
+}
+
+.admin-footer-count strong {
+    color: var(--nes-cream);
+}
+
+/* Toast 提示 */
+.admin-toast {
+    position: fixed;
+    bottom: 2rem;
+    right: 2rem;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 6px;
+    font-size: 0.82rem;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    animation: admin-toast-in 0.2s ease-out;
+    max-width: 400px;
+}
+
+@keyframes admin-toast-in {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.admin-toast-success {
+    background: var(--nes-green-dark);
+    border: 1px solid var(--nes-green);
+    color: var(--nes-green);
+}
+
+.admin-toast-error {
+    background: rgba(139, 0, 0, 0.6);
+    border: 1px solid var(--nes-red);
+    color: var(--nes-red);
+}
+
+.admin-toast-info {
+    background: #1a2a3a;
+    border: 1px solid #2a4a6a;
+    color: #8ab4d0;
+}
+
+.admin-toast-close {
+    background: none;
+    border: none;
+    color: inherit;
+    opacity: 0.5;
+    cursor: pointer;
+    font-size: 1.1rem;
+    padding: 0;
+    line-height: 1;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.admin-toast-close:hover {
+    opacity: 1;
+}
+
+/* 删除确认弹窗 */
+.admin-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10000;
+    animation: admin-fade-in 0.15s ease-out;
+}
+
+@keyframes admin-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.admin-modal {
+    background: var(--nes-dark);
+    border: 2px solid var(--nes-panel);
+    border-radius: 8px;
+    max-width: 420px;
+    width: 90%;
+    overflow: hidden;
+    box-shadow: 0 0 30px rgba(0, 0, 0, 0.6);
+}
+
+.admin-modal-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 1rem 1.25rem;
+    background: var(--nes-panel);
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--nes-cream);
+}
+
+.admin-modal-icon {
+    font-size: 1.2rem;
+}
+
+.admin-modal-body {
+    padding: 1.25rem;
+    font-size: 0.85rem;
+    color: var(--nes-cream-muted);
+    line-height: 1.5;
+}
+
+.admin-modal-body strong {
+    color: var(--nes-cream);
+}
+
+.admin-modal-warn {
+    color: var(--nes-red);
+    font-size: 0.8rem;
+    margin-top: 0.75rem;
+}
+
+.admin-modal-list {
+    margin: 0.5rem 0 0 1rem;
+    padding: 0;
+    font-size: 0.8rem;
+    color: var(--nes-cream-muted);
+}
+
+.admin-modal-list li {
+    margin-bottom: 0.2rem;
+}
+
+.admin-modal-actions {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+    padding: 1rem 1.25rem;
+    border-top: 1px solid var(--nes-border);
+}
+
+/* ============================================
+   Admin: ROM 管理页专用样式
+   ============================================ */
+
+.admin-section {
+    margin-bottom: 1rem;
+}
+
+.admin-section-title {
+    font-family: var(--nes-font-display);
+    font-size: 0.55rem;
+    color: var(--nes-cream);
+    margin: 0;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+/* 上传区域折叠 */
+.admin-upload-toggle {
+    cursor: pointer;
+    user-select: none;
+}
+
+.admin-upload-toggle:hover {
+    color: var(--nes-gold);
+}
+
+.admin-toggle {
+    font-size: 0.6rem;
+    color: var(--nes-cream-muted);
+    margin-left: 0.4rem;
+}
+
+.admin-upload-section .admin-upload-toggle:hover .admin-toggle {
+    color: var(--nes-gold);
+}
+
+/* 上传区域 */
+.admin-upload {
+    display: flex;
+    flex-direction: row;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.5rem;
+}
+
+.admin-file-input::file-selector-button {
+    background: var(--nes-dark, #111);
+    color: var(--nes-cream, #d4d0c8);
+    border: 1px solid var(--nes-gold, #c8a84e);
+    padding: 0.35rem 0.75rem;
+    font-size: 0.75rem;
+    font-family: var(--nes-font-display);
+    cursor: pointer;
+    border-radius: 3px;
+    letter-spacing: 0.04em;
+    margin-right: 0.5rem;
+}
+
+.admin-file-input::file-selector-button:hover {
+    background: var(--nes-gold, #c8a84e);
+    color: #000;
+}
+
+.admin-file-input {
+    color: var(--nes-cream, #d4d0c8);
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    font-size: 0.78rem;
+}
+
+.admin-upload-message {
+    padding: 0.4rem 0.6rem;
+    font-size: 0.78rem;
+    margin-top: 0.3rem;
+}
+
+.admin-upload-error {
+    color: var(--nes-red);
+    border: 1px solid rgba(229, 37, 33, 0.3);
+    border-radius: 2px;
+}
+
+.admin-upload-success {
+    color: var(--nes-green);
+    border: 1px solid rgba(46, 204, 113, 0.3);
+    border-radius: 2px;
+}
+
+.admin-upload-progress {
+    color: var(--nes-cream-muted);
+    font-size: 0.78rem;
+    margin-top: 0.3rem;
+    animation: admin-upload-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes admin-upload-pulse {
+    0%, 100% { opacity: 0.5; }
+    50% { opacity: 1; }
+}
+
+/* 上传文件列表 */
+.admin-upload-files {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 0.5rem;
+    padding: 0.4rem 0.6rem;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--nes-border);
+    border-radius: 2px;
+    max-height: 30vh;
+    overflow-y: auto;
+}
+
+.admin-upload-file,
+.admin-upload-file-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.78rem;
+    color: var(--nes-cream);
+}
+
+.admin-upload-file-name {
+    color: var(--nes-cream);
+    font-size: 0.78rem;
+}
+
+.admin-upload-file-size {
+    color: var(--nes-cream-muted);
+    font-family: 'Courier New', monospace;
+    font-size: 0.72rem;
+    margin-left: 0.5rem;
+}
+
+/* 工具栏 */
+.admin-table-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.75rem;
+}
+
+.admin-table-count {
+    font-size: 0.72rem;
+    color: var(--nes-cream-muted);
+    background: rgba(0, 0, 0, 0.3);
+    padding: 0.15rem 0.5rem;
+    border-radius: 2px;
+    font-family: 'Courier New', monospace;
+}
+
+.admin-table-wrapper {
+    overflow-x: auto;
+}
+
+/* 编辑重命名 */
+.admin-edit-name {
+    display: inline-flex;
+    flex-direction: row;
+    gap: 0.3rem;
+    align-items: center;
+}
+
+.admin-name-input {
+    background: var(--nes-dark);
+    color: var(--nes-cream);
+    border: 1px solid var(--nes-border);
+    padding: 0.2rem 0.4rem;
+    font-size: 0.8rem;
+    font-family: inherit;
+    border-radius: 2px;
+    outline: none;
+    width: 100%;
+    min-width: 0;
+    transition: border-color 0.15s;
+}
+
+.admin-name-input:focus {
+    border-color: var(--nes-gold);
+}
+
+.admin-btn-small {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    padding: 0;
+    line-height: 1;
+    transition: border-color 0.3s, background 0.15s;
+    flex-shrink: 0;
+}
+
+.admin-btn-small:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+/* 文件名单元格 */
+.admin-td-filename {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: 'Courier New', monospace;
+    font-size: 0.75rem;
+}
+
+/* 空状态 */
+.admin-table-empty {
+    text-align: center;
+    color: var(--nes-cream-muted);
+    padding: 2rem 0;
+    font-size: 0.78rem;
+}
+
+/* 状态徽章 */
+.admin-status-badge {
+    display: inline-block;
+    font-size: 0.55rem;
+    font-family: var(--nes-font-display);
+    padding: 0.15rem 0.45rem;
+    border-radius: 2px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.4;
+}
+
+.status-normal {
+    background: rgba(138, 138, 122, 0.15);
+    color: var(--nes-cream-muted);
+}
+
+.status-pending-delete {
+    background: rgba(243, 156, 18, 0.2);
+    color: var(--nes-amber);
+}
+
+.status-incompatible {
+    background: rgba(229, 37, 33, 0.2);
+    color: var(--nes-red);
+}
+
+.status-in-use {
+    background: rgba(46, 204, 113, 0.15);
+    color: var(--nes-green);
+}
+
+/* 行状态 */
+.row-pending-delete {
+    opacity: 0.5;
+}
+
+.row-incompatible {
+    opacity: 0.5;
+    font-style: italic;
+}
+
+/* 成功按钮（重命名反馈） */
+.admin-btn-success {
+    border-color: var(--nes-green) !important;
+}
+
+/* 当前用户标签 */
+.admin-current-badge {
+    display: inline-block;
+    font-size: 0.5rem;
+    font-family: var(--nes-font-display);
+    background: var(--nes-green-dark);
+    color: var(--nes-green);
+    border: 1px solid var(--nes-green);
+    padding: 0.1rem 0.35rem;
+    border-radius: 2px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-left: 0.4rem;
+    vertical-align: middle;
+    line-height: 1.3;
+}
+
+/* ============================================
+   Admin: 日志管理页样式（从 AdminLogs.razor 迁移）
+   ============================================ */
+
+/* 底栏 Flex 布局（仅在日志页生效） */
+.admin-page-logs .admin-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+/* 过滤栏 */
+.admin-logs-filter {
+    margin-bottom: 0.75rem;
+}
+
+.admin-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: flex-end;
+    background: rgba(0, 0, 0, 0.4);
+    border: 1px solid var(--nes-border);
+    border-radius: 2px;
+    padding: 0.75rem;
+}
+
+.admin-filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 120px;
+}
+
+.admin-filter-grow {
+    flex: 1;
+    min-width: 160px;
+}
+
+.admin-filter-label {
+    font-size: 0.7rem;
+    color: var(--nes-cream-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.admin-filter-select,
+.admin-filter-input {
+    background: #1a1a1a;
+    color: var(--nes-cream);
+    border: 1px solid var(--nes-border);
+    padding: 0.3rem 0.5rem;
+    font-size: 0.8rem;
+    font-family: 'Courier New', monospace;
+    border-radius: 2px;
+    outline: none;
+}
+
+.admin-filter-select:focus,
+.admin-filter-input:focus {
+    border-color: var(--nes-gold);
+}
+
+.admin-filter-select option {
+    background: #1a1a1a;
+    color: var(--nes-cream);
+}
+
+.admin-filter-actions {
+    display: flex;
+    gap: 0.4rem;
+    align-items: flex-end;
+    padding-bottom: 1px;
+}
+
+.admin-filter-actions .nes-btn-user-primary,
+.admin-filter-actions .nes-btn-user-secondary {
+    font-size: 0.75rem;
+    padding: 0.3rem 0.7rem;
+    white-space: nowrap;
+}
+
+/* 日志表格 */
+.admin-logs-table {
+    table-layout: fixed;
+}
+
+.admin-th-time { width: 200px; }
+.admin-th-level { width: 150px; }
+.admin-th-category { width: 150px; }
+.admin-th-instance { width: 150px; }
+
+.admin-cell-time {
+    font-family: 'Courier New', monospace;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    color: var(--nes-cream-muted);
+}
+
+.admin-cell-instance {
+    font-family: 'Courier New', monospace;
+    font-size: 0.75rem;
+    color: var(--nes-cream-muted);
+}
+
+.admin-cell-msg {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.8rem;
+}
+
+/* Level 颜色标签 */
+.admin-log-level {
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: bold;
+    padding: 0.1rem 0.4rem;
+    border-radius: 2px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.admin-log-level.level-error {
+    color: #ff4444;
+    background: rgba(255, 68, 68, 0.15);
+}
+
+.admin-log-level.level-warning {
+    color: #ffaa00;
+    background: rgba(255, 170, 0, 0.15);
+}
+
+.admin-log-level.level-information {
+    color: #44bbff;
+    background: rgba(68, 187, 255, 0.12);
+}
+
+.admin-log-level.level-debug {
+    color: #88aa88;
+    background: rgba(136, 170, 136, 0.12);
+}
+
+/* 行可点击 */
+.admin-log-row {
+    cursor: pointer;
+}
+
+.admin-log-row-active {
+    background: rgba(200, 168, 78, 0.08) !important;
+}
+
+/* 展开详情行 */
+.admin-log-detail-row td {
+    padding: 0 !important;
+    border-bottom: 1px solid var(--nes-border);
+}
+
+.admin-log-detail {
+    background: rgba(0, 0, 0, 0.5);
+    padding: 0.75rem 1rem;
+    border-top: 1px solid var(--nes-gold);
+    font-size: 0.8rem;
+}
+
+.admin-detail-field {
+    margin-bottom: 0.6rem;
+}
+
+.admin-detail-field:last-child {
+    margin-bottom: 0;
+}
+
+.admin-detail-label {
+    display: block;
+    font-size: 0.7rem;
+    color: var(--nes-gold);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 0.2rem;
+}
+
+.admin-detail-pre {
+    background: #0a0a0a;
+    border: 1px solid var(--nes-border);
+    border-radius: 2px;
+    padding: 0.5rem;
+    margin: 0;
+    font-family: 'Courier New', monospace;
+    font-size: 0.75rem;
+    color: var(--nes-cream);
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 200px;
+    overflow-y: auto;
+    line-height: 1.4;
+}
+
+.admin-detail-exception {
+    color: #ff6666;
+}
+
+.admin-detail-json {
+    color: #88ccaa;
+}
+
+.admin-detail-meta {
+    display: flex;
+    gap: 1.5rem;
+    font-size: 0.75rem;
+    color: var(--nes-cream-muted);
+    margin-bottom: 0.4rem;
+}
+
+.admin-detail-meta code {
+    color: var(--nes-cream);
+    background: rgba(255, 255, 255, 0.05);
+    padding: 0.05rem 0.3rem;
+    border-radius: 2px;
+    font-family: 'Courier New', monospace;
+    font-size: 0.7rem;
+}
+
+/* 空状态提示 */
+.admin-empty-hint {
+    font-size: 0.8rem;
+    color: var(--nes-cream-muted);
+    margin-top: 0.5rem;
+}
+
+/* 分页 */
+.admin-footer-pages {
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+}
+
+.admin-page-btn,
+.admin-page-num {
+    background: #1a1a1a;
+    color: var(--nes-cream);
+    border: 1px solid var(--nes-border);
+    padding: 0.2rem 0.5rem;
+    font-size: 0.75rem;
+    font-family: 'Courier New', monospace;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: border-color 0.15s;
+}
+
+.admin-page-btn:hover:not(.disabled),
+.admin-page-num:hover {
+    border-color: var(--nes-gold);
+}
+
+.admin-page-btn.disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.admin-page-num.active {
+    background: var(--nes-gold);
+    color: #000;
+    border-color: var(--nes-gold);
+}
+
+.admin-page-ellipsis {
+    color: var(--nes-cream-muted);
+    padding: 0 0.2rem;
+    font-size: 0.75rem;
+}
+
+/* ============================================
+   Admin: NES CRT 终端增强样式
+   ============================================ */
+
+/* 终端光标闪烁 */
+@keyframes cursor-blink {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 0.1; }
+}
+
+/* 管理页 section-title 绿色磷光 */
+.admin-page .admin-section-title {
+    text-shadow: 0 0 8px var(--nes-green);
+}
+
+/* 管理页 header 底部 CRT 辉光线 */
+.admin-page .admin-header {
+    position: relative;
+}
+
+.admin-page .admin-header::after {
+    content: '';
+    display: block;
+    width: 60%;
+    height: 1px;
+    margin: 0.75rem auto 0;
+    background: linear-gradient(
+        90deg,
+        transparent,
+        var(--nes-green) 20%,
+        var(--nes-green) 80%,
+        transparent
+    );
+    box-shadow: 0 0 6px var(--nes-green), 0 0 12px rgba(46, 204, 113, 0.3);
+}
+
+/* 移动端响应式 */
+@media (max-width: 768px) {
+    .admin-page {
+        padding: 0.5rem;
+    }
+
+    .admin-header {
+        margin-bottom: 1rem;
+    }
+
+    .admin-crt-screen {
+        max-height: 55vh;
+    }
+
+    .admin-table-wrapper {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .admin-edit-name {
+        flex-wrap: wrap;
+    }
+
+    .admin-name-input {
+        width: 100%;
+        min-width: 80px;
+    }
+
+    .admin-upload {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .admin-table thead th,
+    .admin-table tbody td {
+        padding: 0.35rem 0.3rem;
+        font-size: 0.7rem;
+    }
+
+    .admin-cell-actions {
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .admin-page {
+        padding: 0.25rem;
+    }
+
+    .admin-crt-screen {
+        max-height: 50vh;
+    }
+
+    .admin-table thead th {
+        font-size: 0.4rem;
+        padding: 0.35rem 0.25rem;
+    }
+
+    .admin-table tbody td {
+        font-size: 0.65rem;
+        padding: 0.3rem 0.25rem;
+    }
+
+    .admin-btn {
+        padding: 0.2rem 0.35rem;
+        font-size: 0.65rem;
+    }
+}
+

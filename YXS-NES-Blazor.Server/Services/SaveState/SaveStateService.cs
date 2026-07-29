@@ -57,7 +57,7 @@ public class SaveStateService : ISaveStateService
         UpdateSlotMeta(userName, romId, slotIndex, new SaveSlotInfo
         {
             SlotIndex = slotIndex,
-            SavedAt = DateTime.Now,
+            SavedAt = DateTime.UtcNow,
             FrameCount = frameCount,
             FileSize = stateData.Length,
             GameName = gameName,

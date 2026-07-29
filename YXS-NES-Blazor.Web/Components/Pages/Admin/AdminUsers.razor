@@ -1,0 +1,301 @@
+@page "/admin/users"
+@rendermode InteractiveServer
+@implements IDisposable
+
+<PageTitle>用户管理 - YXS-NES</PageTitle>
+
+<div class="admin-page">
+
+    @* ======== 页头 ======== *@
+    <header class="admin-header">
+        <h1 class="admin-title">用户管理</h1>
+        <p class="admin-subtitle">管理员 · 管理所有注册用户</p>
+    </header>
+
+    @* ======== CRT 屏幕框 + 表格 ======== *@
+    <div class="admin-crt">
+        <div class="admin-crt-screen">
+            @if (_users.Count == 0)
+            {
+                <div class="admin-empty">
+                    <span class="admin-empty-text">NO USERS</span>
+                </div>
+            }
+            else
+            {
+                <table class="admin-table admin-users-table">
+                    <thead>
+                        <tr>
+                            <th>用户名</th>
+                            <th>角色</th>
+                            <th>创建时间</th>
+                            <th>最后访问</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var user in _users)
+                        {
+                            <tr class="@GetRowClass(user)" @key="user.Name">
+                                <td class="admin-cell-name">
+                                    <span class="admin-user-icon">@GetUserIcon(user)</span>
+                                    <span>@user.Name</span>
+                                    @if (user.Name == UserService.CurrentUserName)
+                                    {
+                                        <span class="admin-current-badge">当前</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="admin-role-badge @GetRoleClass(user)">@user.Role</span>
+                                </td>
+                                <td class="admin-cell-date">@FormatDate(user.CreatedAt)</td>
+                                <td class="admin-cell-date">@FormatDate(user.LastAccessedAt)</td>
+                                <td class="admin-cell-actions">
+                                    @if (user.Name != "Default" && user.Name != UserService.CurrentUserName)
+                                    {
+                                        @if (user.Role == "User")
+                                        {
+                                            <button class="admin-btn admin-btn-promote"
+                                                    @onclick="() => PromoteUser(user)"
+                                                    title="提升为管理员">
+                                                ↑ 提升
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <button class="admin-btn admin-btn-demote"
+                                                    @onclick="() => DemoteUser(user)"
+                                                    title="降级为普通用户">
+                                                ↓ 降级
+                                            </button>
+                                        }
+
+                                        <button class="admin-btn admin-btn-delete"
+                                                @onclick="() => ConfirmDelete(user)"
+                                                title="删除用户（清理所有数据）">
+                                            🗑 删除
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="admin-cell-muted">—</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+        @* CRT 扫描线覆盖 *@
+        <div class="admin-crt-scanlines"></div>
+    </div>
+
+    @* ======== 统计 ======== *@
+    <div class="admin-footer">
+        <span class="admin-footer-count">
+            共 <strong>@_users.Count</strong> 个用户，
+            管理员 <strong>@_users.Count(u => u.Role == "Admin")</strong> 位
+        </span>
+    </div>
+
+    @* ======== 删除确认弹窗 ======== *@
+    @if (_showDeleteConfirm)
+    {
+        <div class="admin-modal-overlay" @onclick="CancelDelete">
+            <div class="admin-modal" @onclick:stopPropagation="true">
+                <div class="admin-modal-header">
+                    <span class="admin-modal-icon">⚠️</span>
+                    <span>确认删除用户</span>
+                </div>
+                <div class="admin-modal-body">
+                    <p>确定要删除用户 <strong>@_deleteTarget?.Name</strong> 吗？</p>
+                    <p class="admin-modal-warn">
+                        此操作将<strong>永久删除</strong>该用户的所有数据，包括：
+                    </p>
+                    <ul class="admin-modal-list">
+                        <li>即时存档</li>
+                        <li>SRAM 电池存档</li>
+                        <li>用户配置</li>
+                        <li>用户资料</li>
+                    </ul>
+                </div>
+                <div class="admin-modal-actions">
+                    <button class="nes-btn-user-secondary" @onclick="CancelDelete">取消</button>
+                    <button class="nes-btn-user-danger" @onclick="ExecuteDelete">确认删除</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* ======== Toast 提示 ======== *@
+    @if (!string.IsNullOrEmpty(_toastMessage))
+    {
+        <div class="admin-toast @_toastClass">
+            <span>@_toastMessage</span>
+            <button class="admin-toast-close" @onclick="ClearToast">✕</button>
+        </div>
+    }
+
+</div>
+
+@code {
+    [Inject] private UserService UserService { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private List<UserInfo> _users = new();
+    private bool _showDeleteConfirm;
+    private UserInfo? _deleteTarget;
+    private string _toastMessage = "";
+    private string _toastClass = "admin-toast-info";
+    private CancellationTokenSource? _toastCts;
+
+    protected override void OnInitialized()
+    {
+        // 权限检查
+        if (!UserService.IsAdmin())
+        {
+            Nav.NavigateTo("/");
+            return;
+        }
+
+        // 订阅用户切换事件——切换到非 Admin 时自动退出
+        UserService.OnUserChanged += OnUserChangedHandler;
+
+        LoadUsers();
+    }
+
+    private void OnUserChangedHandler(string _)
+    {
+        if (!UserService.IsAdmin())
+            Nav.NavigateTo("/", forceLoad: false);
+    }
+
+    public void Dispose()
+    {
+        UserService.OnUserChanged -= OnUserChangedHandler;
+        _toastCts?.Cancel();
+        _toastCts?.Dispose();
+    }
+
+    private void LoadUsers()
+    {
+        _users = UserService.GetAllUsersGlobal()
+            .OrderByDescending(u => u.Role == "Admin")
+            .ThenBy(u => u.Name)
+            .ToList();
+    }
+
+    private async Task PromoteUser(UserInfo user)
+    {
+        var result = await UserService.SetUserRole(user.Name, "Admin");
+        if (result == UserResult.Success)
+        {
+            ShowToast("已将 " + user.Name + " 提升为管理员", "admin-toast-success");
+            LoadUsers();
+            StateHasChanged();
+        }
+        else
+        {
+            ShowToast("操作失败：" + ResultMessage(result), "admin-toast-error");
+        }
+    }
+
+    private async Task DemoteUser(UserInfo user)
+    {
+        var result = await UserService.SetUserRole(user.Name, "User");
+        if (result == UserResult.Success)
+        {
+            ShowToast("已将 " + user.Name + " 降级为普通用户", "admin-toast-success");
+            LoadUsers();
+            StateHasChanged();
+        }
+        else
+        {
+            ShowToast("操作失败：" + ResultMessage(result), "admin-toast-error");
+        }
+    }
+
+    private void ConfirmDelete(UserInfo user)
+    {
+        _deleteTarget = user;
+        _showDeleteConfirm = true;
+    }
+
+    private void CancelDelete()
+    {
+        _showDeleteConfirm = false;
+        _deleteTarget = null;
+    }
+
+    private async Task ExecuteDelete()
+    {
+        if (_deleteTarget == null) return;
+
+        var result = await UserService.AdminDeleteUser(_deleteTarget.Name);
+        _showDeleteConfirm = false;
+        _deleteTarget = null;
+
+        if (result == UserResult.Success)
+        {
+            ShowToast("已删除用户", "admin-toast-success");
+            LoadUsers();
+            StateHasChanged();
+        }
+        else
+        {
+            ShowToast("删除失败：" + ResultMessage(result), "admin-toast-error");
+        }
+    }
+
+    private void ShowToast(string message, string cssClass)
+    {
+        _toastMessage = message;
+        _toastClass = cssClass;
+
+        // 自动 5 秒消失
+        _toastCts?.Cancel();
+        _toastCts?.Dispose();
+        _toastCts = new CancellationTokenSource();
+        _ = AutoDismissToast(_toastCts.Token);
+    }
+
+    private async Task AutoDismissToast(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(5000, ct);
+            if (!ct.IsCancellationRequested)
+            {
+                _toastMessage = "";
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private void ClearToast()
+    {
+        _toastMessage = "";
+        _toastCts?.Cancel();
+    }
+
+    private static string GetRowClass(UserInfo user) => user.Role == "Admin" ? "admin-row-admin" : "";
+
+    private static string GetUserIcon(UserInfo user) => user.Role == "Admin" ? "🛡️" : "👤";
+
+    private static string GetRoleClass(UserInfo user) => user.Role == "Admin" ? "admin-role-admin" : "admin-role-user";
+
+    private static string FormatDate(DateTime dt) => dt == default ? "—" : dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+    private static string ResultMessage(UserResult result) => result switch
+    {
+        UserResult.CannotModifySelf => "不能对自己的角色进行操作",
+        UserResult.LastAdmin => "不能操作最后一个管理员",
+        UserResult.IsDefault => "不能操作 Default 用户",
+        UserResult.CannotDeleteSelf => "不能删除当前登录用户",
+        UserResult.NotAdmin => "该用户不是管理员",
+        UserResult.NotFound => "用户不存在",
+        _ => "未知错误"
+    };
+}

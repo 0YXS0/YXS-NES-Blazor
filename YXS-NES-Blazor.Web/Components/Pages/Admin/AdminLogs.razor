@@ -1,0 +1,399 @@
+@page "/admin/logs"
+@rendermode InteractiveServer
+@using YXS_NES_Blazor.Server.Services.Logging
+@implements IDisposable
+
+<PageTitle>日志管理 - YXS-NES</PageTitle>
+
+<div class="admin-page admin-page-logs">
+
+    @* ======== 页头 ======== *@
+    <header class="admin-header">
+        <h1 class="admin-title">日志管理</h1>
+        <p class="admin-subtitle">管理员 · 查看系统日志</p>
+    </header>
+
+    @* ======== 过滤栏 ======== *@
+    <div class="admin-logs-filter">
+        <div class="admin-filter-row">
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">Level</label>
+                <select class="admin-filter-select" @bind="_level">
+                    <option value="">全部</option>
+                    <option value="Debug">Debug</option>
+                    <option value="Information">Info</option>
+                    <option value="Warning">Warning</option>
+                    <option value="Error">Error</option>
+                </select>
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">Category</label>
+                <select class="admin-filter-select" @bind="_category">
+                    <option value="">全部</option>
+                    <option value="System">System</option>
+                    <option value="Single">Single</option>
+                    <option value="Multiplayer">Multiplayer</option>
+                    <option value="Other">Other</option>
+                </select>
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">Instance</label>
+                <select class="admin-filter-select" @bind="_instanceTag">
+                    <option value="">全部</option>
+                    @foreach (var tag in _instanceTags)
+                    {
+                        <option value="@tag">@tag</option>
+                    }
+                </select>
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">起始时间</label>
+                <input class="admin-filter-input" type="datetime-local" @bind="_startTime" />
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">结束时间</label>
+                <input class="admin-filter-input" type="datetime-local" @bind="_endTime" />
+            </div>
+            <div class="admin-filter-group admin-filter-grow">
+                <label class="admin-filter-label">关键词</label>
+                <input class="admin-filter-input" type="text" placeholder="搜索消息内容..."
+                       @bind="_keyword" @bind:event="oninput" @onkeyup="HandleKeyUp" />
+            </div>
+            <div class="admin-filter-actions">
+                <button class="nes-btn-user-primary" @onclick="QueryLogs">🔍 查询</button>
+                <button class="nes-btn-user-secondary" @onclick="ResetFilter">重置</button>
+            </div>
+        </div>
+    </div>
+
+    @* ======== CRT 屏幕框 + 表格 ======== *@
+    <div class="admin-crt">
+        <div class="admin-crt-screen">
+            @if (!_hasQueried)
+            {
+                <div class="admin-empty">
+                    <span class="admin-empty-text">INPUT QUERY</span>
+                    <p class="admin-empty-hint">选择过滤条件后点击「查询」</p>
+                </div>
+            }
+            else if (_result.Items.Count == 0)
+            {
+                <div class="admin-empty">
+                    <span class="admin-empty-text">@(_queryError ? "QUERY ERROR" : "NO RESULTS")</span>
+                    <p class="admin-empty-hint">@(_queryError ? "查询执行失败，请检查日志数据库" : "没有匹配的日志条目")</p>
+                </div>
+            }
+            else
+            {
+                <table class="admin-table admin-logs-table">
+                    <thead>
+                        <tr>
+                            <th class="admin-th-time">时间</th>
+                            <th class="admin-th-level">Level</th>
+                            <th class="admin-th-category">Category</th>
+                            <th class="admin-th-instance">Instance</th>
+                            <th class="admin-th-message">Message</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in _result.Items)
+                        {
+                            @* 主行 *@
+                            <tr class="admin-log-row @(_expandedId == entry.Id ? "admin-log-row-active" : "")" @key="entry.Id"
+                                @onclick="() => ToggleExpand(entry.Id)">
+                                <td class="admin-cell-time">@FormatTime(entry.Timestamp)</td>
+                                <td>
+                                    <span class="admin-log-level @GetLevelClass(entry.Level)">@entry.Level</span>
+                                </td>
+                                <td>@entry.LogCategory</td>
+                                <td class="admin-cell-instance">@(entry.InstanceTag ?? "—")</td>
+                                <td class="admin-cell-msg" title="@entry.Message">
+                                    @TruncateMessage(entry.Message, 80)
+                                </td>
+                            </tr>
+                            @* 展开详情行 *@
+                            @if (_expandedId == entry.Id)
+                            {
+                                <tr class="admin-log-detail-row">
+                                    <td colspan="5">
+                                        <div class="admin-log-detail">
+                                            <div class="admin-detail-field">
+                                                <span class="admin-detail-label">完整消息</span>
+                                                <pre class="admin-detail-pre">@entry.Message</pre>
+                                            </div>
+                                            @if (!string.IsNullOrEmpty(entry.Exception))
+                                            {
+                                                <div class="admin-detail-field">
+                                                    <span class="admin-detail-label">异常堆栈</span>
+                                                    <pre class="admin-detail-pre admin-detail-exception">@entry.Exception</pre>
+                                                </div>
+                                            }
+                                            <div class="admin-detail-meta">
+                                                <span>SourceContext: <code>@(entry.SourceContext ?? "—")</code></span>
+                                                <span>ThreadId: <code>@(entry.ThreadId?.ToString() ?? "—")</code></span>
+                                            </div>
+                                            @if (entry.Properties != "{}")
+                                            {
+                                                <div class="admin-detail-field">
+                                                    <span class="admin-detail-label">扩展属性</span>
+                                                    <pre class="admin-detail-pre admin-detail-json">@FormatJson(entry.Properties)</pre>
+                                                </div>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+        @* CRT 扫描线覆盖 *@
+        <div class="admin-crt-scanlines"></div>
+    </div>
+
+    @* ======== 底栏：统计 + 分页 ======== *@
+    <div class="admin-footer">
+        <div class="admin-footer-count">
+            @if (_hasQueried)
+            {
+                <span>共 <strong>@_result.TotalCount</strong> 条，第 @_currentPage / @_totalPages 页</span>
+            }
+        </div>
+        @if (_hasQueried && _totalPages > 1)
+        {
+            <div class="admin-footer-pages">
+                <button class="admin-page-btn @(_currentPage <= 1 ? "disabled" : "")"
+                        @onclick="() => GoToPage(_currentPage - 1)"
+                        disabled="@(_currentPage <= 1)">
+                    ◀ 上一页
+                </button>
+
+                @foreach (var pg in GetVisiblePages())
+                {
+                    if (pg == -1)
+                    {
+                        <span class="admin-page-ellipsis">…</span>
+                    }
+                    else
+                    {
+                        <button class="admin-page-num @(pg == _currentPage ? "active" : "")"
+                                @onclick="() => GoToPage(pg)">
+                            @pg
+                        </button>
+                    }
+                }
+
+                <button class="admin-page-btn @(_currentPage >= _totalPages ? "disabled" : "")"
+                        @onclick="() => GoToPage(_currentPage + 1)"
+                        disabled="@(_currentPage >= _totalPages)">
+                    下一页 ▶
+                </button>
+            </div>
+        }
+    </div>
+
+</div>
+
+
+@code {
+    [Inject] private LogQueryService LogQuery { get; set; } = default!;
+    [Inject] private UserService UserService { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    // === 过滤条件 ===
+    private string _level = "";
+    private string _category = "";
+    private string _instanceTag = "";
+    private List<string> _instanceTags = new();
+    private DateTime? _startTime;
+    private DateTime? _endTime;
+    private string _keyword = "";
+
+    // === 查询结果 ===
+    private LogQueryResult _result = new();
+    private int _currentPage = 1;
+    private bool _hasQueried;
+
+    // === 展开控制 ===
+    private long _expandedId = -1;
+    private bool _queryError;
+
+    private int _totalPages => Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)50));
+
+    protected override void OnInitialized()
+    {
+        // 权限检查
+        if (!UserService.IsAdmin())
+        {
+            Nav.NavigateTo("/");
+            return;
+        }
+
+        // 订阅用户切换事件——切换到非 Admin 时自动退出
+        UserService.OnUserChanged += OnUserChangedHandler;
+
+        _instanceTags = LogQuery.GetDistinctInstanceTags();
+    }
+
+    private void OnUserChangedHandler(string _)
+    {
+        if (!UserService.IsAdmin())
+            Nav.NavigateTo("/", forceLoad: false);
+    }
+
+    public void Dispose()
+    {
+        UserService.OnUserChanged -= OnUserChangedHandler;
+    }
+
+    /// <summary>执行查询</summary>
+    private void QueryLogs()
+    {
+        _currentPage = 1;
+        _expandedId = -1;
+        ExecuteQuery();
+    }
+
+    /// <summary>重置过滤条件</summary>
+    private void ResetFilter()
+    {
+        _level = "";
+        _category = "";
+        _instanceTag = "";
+        _startTime = null;
+        _endTime = null;
+        _keyword = "";
+        _currentPage = 1;
+        _expandedId = -1;
+        _hasQueried = false;
+        _queryError = false;
+        _result = new LogQueryResult();
+    }
+
+    /// <summary>跳转到指定页</summary>
+    private void GoToPage(int page)
+    {
+        if (page < 1 || page > _totalPages) return;
+        _currentPage = page;
+        _expandedId = -1;
+        ExecuteQuery();
+    }
+
+    /// <summary>键盘回车触发查询</summary>
+    private void HandleKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            QueryLogs();
+    }
+
+    /// <summary>展开/折叠详情行</summary>
+    private void ToggleExpand(long id)
+    {
+        _expandedId = _expandedId == id ? -1 : id;
+    }
+
+    /// <summary>执行查询（构建过滤条件并调用 LogQueryService）</summary>
+    private void ExecuteQuery()
+    {
+        // datetime-local 返回的 DateTime 的 Kind 为 Unspecified，需作为 Local 处理并转为 UTC
+        DateTime? start = _startTime.HasValue
+            ? DateTime.SpecifyKind(_startTime.Value, DateTimeKind.Local).ToUniversalTime()
+            : null;
+
+        DateTime? end = _endTime.HasValue
+            ? DateTime.SpecifyKind(_endTime.Value, DateTimeKind.Local).ToUniversalTime()
+            : null;
+
+        var filter = new LogQueryFilter
+        {
+            Level = string.IsNullOrWhiteSpace(_level) ? null : _level,
+            LogCategory = string.IsNullOrWhiteSpace(_category) ? null : _category,
+            InstanceTag = string.IsNullOrWhiteSpace(_instanceTag) ? null : _instanceTag,
+            StartTime = start,
+            EndTime = end,
+            Keyword = string.IsNullOrWhiteSpace(_keyword) ? null : _keyword,
+            Page = _currentPage,
+            PageSize = 50
+        };
+
+        try
+        {
+            _result = LogQuery.QueryLogs(filter);
+            _queryError = false;
+        }
+        catch
+        {
+            _result = new LogQueryResult();
+            _queryError = true;
+        }
+        _hasQueried = true;
+    }
+
+    // === 辅助方法 ===
+
+    private static string FormatTime(string? timestamp)
+    {
+        if (string.IsNullOrEmpty(timestamp)) return "—";
+        // 解析 ISO 8601 UTC 时间戳并转为本地时间
+        if (DateTime.TryParse(timestamp, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dt))
+            return dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+        // 回退：直接截取前 19 字符
+        var ts = timestamp.Length >= 19
+            ? timestamp[..10] + " " + timestamp[11..19]
+            : timestamp;
+        return ts;
+    }
+
+    private static string GetLevelClass(string level) => level.ToLowerInvariant() switch
+    {
+        "error" => "level-error",
+        "warning" => "level-warning",
+        "information" => "level-information",
+        _ => "level-debug"
+    };
+
+    private static string TruncateMessage(string message, int maxLen)
+    {
+        if (string.IsNullOrEmpty(message)) return "";
+        return message.Length <= maxLen ? message : message[..maxLen] + "…";
+    }
+
+    private static string FormatJson(string json)
+    {
+        if (string.IsNullOrEmpty(json) || json == "{}") return json;
+        try
+        {
+            var obj = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(json);
+            return System.Text.Json.JsonSerializer.Serialize(obj, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+        catch
+        {
+            return json;
+        }
+    }
+
+    /// <summary>生成智能页码列表（含省略号）</summary>
+    private IEnumerable<int> GetVisiblePages()
+    {
+        if (_totalPages <= 7)
+            return Enumerable.Range(1, _totalPages);
+
+        var pages = new List<int> { 1 };
+
+        if (_currentPage > 3)
+            pages.Add(-1); // 省略号
+
+        var start = Math.Max(2, _currentPage - 1);
+        var end = Math.Min(_totalPages - 1, _currentPage + 1);
+
+        for (var i = start; i <= end; i++)
+            pages.Add(i);
+
+        if (_currentPage < _totalPages - 2)
+            pages.Add(-1);
+
+        pages.Add(_totalPages);
+        return pages;
+    }
+}

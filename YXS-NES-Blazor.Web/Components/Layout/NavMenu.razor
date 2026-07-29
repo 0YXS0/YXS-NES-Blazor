@@ -1,3 +1,6 @@
+@inject UserService UserService
+@implements IDisposable
+
 <nav class="navbar navbar-expand-lg fixed-top">
     <div class="container-fluid">
         <a class="navbar-brand d-flex align-items-center" href="">
@@ -13,30 +16,42 @@
         <div class="collapse navbar-collapse @NavCollapseClass" id="navbarNav">
             <ul class="navbar-nav me-auto">
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="emulator" @onclick="CollapseNav">
+                    <NavLink class="nav-link" href="/emulator" @onclick="CollapseNav">
                         模拟器
                     </NavLink>
                 </li>
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="library" @onclick="CollapseNav">
+                    <NavLink class="nav-link" href="/library" @onclick="CollapseNav">
                         游戏库
                     </NavLink>
                 </li>
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="lobby" @onclick="CollapseNav">
+                    <NavLink class="nav-link" href="/lobby" @onclick="CollapseNav">
                         联机大厅
                     </NavLink>
                 </li>
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="settings" @onclick="CollapseNav">
+                    <NavLink class="nav-link" href="/settings" @onclick="CollapseNav">
                         设置
                     </NavLink>
                 </li>
                 <li class="nav-item">
-                    <NavLink class="nav-link" href="about" @onclick="CollapseNav">
+                    <NavLink class="nav-link" href="/about" @onclick="CollapseNav">
                         关于
                     </NavLink>
                 </li>
+                @if (_isAdmin)
+                {
+                    <li class="nav-item">
+                        <NavLink class="nav-link admin-first-link" href="/admin/users" @onclick="CollapseNav">用户管理</NavLink>
+                    </li>
+                    <li class="nav-item">
+                        <NavLink class="nav-link" href="/admin/roms" @onclick="CollapseNav">ROM 管理</NavLink>
+                    </li>
+                    <li class="nav-item">
+                        <NavLink class="nav-link" href="/admin/logs" @onclick="CollapseNav">日志查看</NavLink>
+                    </li>
+                }
             </ul>
 
             <NavUserButton />
@@ -53,8 +68,26 @@
 
 @code {
     private bool _navCollapsed = true;
+    private bool _isAdmin;
 
     private string NavCollapseClass => _navCollapsed ? "" : "show";
+
+    protected override void OnInitialized()
+    {
+        _isAdmin = UserService.IsAdmin();
+        UserService.OnUserChanged += OnUserChangedHandler;
+    }
+
+    private void OnUserChangedHandler(string _)
+    {
+        _isAdmin = UserService.IsAdmin();
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        UserService.OnUserChanged -= OnUserChangedHandler;
+    }
 
     private void ToggleNav()
     {

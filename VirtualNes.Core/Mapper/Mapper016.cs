@@ -23,6 +23,8 @@ namespace VirtualNes.Core
         X24C02 x24c02;
         public Mapper016(NES parent) : base(parent)
         {
+            x24c01 = new X24C01();
+            x24c02 = new X24C02();
         }
 
 

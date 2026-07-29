@@ -110,31 +110,45 @@ public class RomStorageService : IRomStorageService
 
     /// <summary>
     /// 删除 ROM：检查使用计数 → 清除内存缓存 → 删除磁盘文件（先移除只读属性） → 删除数据库记录。
-    /// 正在运行的 ROM 标记 IsLoadable=false 而不删除文件。
+    /// 正在运行的 ROM 标记 IsLoadable=false + PendingDelete，计数归零后自动清理。
     /// </summary>
     public Task DeleteRomAsync(string romId)
     {
         _logger.LogInformation("删除 ROM：{RomId}", romId);
 
-        // 使用中保护：标记不可加载但不删除文件
+        // 使用中保护：标记待删除和不可加载，等待计数归零后自动清理
         if (_usageCounts.TryGetValue(romId, out var count) && count > 0)
         {
-            _logger.LogWarning("ROM 正在使用中（{Count} 个引用），标记为不可加载：{RomId}", count, romId);
+            _logger.LogWarning("ROM 正在使用中（{Count} 个引用），标记 PendingDelete 待清理：{RomId}", count, romId);
             var info = _db.GetRom(romId);
             if (info != null)
             {
                 info.IsLoadable = false;
+                info.PendingDelete = true;
                 _db.UpdateRom(info);
             }
+            _pendingDelete[romId] = 0;
             return Task.CompletedTask;
         }
 
+        PerformDelete(romId);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// 执行物理删除（无使用计数检查）：清除缓存 → 删除数据库记录 → 删除磁盘文件。
+    /// </summary>
+    private void PerformDelete(string romId)
+    {
         // 清除内存缓存
         if (_romCache.TryRemove(romId, out var cachedBytes))
             Interlocked.Add(ref _cachedBytes, -cachedBytes.Length);
 
         // 删除数据库记录
         _db.DeleteRom(romId);
+
+        // 清理待删除标记
+        _pendingDelete.TryRemove(romId, out _);
 
         // 删除磁盘文件（先移除只读属性）
         var filePath = Path.Combine(_romsDir, $"{romId}.nes");
@@ -151,7 +165,7 @@ public class RomStorageService : IRomStorageService
             _logger.LogWarning(ex, "删除 ROM 文件失败：{Path}", filePath);
         }
 
-        return Task.CompletedTask;
+        _logger.LogInformation("ROM 已物理删除：{RomId}", romId);
     }
 
     // === 文件系统监控 ===
@@ -400,10 +414,16 @@ public class RomStorageService : IRomStorageService
             catch (Exception ex) { _logger.LogWarning(ex, "LightweightCheck 批量删除 ROM {RomId} 失败", romId); }
         }
 
-        // 批量处理重新导入
+        // 批量处理重新导入（先删除旧记录再重新导入，避免无限重导入循环 C1）
         foreach (var srcPath in toReimport)
         {
-            try { await ImportRomFromFileAsync(srcPath); }
+            try
+            {
+                var oldInfo = _db.GetRomBySourcePath(srcPath);
+                if (oldInfo != null)
+                    PerformDelete(oldInfo.RomId);
+                await ImportRomFromFileAsync(srcPath);
+            }
             catch (Exception ex) { _logger.LogWarning(ex, "LightweightCheck 批量重新导入 {Path} 失败", srcPath); }
         }
 
@@ -434,6 +454,16 @@ public class RomStorageService : IRomStorageService
         using var sha256 = SHA256.Create();
         using var stream = File.OpenRead(filePath);
         var hashBytes = sha256.ComputeHash(stream);
+        return Convert.ToHexStringLower(hashBytes);
+    }
+
+    /// <summary>
+    /// SHA-256 计算（字节数组，适合内存中的数据）。
+    /// </summary>
+    private static string ComputeByteHash(byte[] data)
+    {
+        using var sha256 = SHA256.Create();
+        var hashBytes = sha256.ComputeHash(data);
         return Convert.ToHexStringLower(hashBytes);
     }
 
@@ -512,7 +542,7 @@ public class RomStorageService : IRomStorageService
                 FileName = fileName,
                 FileSize = romBytes.Length,
                 GameName = headerInfo.GameName,
-                UploadedAt = DateTime.Now,
+                UploadedAt = DateTime.UtcNow,
                 HeaderInfo = headerInfo,
                 SourceFilePath = filePath,
                 FileHash = hash,
@@ -780,6 +810,17 @@ public class RomStorageService : IRomStorageService
     /// <summary>当前 ROM 使用计数（roomId → count），用于防止正在运行的 ROM 被删除</summary>
     private readonly ConcurrentDictionary<string, int> _usageCounts = new();
 
+    /// <summary>待删除 ROM 集合（RomId），计数归零后自动清理</summary>
+    private readonly ConcurrentDictionary<string, byte> _pendingDelete = new();
+
+    /// <summary>
+    /// 获取 ROM 当前使用计数。返回 0 表示未被使用。
+    /// </summary>
+    public int GetUsageCount(string romId)
+    {
+        return _usageCounts.TryGetValue(romId, out var count) ? count : 0;
+    }
+
     /// <summary>
     /// 增加 ROM 使用计数。由 NESRunner 在 CreateAsync 成功后调用。
     /// </summary>
@@ -805,6 +846,13 @@ public class RomStorageService : IRomStorageService
                 if (_usageCounts.TryRemove(romId, out _))
                 {
                     _logger.LogDebug("ROM 使用计数归零：{RomId}", romId);
+
+                    // 检查待删除标记，自动清理
+                    if (_pendingDelete.TryRemove(romId, out _))
+                    {
+                        _logger.LogInformation("ROM 待删除标记已触发，自动清理：{RomId}", romId);
+                        PerformDelete(romId);
+                    }
                     return;
                 }
                 // TryRemove 失败 → 其他线程可能重新 AddUsage → 重试
@@ -819,6 +867,136 @@ public class RomStorageService : IRomStorageService
                 // CAS 失败 → 其他线程并发修改 → 重试
             }
         }
+    }
+
+    // === 管理操作 ===
+
+    /// <summary>
+    /// 从字节数组导入 ROM（浏览器上传用）。
+    /// 流程：ParseHeader → SHA-256 去重 → 存储到 data/roms/{romId}.nes → 设只读 → 写 DB。
+    /// 成功返回新 ROM 的 RomId，失败返回 null。
+    /// </summary>
+    public async Task<string?> ImportRomFromBytes(string fileName, byte[] romBytes)
+    {
+        try
+        {
+            var hash = ComputeByteHash(romBytes);
+            _logger.LogDebug("字节导入哈希：{Hash} ← {FileName}", hash, fileName);
+
+            // 去重检查
+            var existing = _db.GetRomByHash(hash);
+            if (existing != null)
+            {
+                _logger.LogInformation("SHA-256 去重：{Hash} 已存在（RomId={ExistingRomId}），跳过导入", hash, existing.RomId);
+                return existing.RomId;
+            }
+
+            var headerInfo = RomParser.ParseHeader(romBytes);
+            if (!headerInfo.IsValid)
+            {
+                _logger.LogWarning("导入被拒绝：格式无效（{FileName}，{Size} 字节）", fileName, romBytes.Length);
+                return null;
+            }
+
+            var romId = Guid.NewGuid().ToString("N")[..8];
+            headerInfo.GameName ??= Path.GetFileNameWithoutExtension(fileName);
+            headerInfo.Region = RomParser.DetectRegion(fileName);
+
+            var romInfo = new RomFileInfo
+            {
+                RomId = romId,
+                FileName = fileName,
+                FileSize = romBytes.Length,
+                GameName = headerInfo.GameName,
+                UploadedAt = DateTime.UtcNow,
+                HeaderInfo = headerInfo,
+                FileHash = hash,
+                LastKnownSize = romBytes.Length,
+                LastKnownWriteTime = DateTime.UtcNow
+            };
+
+            var destPath = Path.Combine(_romsDir, $"{romId}.nes");
+            await File.WriteAllBytesAsync(destPath, romBytes);
+            File.SetAttributes(destPath, FileAttributes.ReadOnly);
+
+            EnsureCacheCapacity(romBytes.Length);
+
+            _romCache[romId] = romBytes;
+            Interlocked.Add(ref _cachedBytes, romBytes.Length);
+
+            // 写入数据库
+            _db.InsertRom(romInfo);
+
+            _logger.LogInformation(
+                "ROM 字节导入成功：{RomId}，{GameName}，Mapper #{Mapper}，{Size}KB",
+                romId, headerInfo.GameName, headerInfo.MapperNo, romBytes.Length / 1024);
+
+            OnRomLibraryChanged?.Invoke();
+            return romId;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "导入 ROM 字节失败：{FileName}", fileName);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 重命名 ROM 的 GameName。
+    /// </summary>
+    public Task<bool> RenameRom(string romId, string newGameName)
+    {
+        var info = _db.GetRom(romId);
+        if (info == null)
+            return Task.FromResult(false);
+
+        var oldName = info.GameName;
+        info.GameName = newGameName;
+        _db.UpdateRom(info);
+        _logger.LogInformation("ROM 重命名：{RomId}，\"{OldName}\" → \"{NewName}\"", romId, oldName, newGameName);
+        return Task.FromResult(true);
+    }
+
+    /// <summary>
+    /// 获取所有待删除的 ROM 列表，包含 _pendingDelete 集合中以及 DB 中 PendingDelete 标记的条目。
+    /// </summary>
+    public List<RomFileInfo> GetRomsWithPendingDelete()
+    {
+        var allRoms = _db.GetAllRoms();
+        // 从 DB 恢复 _pendingDelete 集合（服务重启后同步）
+        foreach (var rom in allRoms)
+        {
+            if (rom.PendingDelete)
+                _pendingDelete.TryAdd(rom.RomId, 0);
+        }
+
+        return allRoms.Where(r => _pendingDelete.ContainsKey(r.RomId)).ToList();
+    }
+
+    /// <summary>
+    /// 尝试清理计数归零的待删除 ROM。
+    /// 遍历 _pendingDelete 集合，对使用计数为 0 的条目执行物理删除。
+    /// </summary>
+    public Task CleanupPendingDeletes()
+    {
+        var toClean = _pendingDelete.Keys.ToList();
+        foreach (var romId in toClean)
+        {
+            if (_usageCounts.TryGetValue(romId, out var count) && count > 0)
+                continue; // 仍有引用，跳过
+
+            // 双重确认：DB 记录也是 PendingDelete
+            var info = _db.GetRom(romId);
+            if (info == null || !info.PendingDelete)
+            {
+                _pendingDelete.TryRemove(romId, out _);
+                continue;
+            }
+
+            PerformDelete(romId);
+        }
+
+        return Task.CompletedTask;
     }
 
     // === 用户收藏 ===

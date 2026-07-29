@@ -1,0 +1,356 @@
+@page "/admin/roms"
+@rendermode InteractiveServer
+@implements IDisposable
+
+<PageTitle>ROM 管理 - YXS-NES</PageTitle>
+
+<div class="admin-page">
+
+    @* ======== 页面标题 ======== *@
+    <header class="admin-header">
+        <h1 class="admin-title">ROM 管理</h1>
+        <p class="admin-subtitle">上传、重命名、删除 NES 游戏 ROM</p>
+    </header>
+
+    @* ======== 上传区域（折叠式） ======== *@
+    <div class="admin-section admin-upload-section">
+        <h3 class="admin-section-title admin-upload-toggle" @onclick="ToggleUpload">
+            📤 上传 ROM
+            <span class="admin-toggle">@(_uploadExpanded ? "▲" : "▼")</span>
+        </h3>
+        @if (_uploadExpanded)
+        {
+            <div class="admin-upload">
+                <InputFile OnChange="HandleFileSelected" accept=".nes,.fds,.nsf" multiple class="admin-file-input" />
+                <button class="nes-btn-user-primary admin-upload-btn"
+                        @onclick="UploadFiles"
+                        disabled="@(_pendingFiles.Count == 0)">
+                    上传
+                </button>
+            </div>
+            @if (!string.IsNullOrEmpty(_uploadMessage))
+            {
+                <div class="admin-upload-message @(_uploadError ? "admin-upload-error" : "admin-upload-success")">
+                    @_uploadMessage
+                </div>
+            }
+            @if (_uploading)
+            {
+                <div class="admin-upload-progress">上传中，请稍候...</div>
+            }
+            @if (_pendingFiles.Count > 0)
+            {
+                <div class="admin-upload-files">
+                    @foreach (var f in _pendingFiles.Select(f => new { f.Name, f.Size }))
+                    {
+                        <div class="admin-upload-file-item">
+                            <span class="admin-upload-file-name">@f.Name</span>
+                            <span class="admin-upload-file-size">@SizeToString(f.Size)</span>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+
+    @* ======== ROM 列表（折叠式 + CRT 框） ======== *@
+    <div class="admin-section">
+        <h3 class="admin-section-title admin-upload-toggle" @onclick="ToggleRomList">
+            📋 ROM 列表
+            <span class="admin-table-count">共 @_roms.Count 个</span>
+            <span class="admin-toggle">@(_romListExpanded ? "▲" : "▼")</span>
+        </h3>
+    </div>
+    @if (_romListExpanded)
+    {
+        <div class="admin-crt">
+            <div class="admin-crt-screen">
+                <table class="admin-table admin-roms-table">
+                    <thead>
+                        <tr>
+                            <th>文件名</th>
+                            <th>游戏名称</th>
+                            <th>状态</th>
+                            <th>Mapper</th>
+                            <th>大小</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_roms.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="6" class="admin-table-empty">暂无 ROM 数据</td>
+                            </tr>
+                        }
+                        @foreach (var rom in _roms)
+                        {
+                            <tr class="@GetRowClass(rom)" @key="rom.RomId">
+                                <td class="admin-td-filename" title="@rom.FileName">@rom.FileName</td>
+                                <td>
+                                    <div class="admin-edit-name">
+                                        <input class="admin-name-input"
+                                               @bind="_editNames[rom.RomId]"
+                                               @bind:event="oninput"
+                                               @onkeydown="(e) => HandleNameKeydown(e, rom)" />
+                                        <button class="admin-btn-small @(_renameSuccessRomId == rom.RomId ? "admin-btn-success" : "")"
+                                                @onclick="() => SaveRename(rom)"
+                                                title="保存名称">
+                                            💾
+                                        </button>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="admin-status-badge @GetStatusClass(rom)">
+                                        @GetStatusText(rom)
+                                    </span>
+                                </td>
+                                <td>#@(rom.HeaderInfo?.MapperNo ?? 0)</td>
+                                <td>@SizeToString(rom.FileSize)</td>
+                                <td>
+                                    <button class="admin-btn-small admin-btn-delete"
+                                            @onclick="() => DeleteRom(rom)"
+                                            title="删除 ROM">
+                                        🗑️
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="admin-crt-scanlines"></div>
+        </div>
+    }
+
+</div>
+
+@code {
+    [Inject] private IRomStorageService RomStorage { get; set; } = default!;
+    [Inject] private UserService UserService { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private List<RomFileInfo> _roms = new();
+    private List<IBrowserFile> _pendingFiles = new();
+    private string _uploadMessage = "";
+    private bool _uploadError;
+    private bool _uploading;
+    private bool _uploadExpanded;
+    private bool _romListExpanded = true;
+    private string? _renameSuccessRomId;
+    private CancellationTokenSource? _renameCts;
+    private Dictionary<string, string> _editNames = new();
+
+    private bool _subscribed;
+
+    protected override void OnInitialized()
+    {
+        if (!UserService.IsAdmin())
+        {
+            Nav.NavigateTo("/");
+            return;
+        }
+
+        if (!_subscribed)
+        {
+            _subscribed = true;
+            UserService.OnUserChanged += OnUserChangedHandler;
+            RomStorage.OnRomLibraryChanged += OnLibraryChanged;
+        }
+
+        LoadRoms();
+    }
+
+    private void OnUserChangedHandler(string _)
+    {
+        if (!UserService.IsAdmin())
+            Nav.NavigateTo("/", forceLoad: false);
+    }
+
+    private void LoadRoms()
+    {
+        _roms = RomStorage.GetRomList();
+        _editNames = _roms.ToDictionary(r => r.RomId, r => r.GameName ?? "");
+    }
+
+    private void OnLibraryChanged()
+    {
+        LoadRoms();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void ToggleUpload()
+    {
+        _uploadExpanded = !_uploadExpanded;
+    }
+
+    private void ToggleRomList()
+    {
+        _romListExpanded = !_romListExpanded;
+    }
+
+    private void HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        _pendingFiles = e.GetMultipleFiles(100).ToList();  // 默认最大10，扩大至100
+        _uploadMessage = "";
+        _uploadExpanded = true;
+        StateHasChanged();
+    }
+
+    private async Task UploadFiles()
+    {
+        if (_pendingFiles.Count == 0 || _uploading) return;
+        _uploading = true;
+        _uploadMessage = "";
+        _uploadError = false;
+
+        var oversized = _pendingFiles.Where(f => f.Size > 2 * 1024 * 1024).ToList();
+        if (oversized.Count > 0)
+        {
+            _uploadMessage = "文件超过 2MB 限制：" + string.Join(", ", oversized.Select(f => f.Name));
+            _uploadError = true;
+            _uploading = false;
+            return;
+        }
+
+        var results = new List<string>();
+        foreach (var file in _pendingFiles)
+        {
+            try
+            {
+                await using var stream = file.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024);
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms);
+                var result = await RomStorage.ImportRomFromBytes(file.Name, ms.ToArray());
+                results.Add(result != null
+                    ? $"✅ {file.Name} 上传成功"
+                    : $"❌ {file.Name} 格式不兼容或已存在");
+            }
+            catch (Exception ex)
+            {
+                results.Add($"❌ {file.Name} 上传失败：{ex.Message}");
+                _uploadError = true;
+            }
+        }
+
+        _uploadMessage = string.Join(" | ", results);
+        _uploading = false;
+        _pendingFiles.Clear();
+        LoadRoms();
+        StateHasChanged();
+    }
+
+    private string GetStatusText(RomFileInfo rom)
+    {
+        if (rom.PendingDelete) return "待删除";
+        if (!rom.IsLoadable) return "不兼容";
+        if (RomStorage.GetUsageCount(rom.RomId) > 0) return "使用中";
+        return "正常";
+    }
+
+    private string GetStatusClass(RomFileInfo rom)
+    {
+        if (rom.PendingDelete) return "status-pending-delete";
+        if (!rom.IsLoadable) return "status-incompatible";
+        if (RomStorage.GetUsageCount(rom.RomId) > 0) return "status-in-use";
+        return "status-normal";
+    }
+
+    private string GetRowClass(RomFileInfo rom)
+    {
+        if (rom.PendingDelete) return "row-pending-delete";
+        if (!rom.IsLoadable) return "row-incompatible";
+        return "";
+    }
+
+    private async Task SaveRename(RomFileInfo rom)
+    {
+        var newName = _editNames.GetValueOrDefault(rom.RomId, "");
+        if (string.IsNullOrWhiteSpace(newName) || newName == rom.GameName)
+            return;
+
+        var success = await RomStorage.RenameRom(rom.RomId, newName);
+        if (success)
+        {
+            rom.GameName = newName;
+            _renameSuccessRomId = rom.RomId;
+            _renameCts?.Cancel();
+            _renameCts = new CancellationTokenSource();
+            var token = _renameCts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(1500, token);
+                    if (!token.IsCancellationRequested)
+                    {
+                        await InvokeAsync(() =>
+                        {
+                            _renameSuccessRomId = null;
+                            StateHasChanged();
+                        });
+                    }
+                }
+                catch (TaskCanceledException) { }
+            });
+            StateHasChanged();
+        }
+    }
+
+    private async void HandleNameKeydown(KeyboardEventArgs e, RomFileInfo rom)
+    {
+        try
+        {
+            if (e.Key == "Enter")
+            {
+                await SaveRename(rom);
+            }
+        }
+        catch (Exception ex)
+        {
+            _uploadMessage = $"保存名称失败：{ex.Message}";
+            _uploadError = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task DeleteRom(RomFileInfo rom)
+    {
+        var confirmMsg = rom.PendingDelete
+            ? $"ROM「{rom.GameName ?? rom.FileName}」已在待删除队列中，是否立即强制清理？"
+            : $"确定删除 ROM「{rom.GameName ?? rom.FileName}」？";
+
+        if (!await JS.InvokeAsync<bool>("confirm", confirmMsg))
+            return;
+
+        try
+        {
+            await RomStorage.DeleteRomAsync(rom.RomId);
+            LoadRoms();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _uploadMessage = $"删除失败：{ex.Message}";
+            _uploadError = true;
+            StateHasChanged();
+        }
+    }
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private static string SizeToString(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes}B",
+        < 1024 * 1024 => $"{bytes / 1024}KB",
+        _ => $"{bytes / (1024 * 1024)}MB"
+    };
+
+    public void Dispose()
+    {
+        UserService.OnUserChanged -= OnUserChangedHandler;
+        RomStorage.OnRomLibraryChanged -= OnLibraryChanged;
+        _renameCts?.Cancel();
+        _renameCts?.Dispose();
+    }
+}

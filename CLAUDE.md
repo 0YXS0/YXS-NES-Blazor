@@ -48,7 +48,7 @@ YXS-NES-Blazor/
 │   ├── Services/             # Multiplayer/MultiplayerClientService（联机 JS 客户端 C# 控制面）
 │   ├── wwwroot/              # 静态资源（CSS, JS, fonts, Bootstrap）
 │   └── Program.cs            # 启动入口
-├── YXS-NES-Blazor.Tests/     # xUnit 测试（562 项，含 §10 Hub 集成测试）
+├── YXS-NES-Blazor.Tests/     # xUnit 测试（613 项，含 §10 Hub 集成测试）
 ├── Doc/                      # 11 份设计文档 + 部署指南
 ├── NesFile/                  # 测试用 ROM
 └── roms/                     # ROM 文件自动扫描目录（管理员放入文件即自动入库）
@@ -475,6 +475,49 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 - **ROM 库网格**: 所有断点使用 `repeat(auto-fill, minmax(Xpx, 1fr))`，卡片宽度自适应屏幕
 - **启动地址**: `launchSettings.json` 使用 `http://0.0.0.0:5279`，局域网内设备可通过本机 IP 访问
 
+### 权限与角色系统
+
+- **UserInfo.Role** — 字符串字段，`"Admin"` 或 `"User"`（默认）。存储在 `data/users/{Name}.json`，新旧 JSON 兼容（缺失时默认 `"User"`）
+- **UserService 角色方法**：
+  - `IsAdmin(userName?)` — 检查指定用户或当前用户是否为 Admin（每次从磁盘加载，无缓存）
+  - `SetUserRole(userName, role)` — 设置角色。校验：操作者必须是 Admin、不能降级自己、不能降级最后一个 Admin。写入审计日志
+  - `InternalSetUserRole(userName, role)` — 绕过 IsAdmin 检查的内部方法，供 `AdminBootstrapExtensions` 启动引导使用
+  - `AdminDeleteUser(userName)` — 管理员删除用户，强制清理即时存档+SRAM+用户配置。校验：不能删除自己、不能删除 Default、不能删除最后一个 Admin
+  - `GetAllUsersGlobal()` — 返回全部用户（不受设备过滤），供管理页面使用
+- **管理员引导** — `appsettings.json` 的 `AdminUsers` 配置列表。启动时 `AdminBootstrapExtensions.EnsureAdminUsers()` 自动创建/提升。标记文件 `data/users/.admin-bootstrapped` 确保幂等
+- **授权模式** — 页面级 `OnInitialized` 中 `if (!UserService.IsAdmin()) Nav.NavigateTo("/")`，不使用 `[Authorize]`（Blazor Server 不支持开箱即用）。Cookie 不含角色信息（始终从服务端文件读取）
+- **管理页面** — `/admin/users`、`/admin/roms`、`/admin/logs`。NavMenu 按 `_isAdmin` + `OnUserChanged` 事件条件渲染，使用 `/` 前缀绝对路径。所有页面订阅 `OnUserChanged` 在角色变更时自动退出
+
+### ROM 管理增强
+
+- **IRomStorageService** 新增：
+  - `ImportRomFromBytes(fileName, romBytes)` — 浏览器上传 ROM（SHA-256 去重 + 文件头校验 + 8MB 限制）
+  - `RenameRom(romId, newGameName)` — 重命名 GameName（仅元数据，不影响文件）
+  - `GetUsageCount/GetAllUsageCounts/IsPendingDelete` — 使用计数与待删除状态查询
+- **PendingDelete 机制** — ROM 使用中时标记 `PendingDelete=true` + `IsLoadable=false`，`RemoveUsage` 计数归零时自动物理删除。`RomDatabase.RomMetadata` 表有 `PendingDelete` 列（ALTER TABLE 幂等添加）。`RomFileInfo.PendingDelete` 标记 `[JsonIgnore]`
+- **缓存淘汰** — `RomStorageService._romCache` 使用 `ConcurrentDictionary`，`EnsureCacheCapacity` 按 FIFO 淘汰（依赖未定义的迭代顺序，近似而非精确 LRU）
+- **时区一致性** — `UploadedAt` 统一使用 `DateTime.UtcNow`（修复了 `ImportRomFromFileAsync` 和 `ImportRomFromBytes` 中混用 `DateTime.Now` 的问题）
+
+### 日志上下文模式（ForContext vs PushProperty）⚠️
+
+- **核心原则**：`LogContext.PushProperty`（AsyncLocal）在 Blazor Server 中不可靠——DI 构造和 UI 事件处理运行在不同 ExecutionContext。必须使用 `Serilog.ILogger.ForContext()` 创建预附加属性的 Logger。
+- **正确模式**（所有单机/联机服务已统一）：
+  ```csharp
+  _log = Serilog.Log.Logger.ForContext("SourceContext", typeof(MyService).FullName!)
+      .ForContext("LogCategory", "Single")     // 或 "Multiplayer"
+      .ForContext("InstanceTag", instanceTag); // "Single 0001" / "Room 000001"
+  _log.Information("...");  // Serilog 原生方法，非 LogInformation 扩展
+  ```
+- **DI 注入的 ILogger\<T\> 不能 `as Serilog.ILogger`** — 运行时类型是 `SerilogLogger<T>`（包装器），不直接实现 `Serilog.ILogger` 接口。必须通过 `Serilog.Log.Logger.ForContext(...)` 静态方法创建
+- **已弃用**：`NesLogContext.Begin()`（`LogContext.PushProperty` 实现）— 标记 `[Obsolete]`。RoomService 已全部迁移到 `RoomLog(roomId)` 辅助方法
+- **Console 输出模板**包含 InstanceTag：`[{Level:u3}] [{LogCategory}] [{InstanceTag}] [{SourceContext}] {Message:lj}`
+- **LogQueryService** — Singleton 只读 SQLite 查询，WAL 模式不阻塞写入。支持 Level/Category/InstanceTag/时间/关键词过滤 + ESCAPE 防注入 + 分页（50条/页，上限200）。`GetDistinctInstanceTags()` 供 UI 下拉框
+- **日志时间显示** — `AdminLogs.razor.FormatTime` 解析 ISO 8601 UTC 时间戳并转 `ToLocalTime()`
+
+### Mapper016 EEPROM 修复
+
+- `Mapper016` 构造函数初始化 `x24c01 = new X24C01(); x24c02 = new X24C02();`（修复 C++ 移植遗留的 NPE，影响 Datach 系列 ROM）
+
 ### 重要约定
 
 **Program.cs 启动流程：**
@@ -579,8 +622,12 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 | 联机架构 | ✅ 已完成：JS SignalR 客户端 + SessionStorage 重连 + MessagePack 协议 + 安全票据 + 房主恢复+断线晋升 + 玩家管理(踢出/提升/降级) + 联机存档(缩略图Canvas捕获) + 延迟测量 + 观战者音频 |
 | 帧传输 | ✅ 已完成：RLE16 统一帧管线（单机+联机共用 renderNesRle），无损画质，200-2000字节/帧 |
 | UI 优化 | ✅ 已完成：面板240px统一 + CSS令牌扩展(--nes-green/--nes-amber) + 死CSS清理~400行 + 共享标签类 + 设置页精简 + 控制栏音量滑块 + 端口P1-P4 + 卡片双层布局 |
+| 权限系统 | ✅ 已完成：Admin/User 二级角色 + UserInfo.Role + SetUserRole/AdminDeleteUser/InternalSetUserRole + 管理员启动引导(appsettings.json) |
+| 管理页面 | ✅ 已完成：`/admin/users`用户管理 + `/admin/roms`ROM管理(上传/重命名/删除/PendingDelete) + `/admin/logs`日志查看(过滤/分页/Instance分类) |
+| 日志管道 | ✅ 已完成：ForContext 替代 PushProperty(AsyncLocal) + NESRunner/RoomService/MultiplayerHub 日志上下文 + LIKE ESCAPE 防注入 |
 | Phase 5 待实现 | Rewind、速度模式(50%/200%)、PAL/NTSC 切换、4P 适配器、FDS/NSF 支持、录像回放、房主迁移 |
-| 测试 | `YXS-NES-Blazor.Tests` 含 561 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
+| 测试 | `YXS-NES-Blazor.Tests` 含 613 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
+| Mapper016 | ✅ 修复：EEPROM 芯片初始化（x24c01/x24c02），Datach 系列 ROM 不再 NPE |
 | CI/CD | `.github/workflows/` 目录存在但为空 |
 | 代码风格 | 无 `.editorconfig`（不强制编码风格规范） |
 

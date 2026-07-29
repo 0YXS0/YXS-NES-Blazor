@@ -4,6 +4,11 @@ namespace YXS_NES_Blazor.Server.Logging;
 /// NES 日志上下文管理。在作用域内设置 LogCategory 和 InstanceTag，
 /// 作用域结束时自动恢复之前的上下文。
 /// </summary>
+/// <remarks>
+/// ⚠️ 已弃用：LogContext.PushProperty 依赖 AsyncLocal，在 Blazor Server 中不可靠。
+/// 请改用 <c>Serilog.Log.Logger.ForContext("LogCategory", ...).ForContext("InstanceTag", ...)</c>。
+/// </remarks>
+[Obsolete("LogContext.PushProperty (AsyncLocal) is unreliable in Blazor Server. Use ForContext instead.")]
 public static class NesLogContext
 {
     /// <summary>

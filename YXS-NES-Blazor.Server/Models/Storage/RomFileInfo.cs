@@ -25,4 +25,8 @@ public class RomFileInfo
 
     /// <summary>上次已知的文件修改时间</summary>
     public DateTime LastKnownWriteTime { get; set; }
+
+    /// <summary>标记为待删除（使用中无法立即删除，计数归零后自动清理）</summary>
+    [JsonIgnore]
+    public bool PendingDelete { get; set; }
 }

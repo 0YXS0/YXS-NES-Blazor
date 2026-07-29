@@ -135,6 +135,62 @@ internal sealed class FakeRomStorage : IRomStorageService
         }
     }
 
+    // === 使用计数查询 ===
+
+    public int GetUsageCount(string romId)
+        => _usageCounts.TryGetValue(romId, out var count) ? count : 0;
+
+    // === 管理操作（Fake 简化实现） ===
+
+    public Task<string?> ImportRomFromBytes(string fileName, byte[] romBytes)
+    {
+        var headerInfo = RomParser.ParseHeader(romBytes);
+        if (!headerInfo.IsValid)
+            return Task.FromResult<string?>(null);
+
+        var romId = Guid.NewGuid().ToString("N")[..8];
+        _roms[romId] = romBytes;
+        _metadatas[romId] = new RomFileInfo
+        {
+            RomId = romId,
+            FileName = fileName,
+            FileSize = romBytes.Length,
+            GameName = headerInfo.GameName ?? Path.GetFileNameWithoutExtension(fileName),
+            UploadedAt = DateTime.UtcNow,
+            HeaderInfo = headerInfo,
+            IsLoadable = true,
+        };
+        OnRomLibraryChanged?.Invoke();
+        return Task.FromResult<string?>(romId);
+    }
+
+    public Task<bool> RenameRom(string romId, string newGameName)
+    {
+        if (_metadatas.TryGetValue(romId, out var info))
+        {
+            info.GameName = newGameName;
+            return Task.FromResult(true);
+        }
+        return Task.FromResult(false);
+    }
+
+    public List<RomFileInfo> GetRomsWithPendingDelete()
+        => [.. _metadatas.Values.Where(r => r.PendingDelete)];
+
+    public Task CleanupPendingDeletes()
+    {
+        var toDelete = _metadatas.Values.Where(r => r.PendingDelete).ToList();
+        foreach (var info in toDelete)
+        {
+            if (_usageCounts.TryGetValue(info.RomId, out var count) && count > 0)
+                continue;
+            _metadatas.TryRemove(info.RomId, out _);
+            _roms.TryRemove(info.RomId, out _);
+            _usageCounts.TryRemove(info.RomId, out _);
+        }
+        return Task.CompletedTask;
+    }
+
     // === 文件系统监控（Fake 空实现） ===
 
     public Task StartMonitoringAsync() => Task.CompletedTask;
@@ -149,6 +205,8 @@ internal sealed class FakeSaveStateService : ISaveStateService
 {
     public ConcurrentQueue<(string UserName, string RomId, int Slot, int DataLength, long FrameCount)> SlotSaves { get; } = new();
     public ConcurrentQueue<(string UserName, string RomName, int DataLength)> SramSaves { get; } = new();
+    public ConcurrentQueue<string> DeletedUserStates { get; } = new();
+    public ConcurrentQueue<string> DeletedUserSrams { get; } = new();
 
     /// <summary>SaveToSlot 调用信号（自动存档循环的可观察副作用）</summary>
     public CountingSignal SlotSaved { get; } = new();
@@ -197,7 +255,7 @@ internal sealed class FakeSaveStateService : ISaveStateService
 
     public void MigrateRoomSavesToUser(string roomId, string romId, string userName) { }
 
-    public void DeleteUserStates(string userName) { }
+    public void DeleteUserStates(string userName) => DeletedUserStates.Enqueue(userName);
 
-    public void DeleteUserSram(string userName) { }
+    public void DeleteUserSram(string userName) => DeletedUserSrams.Enqueue(userName);
 }

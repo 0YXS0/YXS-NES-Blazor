@@ -47,8 +47,10 @@ public class FrameTimerService : IDisposable
         TimeProvider? timeProvider = null)
     {
         _logger = logger;
-        _log = ((_logger as Serilog.ILogger)?.ForContext("LogCategory", "Single").ForContext("InstanceTag", nesHost.InstanceTag))
-            ?? Serilog.Core.Logger.None;
+        _log = Serilog.Log.Logger
+            .ForContext("SourceContext", typeof(FrameTimerService).FullName!)
+            .ForContext("LogCategory", "Single")
+            .ForContext("InstanceTag", nesHost.InstanceTag);
         _nesHost = nesHost;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }

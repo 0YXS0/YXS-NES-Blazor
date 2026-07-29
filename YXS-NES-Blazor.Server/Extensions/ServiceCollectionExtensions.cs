@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YXS_NES_Blazor.Server.Data;
 using YXS_NES_Blazor.Server.Impl;
@@ -5,6 +6,7 @@ using YXS_NES_Blazor.Server.Services;
 using YXS_NES_Blazor.Server.Services.Audio;
 using YXS_NES_Blazor.Server.Services.Background;
 using YXS_NES_Blazor.Server.Services.Configuration;
+using YXS_NES_Blazor.Server.Services.Logging;
 using YXS_NES_Blazor.Server.Services.NES;
 using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Server.Services.RomStorage;
@@ -49,6 +51,13 @@ public static class ServiceCollectionExtensions
 
         // === ROM 数据库（Singleton：全局共享一个 SQLite 连接池） ===
         services.AddSingleton<RomDatabase>();
+
+        // === 日志查询服务（Singleton：只读 SQLite 连接，WAL 模式不阻塞写入） ===
+        services.AddSingleton<LogQueryService>(sp =>
+        {
+            var env = sp.GetRequiredService<IWebHostEnvironment>();
+            return new LogQueryService(env.ContentRootPath);
+        });
 
         // === 联机服务（Singleton：跨房间共享） ===
         services.AddSingleton<INESInstanceManager, NESInstanceManager>();

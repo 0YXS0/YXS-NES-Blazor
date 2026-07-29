@@ -15,7 +15,7 @@ namespace YXS_NES_Blazor.Server.Services.NES;
 /// </summary>
 public class NESRunner : IDisposable
 {
-    private readonly ILogger<NESRunner> _logger;
+    private readonly Serilog.ILogger _log;
     private readonly ISupporterImpl? _supporter;
     private readonly IRomStorageService? _romStorage;
 
@@ -61,9 +61,13 @@ public class NESRunner : IDisposable
     /// <param name="logger">日志器</param>
     /// <param name="supporter">可选 ISupporterImpl，用于读取平台配置和设置 ROM 构造上下文</param>
     public NESRunner(ILogger<NESRunner> logger, ISupporterImpl? supporter = null,
-        IRomStorageService? romStorage = null)
+        IRomStorageService? romStorage = null, string instanceTag = "", string logCategory = "Single")
     {
-        _logger = logger;
+        // 通过静态 Log.Logger 创建带上下文属性的 Logger（不依赖 as 转换，因 SerilogLogger 不实现 Serilog.ILogger）
+        var baseLogger = Serilog.Log.Logger.ForContext("SourceContext", typeof(NESRunner).FullName!);
+        _log = !string.IsNullOrEmpty(instanceTag)
+            ? baseLogger.ForContext("InstanceTag", instanceTag).ForContext("LogCategory", logCategory)
+            : baseLogger;
         _supporter = supporter;
         _romStorage = romStorage;
         _soundBuffer = new WebSoundDataBuffer(null);
@@ -170,7 +174,7 @@ public class NESRunner : IDisposable
 
             _romStorage?.AddUsage(romId);
 
-            _logger.LogInformation(
+            _log.Information(
                 "NESRunner 已创建：{RomId}，Mapper #{Mapper}，FourPlayer={FourPlayer}",
                 romId, romInfo?.MapperNo, _fourPlayer);
 
@@ -178,7 +182,7 @@ public class NESRunner : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "NESRunner.CreateAsync 失败");
+            _log.Error(ex, "NESRunner.CreateAsync 失败");
             CleanupTempFile();
             return (false, ex.Message);
         }
@@ -255,12 +259,12 @@ public class NESRunner : IDisposable
             IsRomLoaded = true;
             FrameCount = 0;
 
-            _logger.LogInformation("NESRunner NSF 播放器创建成功");
+            _log.Information("NESRunner NSF 播放器创建成功");
             return (true, null);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "NESRunner.CreateNsfAsync 失败");
+            _log.Error(ex, "NESRunner.CreateNsfAsync 失败");
             CleanupTempFile();
             return (false, ex.Message);
         }
@@ -285,7 +289,7 @@ public class NESRunner : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "NESRunner.DisposeNesOnly 释放 NES 实例时异常");
+                    _log.Error(ex, "NESRunner.DisposeNesOnly 释放 NES 实例时异常");
                 }
                 finally
                 {
@@ -333,7 +337,7 @@ public class NESRunner : IDisposable
                 // 超时等待获取锁（防止死锁）
                 if (!_nesLock.Wait(TimeSpan.FromSeconds(3)))
                 {
-                    _logger.LogWarning("NESRunner.Dispose 无法在超时内获取 _nesLock，跳过 NES 释放");
+                    _log.Warning("NESRunner.Dispose 无法在超时内获取 _nesLock，跳过 NES 释放");
                 }
                 else
                 {
@@ -344,21 +348,21 @@ public class NESRunner : IDisposable
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "NESRunner.Dispose 释放 NES 实例时异常");
+                        _log.Error(ex, "NESRunner.Dispose 释放 NES 实例时异常");
                     }
                     finally
                     {
                         _nesLock.Release();
                     }
 
-                    _logger.LogInformation("NESRunner 已释放");
+                    _log.Information("NESRunner 已释放");
                 }
             }
             finally
             {
                 // ★ 始终释放 _nesLock，防止 SemaphoreSlim 泄漏
                 try { _nesLock.Dispose(); }
-                catch (Exception ex) { _logger.LogWarning(ex, "释放 _nesLock 时异常"); }
+                catch (Exception ex) { _log.Warning(ex, "释放 _nesLock 时异常"); }
             }
         }
         finally
@@ -426,7 +430,7 @@ public class NESRunner : IDisposable
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "NESRunner.Tick 异常");
+                _log.Error(ex, "NESRunner.Tick 异常");
                 // 不向上抛——保护帧循环不因单帧异常而终止
             }
             finally
@@ -451,7 +455,7 @@ public class NESRunner : IDisposable
         catch (Exception ex)
         {
             // 最外层兜底（订阅者异常等——不得让后续 Tick 永久失效）
-            _logger.LogError(ex, "NESRunner.Tick 外层异常");
+            _log.Error(ex, "NESRunner.Tick 外层异常");
         }
         finally
         {
@@ -591,7 +595,7 @@ public class NESRunner : IDisposable
         {
             if (_nes == null)
             {
-                _logger.LogWarning("无法加载存档：NES 实例未初始化");
+                _log.Warning("无法加载存档：NES 实例未初始化");
                 return;
             }
 
@@ -665,7 +669,7 @@ public class NESRunner : IDisposable
     {
         if (s_setVideoModeMethod == null)
         {
-            _logger.LogWarning("SetVideoMode 不可用：NES 核心中未找到该方法");
+            _log.Warning("SetVideoMode 不可用：NES 核心中未找到该方法");
             return;
         }
 
@@ -771,7 +775,7 @@ public class NESRunner : IDisposable
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "清理临时 ROM 文件失败：{Path}", _tempRomPath);
+                _log.Warning(ex, "清理临时 ROM 文件失败：{Path}", _tempRomPath);
             }
             finally
             {

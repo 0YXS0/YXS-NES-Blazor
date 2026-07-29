@@ -3,6 +3,8 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using YXS_NES_Blazor.Server.Models.User;
 using YXS_NES_Blazor.Server.Security;
+using YXS_NES_Blazor.Server.Services.Configuration;
+using YXS_NES_Blazor.Server.Services.SaveState;
 using YXS_NES_Blazor.Server.Utilities;
 
 namespace YXS_NES_Blazor.Server.Services.User;
@@ -17,10 +19,15 @@ public class UserService
     private readonly ILogger<UserService> _logger;
     private readonly string _usersDir;
     private readonly CookieSigner _cookieSigner;
+    private readonly ISaveStateService _saveStateService;
+    private readonly IConfigurationService _configService;
     private readonly string _anonymousSessionId = Guid.NewGuid().ToString("N");
 
     /// <summary>当前设备标识（来自 nes_device Cookie）</summary>
     private string _currentDeviceId = "";
+
+    /// <summary>CurrentUserId 缓存，减少磁盘 I/O</summary>
+    private string? _cachedUserId;
 
     /// <summary>允许的用户名字符（字母、数字、中文、下划线、连字符）</summary>
     private static readonly Regex _validNameRegex = new(@"^[\w一-鿿-]+$", RegexOptions.Compiled);
@@ -38,14 +45,19 @@ public class UserService
     {
         get
         {
+            if (_cachedUserId != null)
+                return _cachedUserId;
+
             if (CurrentUserName == DefaultUserName)
             {
                 var source = string.IsNullOrWhiteSpace(_currentDeviceId) ? _anonymousSessionId : _currentDeviceId;
-                return $"default-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)))[..24]}";
+                _cachedUserId = $"default-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)))[..24]}";
+                return _cachedUserId;
             }
 
             var user = LoadUser(CurrentUserName);
-            return user?.Id ?? throw new InvalidOperationException("当前用户不存在");
+            _cachedUserId = user?.Id ?? throw new InvalidOperationException("当前用户不存在");
+            return _cachedUserId;
         }
     }
 
@@ -65,10 +77,13 @@ public class UserService
     /// <summary>用户切换时触发。订阅者重新加载配置/存档/收藏</summary>
     public event Action<string>? OnUserChanged;
 
-    public UserService(ILogger<UserService> logger, IWebHostEnvironment env, CookieSigner cookieSigner)
+    public UserService(ILogger<UserService> logger, IWebHostEnvironment env, CookieSigner cookieSigner,
+        ISaveStateService saveStateService, IConfigurationService configService)
     {
         _logger = logger;
         _cookieSigner = cookieSigner;
+        _saveStateService = saveStateService;
+        _configService = configService;
         _usersDir = Path.Combine(env.ContentRootPath, "data", "users");
         EnsureDefaultUser();
     }
@@ -82,6 +97,7 @@ public class UserService
     public void InitializeFromCookie(string? cookieValue, string? deviceId = null)
     {
         _currentDeviceId = deviceId ?? "";
+        _cachedUserId = null;
 
         if (!string.IsNullOrEmpty(cookieValue))
         {
@@ -189,6 +205,7 @@ public class UserService
 
         // 切换成功
         CurrentUserName = userName;
+        _cachedUserId = null;
         RegisterDeviceToUser(user);
         TouchUser(userName);
         IsLoaded = true;
@@ -238,6 +255,14 @@ public class UserService
 
         RegisterDeviceToUser(user);
         SaveUser(user);
+
+        // 写入后检查，用于捕获并发写入冲突（TOCTOU 防护）
+        if (!File.Exists(profilePath) || LoadUserFromFile(profilePath) == null)
+        {
+            _logger.LogWarning("用户文件写入后验证失败，可能存在并发冲突：{UserName}", userName);
+            return Task.FromResult(UserResult.NameTaken);
+        }
+
         EnsureUserDirectory(userName);
 
         _logger.LogInformation("已创建用户：{UserName}（PIN={HasPin}）", userName, user.PinHash != null);
@@ -302,6 +327,10 @@ public class UserService
         // 删除用户文件和目录
         try
         {
+            // 清理存档
+            _saveStateService.DeleteUserStates(CurrentUserName);
+            _saveStateService.DeleteUserSram(CurrentUserName);
+
             var profilePath = GetUserFilePath(CurrentUserName);
             if (File.Exists(profilePath))
                 File.Delete(profilePath);
@@ -369,6 +398,184 @@ public class UserService
     public UserInfo? GetGlobalUser(string userName)
     {
         return LoadUser(userName);
+    }
+
+    // === 角色管理 ===
+
+    /// <summary>
+    /// 检查指定用户是否为管理员。未指定 userName 时检查当前用户。
+    /// </summary>
+    public bool IsAdmin(string? userName = null)
+    {
+        var name = userName ?? CurrentUserName;
+        var user = LoadUser(name);
+        return user?.Role == "Admin";
+    }
+
+    /// <summary>
+    /// 设置用户角色（Admin/User）。
+    /// 校验：不降级自己、不降级最后一个 Administrator。
+    /// </summary>
+    public Task<UserResult> SetUserRole(string userName, string role)
+    {
+        if (!IsAdmin())
+            return Task.FromResult(UserResult.NotAdmin);
+
+        if (string.IsNullOrEmpty(userName))
+            return Task.FromResult(UserResult.NotFound);
+
+        var user = LoadUser(userName);
+        if (user == null)
+            return Task.FromResult(UserResult.NotFound);
+
+        var newRole = role == "Admin" ? "Admin" : "User";
+
+        // 不能降级自己
+        if (userName == CurrentUserName && newRole != "Admin")
+            return Task.FromResult(UserResult.CannotModifySelf);
+
+        // 不能降级最后一个 Admin
+        if (newRole != "Admin" && CountAdmins() <= 1 && IsAdmin(userName))
+            return Task.FromResult(UserResult.LastAdmin);
+
+        var oldRole = user.Role;
+        user.Role = newRole;
+        SaveUser(user);
+
+        _logger.LogInformation("[审计] 用户角色变更：{UserName} {OldRole} → {NewRole}（操作者：{Operator}）",
+            userName, oldRole, newRole, CurrentUserName);
+
+        return Task.FromResult(UserResult.Success);
+    }
+
+    /// <summary>
+    /// 设置用户角色（Admin/User），不检查调用者身份。
+    /// 供系统引导启动时使用，跳过 IsAdmin 和"不降级自己"检查。
+    /// </summary>
+    internal Task<UserResult> InternalSetUserRole(string userName, string role)
+    {
+        if (string.IsNullOrEmpty(userName))
+            return Task.FromResult(UserResult.NotFound);
+
+        var user = LoadUser(userName);
+        if (user == null)
+            return Task.FromResult(UserResult.NotFound);
+
+        var newRole = role == "Admin" ? "Admin" : "User";
+
+        // 不能降级最后一个 Admin
+        if (newRole != "Admin" && CountAdmins() <= 1 && IsAdmin(userName))
+            return Task.FromResult(UserResult.LastAdmin);
+
+        var oldRole = user.Role;
+        user.Role = newRole;
+        SaveUser(user);
+
+        _logger.LogInformation("[审计] 用户角色变更：{UserName} {OldRole} → {NewRole}（操作者：系统引导）",
+            userName, oldRole, newRole);
+
+        return Task.FromResult(UserResult.Success);
+    }
+
+    /// <summary>
+    /// 管理员删除用户。不要求 PIN 验证。
+    /// 清理用户的即时存档、SRAM 存档、配置文件和用户目录。
+    /// 校验：不删除 Default、不删除最后一个 Administrator。
+    /// </summary>
+    public Task<UserResult> AdminDeleteUser(string userName)
+    {
+        if (userName == DefaultUserName)
+            return Task.FromResult(UserResult.IsDefault);
+
+        var user = LoadUser(userName);
+        if (user == null)
+            return Task.FromResult(UserResult.NotFound);
+
+        // 不能删除自己
+        if (userName == CurrentUserName)
+            return Task.FromResult(UserResult.CannotDeleteSelf);
+
+        // 不能删除最后一个 Admin
+        if (IsAdmin(userName) && CountAdmins() <= 1)
+            return Task.FromResult(UserResult.LastAdmin);
+
+        try
+        {
+            // 清理存档
+            _saveStateService.DeleteUserStates(userName);
+            _saveStateService.DeleteUserSram(userName);
+
+            // 删除用户 JSON 文件
+            var profilePath = GetUserFilePath(userName);
+            if (File.Exists(profilePath))
+                File.Delete(profilePath);
+
+            // 删除用户目录
+            var userDir = GetUserDir(userName);
+            if (Directory.Exists(userDir))
+                Directory.Delete(userDir, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "管理员删除用户时出错：{UserName}", userName);
+        }
+
+        _logger.LogInformation("[审计] 管理员删除用户：{UserName}（操作者：{Operator}）",
+            userName, CurrentUserName);
+
+        return Task.FromResult(UserResult.Success);
+    }
+
+    /// <summary>
+    /// 获取全局用户列表，不做设备过滤，返回所有用户。
+    /// </summary>
+    public List<UserInfo> GetAllUsersGlobal()
+    {
+        var profiles = new List<UserInfo>();
+
+        if (!Directory.Exists(_usersDir))
+            return profiles;
+
+        foreach (var file in Directory.GetFiles(_usersDir, "*.json"))
+        {
+            try
+            {
+                var user = LoadUserFromFile(file);
+                if (user != null)
+                    profiles.Add(user);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "加载用户文件失败：{File}", file);
+            }
+        }
+
+        return profiles;
+    }
+
+    /// <summary>统计当前 Admin 用户数量</summary>
+    private int CountAdmins()
+    {
+        if (!Directory.Exists(_usersDir))
+            return 0;
+
+        var count = 0;
+        foreach (var file in Directory.GetFiles(_usersDir, "*.json"))
+        {
+            try
+            {
+                var user = LoadUserFromFile(file);
+                if (user?.Role == "Admin")
+                    count++;
+            }
+            catch
+            {
+                // 单个文件读取失败不影响计数
+            }
+        }
+
+        _logger.LogDebug("当前管理员数量：{Count}", count);
+        return count;
     }
 
     private UserInfo? LoadUser(string userName)

@@ -220,6 +220,7 @@
 
 @code {
     [Inject] private IRomStorageService RomStorage { get; set; } = default!;
+    [Inject] private UserService UserService { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
     [Inject] private IMultiplayerClientService Multiplayer { get; set; } = default!;
 
@@ -244,6 +245,7 @@
     protected override void OnInitialized()
     {
         _allRoms = RomStorage.GetRomList();
+        _favoriteIds = RomStorage.GetFavorites(UserService.CurrentUserName).ToHashSet();
         RomStorage.OnRomLibraryChanged += OnLibraryChanged;
         BuildTags();
         ApplyFilter();
@@ -287,7 +289,7 @@
         // 标签过滤
         query = _activeTag switch
         {
-            "recent" => query.OrderByDescending(r => r.UploadedAt),
+            "recent" => RecentFilter(query),
             "favorites" => query.Where(r => _favoriteIds.Contains(r.RomId)),
             _ => query
         };
@@ -350,13 +352,31 @@
 
     private void ToggleFavorite(RomFileInfo rom)
     {
+        var userName = UserService.CurrentUserName;
         if (_favoriteIds.Contains(rom.RomId))
+        {
+            RomStorage.RemoveFavorite(userName, rom.RomId);
             _favoriteIds.Remove(rom.RomId);
+        }
         else
+        {
+            RomStorage.AddFavorite(userName, rom.RomId);
             _favoriteIds.Add(rom.RomId);
+        }
 
         BuildTags();
         ApplyFilter();
+    }
+
+    private IEnumerable<RomFileInfo> RecentFilter(IEnumerable<RomFileInfo> query)
+    {
+        var historyIds = RomStorage.GetPlayHistory(UserService.CurrentUserName)
+            .OrderByDescending(h => h.PlayedAt)
+            .Select(h => h.RomId)
+            .Distinct()
+            .ToList();
+        // 按游玩时间排序，无历史的 ROM 排到最后
+        return query.OrderBy(r => historyIds.IndexOf(r.RomId) is var i and >= 0 ? i : int.MaxValue);
     }
 
     private void GoToPage(int page)

@@ -44,7 +44,7 @@ public class NESInstanceManager : INESInstanceManager, IDisposable
 
         var romInfo = _romStorage.ParseRomHeader(romId);
 
-        var runner = new NESRunner(_nesRunnerLogger, _supporter, _romStorage);
+        var runner = new NESRunner(_nesRunnerLogger, _supporter, _romStorage, $"Room {roomId}", "Multiplayer");
         var (success, error) = await runner.CreateAsync(romBytes, fourPlayer, romInfo, romId);
         if (!success)
         {
