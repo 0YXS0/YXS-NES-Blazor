@@ -10,7 +10,6 @@ namespace VirtualNes.Core
     public class Mapper068 : Mapper
     {
         BYTE[] reg = new byte[4];
-        BYTE coin;
         public Mapper068(NES parent) : base(parent)
         {
         }
@@ -18,7 +17,6 @@ namespace VirtualNes.Core
         public override void Reset()
         {
             reg[0] = reg[1] = reg[2] = reg[3] = 0;
-            coin = 0;
 
             SetPROM_32K_Bank(0, 1, PROM_8K_SIZE - 2, PROM_8K_SIZE - 1);
         }

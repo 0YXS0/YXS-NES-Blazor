@@ -87,7 +87,7 @@ namespace VirtualNes.Core
             FrameCycle -= cycles * 2;
             if (FrameCycle <= 0)
             {
-                FrameCycle += 14915;
+                FrameCycle += nes.GetVideoMode() ? 16626 : 14915;
 
                 UpdateFrame();
             }
@@ -152,7 +152,7 @@ namespace VirtualNes.Core
             {
                 if ((FrameIRQ & 0x80) != 0)
                 {
-                    FrameCycle += 14915;
+                    FrameCycle += nes.GetVideoMode() ? 16626 : 14915;
                 }
             }
 
@@ -1100,7 +1100,7 @@ namespace VirtualNes.Core
                 UpdateFrame();
             }
             FrameCount = 1;
-            FrameCycle = 14915;
+            FrameCycle = nes.GetVideoMode() ? 16626 : 14915;
         }
 
         private void SyncWriteDPCM(ushort addr, byte data)

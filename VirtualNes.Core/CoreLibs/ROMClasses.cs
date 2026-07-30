@@ -27,19 +27,10 @@ namespace VirtualNes.Core
     public class NSFHEADER
     {
         byte[] ID;
-        byte Version;
-        byte TotalSong;
-        byte StartSong;
-        ushort LoadAddress;
-        ushort InitAddress;
-        ushort PlayAddress;
         byte[] SongName;
         byte[] ArtistName;
         byte[] CopyrightName;
-        ushort SpeedNTSC;
         byte[] BankSwitch;
-        ushort SpeedPAL;
-        byte NTSC_PALbits;
         public byte ExtraChipSelect;
         byte[] Expansion;		// must be 0
 

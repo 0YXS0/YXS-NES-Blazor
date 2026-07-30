@@ -31,8 +31,6 @@ namespace VirtualNes.Core
         private APU_FDS fds = new APU_FDS();
         private APU_N106 n106 = new APU_N106();
         private APU_FME7 fme7 = new APU_FME7();
-        private int last_data;
-        private int last_diff;
         protected short[] m_SoundBuffer = new short[256];
         protected int[] lowpass_filter = new int[4];
         protected QUEUE queue = new QUEUE();
@@ -47,7 +45,6 @@ namespace VirtualNes.Core
             nes = parent;
             @internal.SetParent(parent);
 
-            last_data = last_diff = 0;
             tmp = 0.0;
 
             Array.Clear(m_SoundBuffer, 0, m_SoundBuffer.Length);

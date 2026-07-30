@@ -230,7 +230,7 @@ namespace VirtualNes.Core
                         if (IsTRAINER())
                         {
                             crcall = CRC.CrcRev((int)(512 + PRGsize + CHRsize), sTemp.Slice(NESHEADER.SizeOf()));
-                            crc = CRC.CrcRev((int)(512 + PRGsize), sTemp);
+                            crc = CRC.CrcRev((int)(PRGsize), sTemp.Slice(NESHEADER.SizeOf() + 512));
                             if (CHRsize > 0)
                                 crcvrom = CRC.CrcRev((int)CHRsize, sTemp.Slice((int)(PRGsize + 512 + NESHEADER.SizeOf())));
                         }

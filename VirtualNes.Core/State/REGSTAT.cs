@@ -102,9 +102,20 @@
         public ushort loopy_v;
         public ushort loopy_x;
 
+        // PPU internal state
+        public ushort loopy_y;
+        public ushort loopy_shift;
+        public byte ExtLatch;       // bExtLatch
+        public byte ChrLatch;       // bChrLatch
+        public byte ExtNameTable;   // bExtNameTable
+        public byte ExtMono;        // bExtMono
+        public byte VSMode;         // bVSMode
+        public int VSColorMap;      // nVSColorMap (-1 = disabled)
+        public byte VSSecData;      // VSSecurityData
+
         public readonly uint GetSize()
         {
-            return 12;
+            return 26;
         }
 
         public readonly void SaveState(StateBuffer buffer)
@@ -118,6 +129,15 @@
             buffer.Write(loopy_t);
             buffer.Write(loopy_v);
             buffer.Write(loopy_x);
+            buffer.Write(loopy_y);
+            buffer.Write(loopy_shift);
+            buffer.Write(ExtLatch);
+            buffer.Write(ChrLatch);
+            buffer.Write(ExtNameTable);
+            buffer.Write(ExtMono);
+            buffer.Write(VSMode);
+            buffer.Write(VSColorMap);
+            buffer.Write(VSSecData);
         }
 
         public void LoadState(StateReader buffer)
@@ -131,6 +151,15 @@
             loopy_t = buffer.Read_ushort();
             loopy_v = buffer.Read_ushort();
             loopy_x = buffer.Read_ushort();
+            loopy_y = buffer.Read_ushort();
+            loopy_shift = buffer.Read_ushort();
+            ExtLatch = buffer.Read_byte();
+            ChrLatch = buffer.Read_byte();
+            ExtNameTable = buffer.Read_byte();
+            ExtMono = buffer.Read_byte();
+            VSMode = buffer.Read_byte();
+            VSColorMap = buffer.Read_int();
+            VSSecData = buffer.Read_byte();
         }
     }
 }

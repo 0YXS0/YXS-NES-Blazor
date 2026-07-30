@@ -630,8 +630,26 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 | Mapper016 | ✅ 修复：EEPROM 芯片初始化（x24c01/x24c02），Datach 系列 ROM 不再 NPE |
 | CI/CD | `.github/workflows/` 目录存在但为空 |
 | 代码风格 | 无 `.editorconfig`（不强制编码风格规范） |
+| Core 警告/移植审查 | ✅ 已完成：72→0 警告消除 + 18 个 C++ 移植 Bug 修复（CRAM 映射/PPU 裁剪/ISB 周期/EEPROM 指针等） |
 
 ## 关键陷阱与注意事项 ⚠️
+
+### C++ 移植常见错误模式
+
+本项目从 VirtuaNES (C++) 移植，以下模式曾多次出现，审查代码时重点检查：
+
+| 模式 | 示例 | 后果 |
+|------|------|------|
+| **`i` 与 `1` 字形混淆** | `bank * 8 + 1` 应为 `bank * 8 + i`；`*(int*)p[4]` 应为 `*((int*)&p[4])` | 循环全部迭代使用同一值；野指针崩溃 |
+| **值类型与 null 比较** | `if (irq_enable != null)` 对 `byte` 类型 | 永远为 true，IRQ 逻辑失效 |
+| **自赋值** | `cur_sample = cur_sample;` / `irq_counter = irq_counter;` | 无操作，应为其他变量 |
+| **C++ fall-through 被误加 break** | switch case 在 C++ 有意贯穿，C# 移植时机械添加 `break;` | 逻辑截断（如 Mapper062 $8700） |
+| **`#if FALSE` 包裹的正确实现** | `#if FALSE//0` 中注释掉的方法（如 Mapper003.WriteLow） | 功能缺失 |
+| **循环变量未使用** | `for (i=0;i<N;i++) { ... + 1; }` — `i` 未出现在循环体 | 同 `i`/`1` 混淆 |
+| **指针运算优先级** | `*(int*)p[4]`（先取字节值再当指针）vs `*(int*)(p+4)`（指针偏移） | 读随机内存地址 |
+| **存档数据遗漏** | 仅序列化 MMU 寄存器，遗漏 PPU 内部状态（loopy_y/shift/bChrLatch 等） | 存档恢复后画面异常 |
+
+**审查建议**：对每个 for 循环，确认循环变量在循环体中被正确使用；对每个 `== 0`/`!= 0` 条件，确认符号方向与硬件规范一致。
 
 ### ManualTimeProvider + PeriodicTimer 异步调度限制
 
@@ -776,3 +794,31 @@ CSP `script-src` 必须包含 `'unsafe-eval'`。Blazor Server 的 JS 互操作�
 ### JSON 配置文件不支持注释
 
 ASP.NET Core 的 `JsonConfigurationProvider` 使用 `JsonDocument.Parse`，**不支持 `//` 或 `/* */` 注释**。`appsettings.json` 和 `appsettings.Production.json` 必须是纯 JSON。
+
+### PPU $2001 左列裁剪位含义（非取反）
+
+`PPU.cs` 中 `PPU_BGCLIP_BIT`（bit 1）和 `PPU_SPCLIP_BIT`（bit 2）的裁剪条件检查必须是 `!= 0`，**不能**是 `== 0`。在 NES 硬件上 bit=1 表示**启用裁剪**（隐藏左 8 列），bit=0 表示不裁剪。如果条件写反（`== 0`），裁剪行为完全颠倒。
+
+### SetCRAM_8K_Bank 的循环变量
+
+`MMU.cs:210` 的 `SetCRAM_8K_Bank` 中**必须**使用 `bank * 8 + i`（循环变量），而非 `bank * 8 + 1`（字面量）。所有 8 个 1KB PPU 图案表 bank 指向同一 CRAM 位置将导致所有 CHR-RAM Mapper（Mapper 2/7/11 等）画面严重损坏。类似地，`SetVROM_8K_Bank` 中已正确使用 `+ i`，可作为参考对照。
+
+### ISB 指令周期数与 DCP 一致
+
+`CPU.cs` 中 ISB（=INC+SBC）与 DCP（=DEC+CMP）同属 RMW 指令类，各地址模式的 `ADD_CYCLE` 值必须一致。如果 ISB 全部用 `ADD_CYCLE(5)`（仅 ZP 正确），会导致 6/7 个地址模式差 1-3 个 CPU 周期。
+
+### EEPROM 存档 Load 指针运算
+
+`EEPROM.cs` 的 `X24C01.Load()` 和 `X24C02.Load()` 中从 `byte*` 读取 `int` 必须使用 `*((int*)&p[offset])` 或 `*(int*)(p + offset)`，**不能**使用 `*(int*)p[offset]`。后者先将 `p[offset]` 的字节值转为指针再解引用（野指针）。X24C02 还需要恢复 `now_state` 字段（存档时保存了但加载时被注释掉）。
+
+### APU 帧计数器 PAL 支持
+
+`APU_INTERNAL.cs` 的帧计数器步进值硬编码为 NTSC 的 `14915`（半周期）。PAL 模式应使用 `16626`（= `FrameIrqCycles_PAL / 2` = `33252 / 2`）。通过 `nes.GetVideoMode()` 动态选择。
+
+### NTSC 奇帧预渲染线 dot 跳过
+
+NTSC PPU 在奇数帧的预渲染扫描线（scanline 0 / 261）只有 340 dots（非 341）。应在 `NES.EmulateFrame()` 的 scanline 0 周期分配中，当奇帧 + NTSC 时减去 1 个 PPU dot（= 4 basic cycles）。用 `IsOddFrame`（基于 `_frameParity` 计数器，在 `NES.Reset()` 中清零）判断帧奇偶——不要用 `FrameCount`（不会在 Reset 时重置）。
+
+### PPU 内部状态存档
+
+`State/REGSTAT.cs` 的 `PPUSTAT` 结构体需保存 PPU 内部运行时状态（`loopy_y`/`loopy_shift`/`bExtLatch`/`bChrLatch`/`bExtNameTable`/`bExtMono`/`bVSMode`/`nVSColorMap`/`VSSecurityData`），否则 MMC2/4/5 游戏和 VS-Unisystem 游戏存档恢复后画面异常。这些字段在 PPU.cs 中为 `internal` 以允许 NES.cs 存档代码访问。

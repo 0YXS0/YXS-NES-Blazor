@@ -8,8 +8,6 @@ namespace VirtualNes.Core
         private int excontroller_select;
         private EXPAD expad;
         private bool bStrobe;
-        private bool bSwapButton;
-        private bool bSwapPlayer;
         private bool bZapperMode;
         private VSType nVSSwapType;
         private byte[] padbit = new byte[4];
@@ -44,8 +42,6 @@ namespace VirtualNes.Core
             excontroller_select = 0;
             expad = null;
             bStrobe = false;
-            bSwapButton = false;
-            bSwapPlayer = false;
             bZapperMode = false;
             bFourPlayer = false;
             nVSSwapType = VSType.VS_TYPE0;

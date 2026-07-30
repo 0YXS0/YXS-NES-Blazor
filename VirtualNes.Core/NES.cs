@@ -21,18 +21,9 @@ namespace VirtualNes.Core
 
         private List<CHEATCODE> m_CheatCode = new List<CHEATCODE>();
         private List<GENIECODE> m_GenieCode = new List<GENIECODE>();
-        private bool m_bDiskThrottle;
-        private int m_nSnapNo;
         private bool m_bNsfPlaying;
         private bool m_bNsfInit;
-        private int m_nNsfSongNo;
-        private int m_nNsfSongMode;
-        private bool m_bMoviePlay;
-        private bool m_bMovieRec;
         private Stream m_fpMovie;
-        private uint m_MovieControl;
-        private int m_MovieStepTotal;
-        private int m_MovieStep;
         private bool m_bTapePlay;
         private bool m_bTapeRec;
         private Stream m_fpTape;
@@ -55,21 +46,18 @@ namespace VirtualNes.Core
         private byte m_Barcode2bit;
         private byte[] m_Barcode2data = new byte[32];
 
-        private int m_TurboFileBank;
         private int SAVERAM_SIZE;
         private int nIRQtype;
         private bool bFrameIRQ;
         private bool bVideoMode;
         private int NES_scanline;
         private EnumRenderMethod RenderMethod;
-        private bool bZapper;
         private int ZapperX;
         private int ZapperY;
         private long base_cycles;
         private long emul_cycles;
 
         // For VS-Unisystem
-        byte m_VSDipValue;
         VSDIPSWITCH[] m_VSDipTable;
 
         private byte[] m_PadImg = new byte[226]
@@ -172,13 +160,7 @@ namespace VirtualNes.Core
         {
             Debuger.Log("VirtuaNES - CSharpCore\n");
 
-            m_bDiskThrottle = false;
-
-            m_nSnapNo = 0;
-
             m_bNsfPlaying = false;
-
-            m_bMoviePlay = m_bMovieRec = false;
             m_fpMovie = null;
 
             m_bTapePlay = m_bTapeRec = false;
@@ -187,8 +169,6 @@ namespace VirtualNes.Core
             m_TapeIn = m_TapeOut = 0;
 
             m_bBarcode2 = false;
-
-            m_TurboFileBank = 0;
 
             cpu = null;
             ppu = null;
@@ -281,7 +261,6 @@ namespace VirtualNes.Core
                 {
                     uint crc = rom.GetPROM_CRC();
 
-                    m_VSDipValue = 0;
                     m_VSDipTable = VsUnisystem.vsdip_default;
                 }
 
@@ -393,7 +372,7 @@ namespace VirtualNes.Core
                 Debuger.Log("OK.");
                 fp.Close();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 fp?.Close();
                 fp = null;
@@ -456,6 +435,8 @@ namespace VirtualNes.Core
         }
 
         public uint FrameCount { get; private set; }
+        private uint _frameParity; // NTSC odd/even frame tracking (reset on NES.Reset)
+        private bool IsOddFrame => (_frameParity & 1) == 1 && !bVideoMode;
         public void EmulateFrame(bool bDraw)
         {
             int scanline = 0;
@@ -472,7 +453,6 @@ namespace VirtualNes.Core
 
             if (RenderMethod != EnumRenderMethod.TILE_RENDER)
             {
-                bZapper = false;
                 while (true)
                 {
                     ppu.SetRenderScanline(scanline);
@@ -481,7 +461,8 @@ namespace VirtualNes.Core
                     {
                         if (RenderMethod < EnumRenderMethod.POST_RENDER)
                         {
-                            EmulationCPU(nescfg.ScanlineCycles);
+                            int oddSkip = IsOddFrame ? 4 : 0;
+                            EmulationCPU(nescfg.ScanlineCycles - oddSkip);
                             ppu.FrameStart();
                             ppu.ScanlineNext();
                             mapper.HSync(scanline);
@@ -489,13 +470,14 @@ namespace VirtualNes.Core
                         }
                         else
                         {
+                            int endCycles = IsOddFrame ? 0 : nescfg.ScanlineEndCycles;
                             EmulationCPU(nescfg.HDrawCycles);
                             ppu.FrameStart();
                             ppu.ScanlineNext();
                             mapper.HSync(scanline);
                             EmulationCPU(FETCH_CYCLES * 32);
                             ppu.ScanlineStart();
-                            EmulationCPU(FETCH_CYCLES * 10 + nescfg.ScanlineEndCycles);
+                            EmulationCPU(FETCH_CYCLES * 10 + endCycles);
                         }
                     }
                     else if (scanline < 240)
@@ -625,13 +607,6 @@ namespace VirtualNes.Core
                             break;
                         }
                     }
-                    if (pad.IsZapperMode())
-                    {
-                        if (scanline == ZapperY)
-                            bZapper = true;
-                        else
-                            bZapper = false;
-                    }
 
                     scanline++;
                     NES_scanline = scanline;
@@ -639,7 +614,6 @@ namespace VirtualNes.Core
             }
             else
             {
-                bZapper = false;
                 while (true)
                 {
                     ppu.SetRenderScanline(scanline);
@@ -648,6 +622,7 @@ namespace VirtualNes.Core
                     {
                         // 僟儈乕僗僉儍儞儔僀儞
                         // H-Draw (4fetches*32)
+                        int endCycles = IsOddFrame ? 0 : nescfg.ScanlineEndCycles;
                         EmulationCPU(FETCH_CYCLES * 128);
                         ppu.FrameStart();
                         ppu.ScanlineNext();
@@ -655,7 +630,7 @@ namespace VirtualNes.Core
                         mapper.HSync(scanline);
                         EmulationCPU(FETCH_CYCLES * 22);
                         ppu.ScanlineStart();
-                        EmulationCPU(FETCH_CYCLES * 10 + nescfg.ScanlineEndCycles);
+                        EmulationCPU(FETCH_CYCLES * 10 + endCycles);
                     }
                     else if (scanline < 240)
                     {
@@ -749,13 +724,6 @@ namespace VirtualNes.Core
                             break;
                         }
                     }
-                    if (pad.IsZapperMode())
-                    {
-                        if (scanline == ZapperY)
-                            bZapper = true;
-                        else
-                            bZapper = false;
-                    }
 
                     scanline++;
                     NES_scanline = scanline;
@@ -763,6 +731,7 @@ namespace VirtualNes.Core
             }
 
             FrameCount++;
+            _frameParity++;
         }
 
         internal void DrawString(int x, int y, string str, byte col)
@@ -808,6 +777,7 @@ namespace VirtualNes.Core
 
             base_cycles += basecycles;
             cycles = (int)((base_cycles / 12) - emul_cycles);
+            if (cycles > 200) cycles = 200; // defensive cap: ~2x max scanline cycles
 
             if (cycles > 0)
             {
@@ -823,6 +793,8 @@ namespace VirtualNes.Core
             SaveSRAM();
             SaveDISK();
             SaveTurboFile();
+
+            _frameParity = 0;
 
             // RAM Clear
             MemoryUtility.ZEROMEMORY(mmu.RAM, mmu.RAM.Length);
@@ -847,7 +819,6 @@ namespace VirtualNes.Core
             MemoryUtility.ZEROMEMORY(mmu.CPUREG, mmu.CPUREG.Length);
             MemoryUtility.ZEROMEMORY(mmu.PPUREG, mmu.PPUREG.Length);
 
-            m_bDiskThrottle = false;
 
             SetRenderMethod(EnumRenderMethod.PRE_RENDER);
 
@@ -942,7 +913,6 @@ namespace VirtualNes.Core
                 mapper.Reset();
             }
 
-            m_bDiskThrottle = false;
 
             base_cycles = emul_cycles = 0;
         }
@@ -974,8 +944,8 @@ namespace VirtualNes.Core
 
                     cpu.GetContext(ref reg);
                     reg.PC = 0x4710;    // Init Address
-                    reg.A = (byte)m_nNsfSongNo;
-                    reg.X = (byte)m_nNsfSongMode;
+                    reg.A = 0;
+                    reg.X = 0;
                     reg.Y = 0;
                     reg.S = 0xFF;
                     reg.P = CPU.Z_FLAG | CPU.R_FLAG | CPU.I_FLAG;
@@ -1125,7 +1095,6 @@ namespace VirtualNes.Core
                 return;
 
             int i = 0;
-            Stream fp = null;
             DISKFILEHDR ifh;
             byte[] lpDisk = rom.GetPROM();
             byte[] lpWrite = rom.GetDISK();
@@ -1632,6 +1601,16 @@ namespace VirtualNes.Core
                 state.reg.ppureg.loopy_v = mmu.loopy_v;
                 state.reg.ppureg.loopy_x = mmu.loopy_x;
                 state.reg.ppureg.toggle56 = mmu.PPU56Toggle;
+                // PPU internal state
+                state.reg.ppureg.loopy_y = ppu.loopy_y;
+                state.reg.ppureg.loopy_shift = ppu.loopy_shift;
+                state.reg.ppureg.ExtLatch = ppu.bExtLatch ? (byte)1 : (byte)0;
+                state.reg.ppureg.ChrLatch = ppu.bChrLatch ? (byte)1 : (byte)0;
+                state.reg.ppureg.ExtNameTable = ppu.bExtNameTable ? (byte)1 : (byte)0;
+                state.reg.ppureg.ExtMono = ppu.bExtMono ? (byte)1 : (byte)0;
+                state.reg.ppureg.VSMode = ppu.bVSMode ? (byte)1 : (byte)0;
+                state.reg.ppureg.VSColorMap = ppu.nVSColorMap;
+                state.reg.ppureg.VSSecData = ppu.VSSecurityData;
             }
 
             //RAM STATE
@@ -1876,6 +1855,16 @@ namespace VirtualNes.Core
                 mmu.loopy_v = state.reg.ppureg.loopy_v;
                 mmu.loopy_x = state.reg.ppureg.loopy_x;
                 mmu.PPU56Toggle = state.reg.ppureg.toggle56;
+                // PPU internal state
+                ppu.loopy_y = state.reg.ppureg.loopy_y;
+                ppu.loopy_shift = state.reg.ppureg.loopy_shift;
+                ppu.bExtLatch = state.reg.ppureg.ExtLatch != 0;
+                ppu.bChrLatch = state.reg.ppureg.ChrLatch != 0;
+                ppu.bExtNameTable = state.reg.ppureg.ExtNameTable != 0;
+                ppu.bExtMono = state.reg.ppureg.ExtMono != 0;
+                ppu.bVSMode = state.reg.ppureg.VSMode != 0;
+                ppu.nVSColorMap = state.reg.ppureg.VSColorMap;
+                ppu.VSSecurityData = state.reg.ppureg.VSSecData;
             }
 
             //RAM STATE
@@ -1964,6 +1953,7 @@ namespace VirtualNes.Core
                     {
                         var sourceData = stateCRAM.AsSpan(stateStep * 4 * 1024, 4 * 1024).ToArray();
                         Array.Copy(sourceData, 0, mmu.CRAM, 0x1000 * i, 4 * 1024);
+                        stateStep++;
                     }
                 }
             }

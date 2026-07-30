@@ -255,7 +255,7 @@ namespace VirtualNes.Core
                     break;
                 case 0xE003:
                     irq_enable = 1;
-                    irq_counter = irq_counter;
+                    irq_counter = irq_latch;
                     break;
             }
         }

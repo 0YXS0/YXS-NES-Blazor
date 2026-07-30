@@ -31,7 +31,6 @@ namespace VirtualNes.Core
                     break;
                 case 0x8700:
                     SetPROM_8K_Bank(5, data);
-                    break;
                     SetVROM_1K_Bank(0, data + 0);
                     SetVROM_1K_Bank(1, data + 1);
                     SetVROM_1K_Bank(2, data + 2);
@@ -40,6 +39,7 @@ namespace VirtualNes.Core
                     SetVROM_1K_Bank(5, data + 5);
                     SetVROM_1K_Bank(6, data + 6);
                     SetVROM_1K_Bank(7, data + 7);
+                    break;
             }
         }
 

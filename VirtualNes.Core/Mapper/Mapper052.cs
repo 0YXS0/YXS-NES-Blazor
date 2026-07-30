@@ -162,7 +162,7 @@ namespace VirtualNes.Core
 
         public override void Clock(int cycles)
         {
-            if (irq_enable != null)
+            if (irq_enable != 0)
             {
                 irq_clock += cycles * 3;
                 while (irq_clock >= 341)

@@ -10,10 +10,7 @@ namespace VirtualNes.Core
     public class Mapper111 : Mapper
     {
 
-        ushort last_addr;
-
         BYTE patch;
-        BYTE wram_patch;
         BYTE wram_bank;
         BYTE wram_count;
 
@@ -31,7 +28,6 @@ namespace VirtualNes.Core
             shift = regbuf = 0;
 
             patch = 0;
-            wram_patch = 0;
 
             if (PROM_16K_SIZE < 32)
             {

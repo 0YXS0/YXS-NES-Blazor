@@ -181,9 +181,9 @@
             //now_state = *((INT*)&p[0]);
             now_state = *(int*)p;
             //next_state = *((INT*)&p[4]);
-            next_state = *(int*)p[4];
+            next_state = *((int*)&p[4]);
             //bitcnt = *((INT*)&p[8]);
-            bitcnt = *(int*)p[8];
+            bitcnt = *((int*)&p[8]);
             addr = p[12];
             data = p[13];
             sda = p[14];
@@ -429,7 +429,7 @@
 
         public unsafe void Load(byte* p)
         {
-            //now_state = *((INT*)&p[0]);
+            now_state = *((int*)&p[0]);
             next_state = *((int*)&p[4]);
             //bitcnt = *((INT*)&p[8]);
             bitcnt = *((int*)&p[8]);

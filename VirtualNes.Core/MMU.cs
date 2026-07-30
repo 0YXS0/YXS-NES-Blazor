@@ -87,14 +87,14 @@ namespace VirtualNes
         internal void SetPROM_4K_Bank(ushort addr, int bank)
         {
             throw new System.NotImplementedException();
-
+#if false // TODO: 未实现，保留原始逻辑参考
             bank %= (PROM_8K_SIZE * 2);
 
-            //TODO
             //memcpy(&CPU_MEM_BANK[addr >> 13][addr & 0x1FFF], PROM + 0x1000 * bank, 0x1000);
             ////	memcpy( &CPU_MEM_BANK[addr>>13][addr&0x1FFF], YSRAM+0x1000*bank, 0x1000);
             CPU_MEM_TYPE[addr >> 13] = BANKTYPE_ROM;
             CPU_MEM_PAGE[addr >> 13] = 0;
+#endif
         }
 
 
@@ -207,7 +207,7 @@ namespace VirtualNes
         {
             for (byte i = 0; i < 8; i++)
             {
-                SetCRAM_1K_Bank(i, bank * 8 + 1);
+                SetCRAM_1K_Bank(i, bank * 8 + i);
             }
         }
 

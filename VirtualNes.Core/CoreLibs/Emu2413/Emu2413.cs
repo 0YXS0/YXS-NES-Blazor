@@ -791,7 +791,7 @@ namespace VirtualNes.Core.Emu2413
             OPLL opll;
             OPLL_CH[] ch = new OPLL_CH[9];
             OPLL_PATCH[] patch = new OPLL_PATCH[19 * 2];
-            int i, j;
+            int i;
 
             for (i = 0; i < 19 * 2; i++)
             {

@@ -11,7 +11,7 @@ namespace VirtualNes.Core
     public class Mapper191 : Mapper
     {
         BYTE[] reg = new BYTE[8];
-        BYTE prg0, prg1;
+        BYTE prg0;
         BYTE chr0, chr1, chr2, chr3;
         BYTE highbank;
         public Mapper191(NES parent) : base(parent)
@@ -27,7 +27,6 @@ namespace VirtualNes.Core
             }
 
             prg0 = 0;
-            //	prg1 = 1;
             SetBank_CPU();
 
             chr0 = 0;

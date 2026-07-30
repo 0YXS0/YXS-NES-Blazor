@@ -126,7 +126,7 @@ namespace VirtualNes.Core
                     SetBank();
                     break;
 
-#if FLASE//0
+#if FALSE//0
 		case	0xC003:
 		case	0xE003:
 			reg[6] = data;

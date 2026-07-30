@@ -107,13 +107,13 @@ namespace VirtualNes.Core
 
         private NES nes;
 
-        private bool bExtLatch; // For MMC5
-        private bool bChrLatch; // For MMC2/MMC4
-        private bool bExtNameTable; // For Super Monkey no Dai Bouken
-        private bool bExtMono;	// For Final Fantasy
+        internal bool bExtLatch; // For MMC5
+        internal bool bChrLatch; // For MMC2/MMC4
+        internal bool bExtNameTable; // For Super Monkey no Dai Bouken
+        internal bool bExtMono;	// For Final Fantasy
 
-        private ushort loopy_y;
-        private ushort loopy_shift;
+        internal ushort loopy_y;
+        internal ushort loopy_shift;
 
         private GCHandle lpScreenGCH;
         private uint* lpScreen;
@@ -122,9 +122,9 @@ namespace VirtualNes.Core
         private int ScanlineNo;
         private byte[] lpColormode;
 
-        private bool bVSMode;
-        private int nVSColorMap;
-        private byte VSSecurityData;
+        internal bool bVSMode;
+        internal int nVSColorMap;
+        internal byte VSSecurityData;
         private byte[] Bit2Rev = new byte[256];
 
 
@@ -209,7 +209,9 @@ namespace VirtualNes.Core
                     {
                         if (addr >= 0x3F00)
                         {
-                            //					data &= 0x3F;
+                            // $2007 palette read: buffer fills from mirrored NT address
+                            ushort mirrorAddr = (ushort)(addr & 0x2FFF);
+                            nes.mmu.PPU7_Temp = nes.mmu.PPU_MEM_BANK[mirrorAddr >> 10][mirrorAddr & 0x03FF];
                             if ((addr & 0x0010) == 0)
                             {
                                 return nes.mmu.BGPAL[addr & 0x000F];
@@ -845,7 +847,7 @@ namespace VirtualNes.Core
                         }
                     }
                 }
-                if ((nes.mmu.PPUREG[1] & PPU_BGCLIP_BIT) == 0 && bLeftClip)
+                if ((nes.mmu.PPUREG[1] & PPU_BGCLIP_BIT) != 0 && bLeftClip)
                 {
                     uint* pScn = lpScanline + 8;
                     for (int i = 0; i < 8; i++)
@@ -883,7 +885,7 @@ namespace VirtualNes.Core
                 sp_h = (nes.mmu.PPUREG[0] & PPU_SP16_BIT) != 0 ? 15 : 7;
 
                 // Left clip
-                if (bLeftClip && ((nes.mmu.PPUREG[1] & PPU_SPCLIP_BIT) == 0))
+                if (bLeftClip && ((nes.mmu.PPUREG[1] & PPU_SPCLIP_BIT) != 0))
                 {
                     SPwrite[0] = 0xFF;
                 }

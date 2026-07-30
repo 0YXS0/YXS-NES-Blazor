@@ -12,7 +12,6 @@ namespace VirtualNes.Core
         BYTE[] reg = new byte[8];
         BYTE prg0, prg1;
         BYTE chr0, chr1, chr2, chr3;
-        BYTE we_sram;
         BYTE latch;
         public Mapper165(NES parent) : base(parent)
         {
@@ -35,8 +34,6 @@ namespace VirtualNes.Core
             chr3 = 4;
             latch = 0xFD;
             SetBank_PPU();
-
-            we_sram = 0;    // Disable
 
             nes.ppu.SetChrLatchMode(true);
         }

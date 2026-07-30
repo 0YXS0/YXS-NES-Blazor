@@ -414,6 +414,12 @@ namespace VirtualNes.Core
             fds_sync.SaveState(buffer);
         }
 
+        public override void LoadState(StateReader buffer)
+        {
+            fds.LoadState(buffer);
+            fds_sync.LoadState(buffer);
+        }
+
         private class FDSSOUND : IStateBufferObject
         {
             public byte[] reg = new byte[0x80];

@@ -17,8 +17,6 @@ namespace VirtualNes.Core
         BYTE irq_enable;
         INT irq_counter;
         INT irq_latch;
-        BYTE irq_type;
-
         X24C01 x24c01;
         X24C02 x24c02;
         public Mapper016(NES parent) : base(parent)
@@ -37,7 +35,6 @@ namespace VirtualNes.Core
             irq_counter = 0;
             irq_latch = 0;
 
-            irq_type = 0;
             nes.SetIrqType(NES.IRQMETHOD.IRQ_CLOCK);
 
             eeprom_type = 0;
@@ -200,8 +197,6 @@ namespace VirtualNes.Core
                 WriteSubB(addr, data);
             }
         }
-
-        static BYTE eeprom_addinc;
 
         // Normal mapper #16
         void WriteSubA(ushort addr, BYTE data)

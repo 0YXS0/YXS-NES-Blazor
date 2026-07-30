@@ -6,7 +6,6 @@ namespace VirtualNes.Core
 {
     public class CPU
     {
-        private static int nmicount;
 
         // 6502 status flags
         public const byte C_FLAG = 0x01;        // 1: Carry
@@ -829,27 +828,27 @@ namespace VirtualNes.Core
                         break;
                     case 0xF7: // ISB $??,X
                         MR_ZX(); ISB(); MW_ZP();
-                        ADD_CYCLE(5);
+                        ADD_CYCLE(6);
                         break;
                     case 0xEF: // ISB $????
                         MR_AB(); ISB(); MW_EA();
-                        ADD_CYCLE(5);
+                        ADD_CYCLE(6);
                         break;
                     case 0xFF: // ISB $????,X
                         MR_AX(); ISB(); MW_EA();
-                        ADD_CYCLE(5);
+                        ADD_CYCLE(7);
                         break;
                     case 0xFB: // ISB $????,Y
                         MR_AY(); ISB(); MW_EA();
-                        ADD_CYCLE(5);
+                        ADD_CYCLE(7);
                         break;
                     case 0xE3: // ISB ($??,X)
                         MR_IX(); ISB(); MW_EA();
-                        ADD_CYCLE(5);
+                        ADD_CYCLE(8);
                         break;
                     case 0xF3: // ISB ($??),Y
                         MR_IY(); ISB(); MW_EA();
-                        ADD_CYCLE(5);
+                        ADD_CYCLE(8);
                         break;
 
                     case 0xBB: // LAS $????,Y
@@ -1973,7 +1972,6 @@ namespace VirtualNes.Core
         internal void NMI()
         {
             R.INT_pending |= NMI_FLAG;
-            nmicount = 0;
         }
 
         internal void SetIRQ(byte mask)

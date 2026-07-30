@@ -12,7 +12,6 @@ namespace VirtualNes.Core
         BYTE[] reg = new byte[8];
         BYTE prg0, prg1;
         BYTE chr01, chr23, chr4, chr5, chr6, chr7;
-        BYTE we_sram;
 
         BYTE irq_enable;
         BYTE irq_counter;
@@ -44,7 +43,6 @@ namespace VirtualNes.Core
             chr7 = 7;
             SetBank_PPU();
 
-            we_sram = 0;    // Disable
             irq_enable = 0; // Disable
             irq_counter = 0;
             irq_latch = 0xFF;

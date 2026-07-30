@@ -95,12 +95,17 @@ namespace VirtualNes.Core
 
         public override uint GetSize()
         {
-            return 0;
+            return 1; // address byte
         }
 
         public override void SaveState(StateBuffer buffer)
         {
-            //not impl
+            buffer.Write(address);
+        }
+
+        public override void LoadState(StateReader buffer)
+        {
+            address = buffer.Read_byte();
         }
     }
 }

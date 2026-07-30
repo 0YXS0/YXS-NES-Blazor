@@ -31,7 +31,7 @@ namespace VirtualNes.Core
         {
             if ((addr & 0xE001) == 0x6000)
             {
-                if (reg[9] != null)
+                if (reg[9] != 0)
                 {
                     breg[reg[10]++] = data;
                     if (reg[10] == 4)

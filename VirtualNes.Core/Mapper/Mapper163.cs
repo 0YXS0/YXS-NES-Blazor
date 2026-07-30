@@ -21,7 +21,7 @@ namespace VirtualNes.Core
         ushort security;
         BYTE rom_type;
 
-        INT www, index;
+        INT index;
         public Mapper163(NES parent) : base(parent)
         {
         }
@@ -47,7 +47,6 @@ namespace VirtualNes.Core
             cur_sample += delta;
             if (cur_sample > 32767) cur_sample = 32767;
             else if (cur_sample < -32768) cur_sample = -32768;
-            else cur_sample = cur_sample;
             index += index_adjust[data];
             if (index < 0) index = 0;
             if (index > 88) index = 88;
@@ -83,7 +82,6 @@ namespace VirtualNes.Core
                 rom_type = 2;
             }
 
-            www = 0;
         }
 
         ///BYTE Mapper163::ReadLow(WORD addr)
@@ -97,13 +95,11 @@ namespace VirtualNes.Core
                 {
                     case 0x5100:
                         return (byte)security;
-                        break;
                     case 0x5500:
                         if (trigger != 0)
                             return (byte)security;
                         else
                             return 0;
-                        break;
                 }
                 return 4;
             }

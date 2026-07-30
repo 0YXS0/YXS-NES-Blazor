@@ -13,18 +13,19 @@ namespace VirtualNes.Core
         }
     }
 
+#nullable enable
     public interface ISupporterImpl
     {
         Stream OpenRom(string fname);
         void GetRomPathInfo(string fname, out string fullPath, out string directPath);
-        Stream OpenFile_DISKSYS();
+        Stream? OpenFile_DISKSYS();
         void SaveSRAMToFile(byte[] sramContent, string romName);
         Stream? LoadSRAMFromFile(string romName);
         void SaveDISKToFile(byte[] diskFileContent, string romName);
         EmulatorConfig Config { get; }
         void PrepareDirectory(string directPath);
         void SaveFile(byte[] fileData, string directPath, string fileName);
-        Stream OpenFile(string directPath, string fileName);
+        Stream? OpenFile(string directPath, string fileName);
         bool TryGetMapperNo(ROM rom, out int mapperNo);
         ControllerState GetControllerState();
         void SampleInput(uint frameCount);

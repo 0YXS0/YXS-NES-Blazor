@@ -11,7 +11,6 @@ namespace VirtualNes.Core
         BYTE irq_enable;
         BYTE irq_counter;
         BYTE irq_latch;
-        BYTE irq_occur;
         INT irq_clock;
 
         public Mapper252(NES parent) : base(parent)
@@ -31,7 +30,6 @@ namespace VirtualNes.Core
             irq_counter = 0;
             irq_latch = 0;
             irq_clock = 0;
-            irq_occur = 0;
 
             SetPROM_32K_Bank(0, 1, PROM_8K_SIZE - 2, PROM_8K_SIZE - 1);
             SetVROM_8K_Bank(0);
@@ -124,11 +122,9 @@ namespace VirtualNes.Core
 
                 case 0xF000:
                     irq_latch = (byte)((irq_latch & 0xF0) | (data & 0x0F));
-                    irq_occur = 0;
                     break;
                 case 0xF004:
                     irq_latch = (byte)((irq_latch & 0x0F) | ((data & 0x0F) << 4));
-                    irq_occur = 0;
                     break;
 
                 case 0xF008:
@@ -138,13 +134,11 @@ namespace VirtualNes.Core
                         irq_counter = irq_latch;
                         irq_clock = 0;
                     }
-                    irq_occur = 0;
                     nes.cpu.ClrIRQ(IRQ_MAPPER);
                     break;
 
                 case 0xF00C:
                     irq_enable = (byte)((irq_enable & 0x01) * 3);
-                    irq_occur = 0;
                     nes.cpu.ClrIRQ(IRQ_MAPPER);
                     break;
             }
@@ -160,7 +154,6 @@ namespace VirtualNes.Core
                     irq_clock -= 0x72;
                     if (irq_counter == 0xFF)
                     {
-                        irq_occur = 0xFF;
                         irq_counter = irq_latch;
                         irq_enable = (byte)((irq_enable & 0x01) * 3);
 

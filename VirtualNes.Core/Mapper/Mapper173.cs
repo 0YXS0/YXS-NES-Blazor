@@ -39,20 +39,21 @@ namespace VirtualNes.Core
 
             return 0x00;
 
+#if false // TODO: FDS ExRead 未实现，保留原始逻辑参考
             switch (addr)
             {
                 case 0x4026:
                     //
                     break;
                 case 0x4033:
-                    //D7: 
-                    //D6: 
-                    //D5: 
-                    //D4: 
-                    //D3: 
-                    //D2: 
-                    //D1: 
-                    //D0: 
+                    //D7:
+                    //D6:
+                    //D5:
+                    //D4:
+                    //D3:
+                    //D2:
+                    //D1:
+                    //D0:
                     //
                     break;
                 case 0x4204:    //FDC主状态寄存器(STATUS)
@@ -62,6 +63,7 @@ namespace VirtualNes.Core
                                 //
                     break;
             }
+#endif
         }
 
         public override void ExWrite(ushort addr, byte data)
@@ -90,7 +92,7 @@ namespace VirtualNes.Core
                     irq_repeat = (byte)(data & 0x01);
                     irq_enable = (byte)(data & 0x02);
                     irq_occur = 0;
-                    if (irq_enable != null)
+                    if (irq_enable != 0)
                     {
                         irq_counter = irq_latch;
                     }

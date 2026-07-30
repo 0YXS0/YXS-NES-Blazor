@@ -35,22 +35,17 @@ namespace VirtualNes.Core
             //	}
         }
 
-#if FALSE//0
-void	Mapper003::WriteLow( WORD addr, BYTE data )
-{
-	if( patch ) {
-		Mapper::WriteLow( addr, data );
-	} else {
-		if( nes.rom.IsSAVERAM() ) {
-			Mapper::WriteLow( addr, data );
-		} else {
-			if( addr >= 0x4800 ) {
-				SetVROM_8K_Bank( data & 0x03 );
-			}
-		}
-	}
-}
-#endif
+        public override void WriteLow(ushort addr, byte data)
+        {
+            if (nes.rom.IsSAVERAM())
+            {
+                base.WriteLow(addr, data);
+            }
+            else if (addr >= 0x4800)
+            {
+                SetVROM_8K_Bank(data & 0x03);
+            }
+        }
 
         //void Mapper003::Write(WORD addr, BYTE data)
         public override void Write(ushort addr, byte data)
