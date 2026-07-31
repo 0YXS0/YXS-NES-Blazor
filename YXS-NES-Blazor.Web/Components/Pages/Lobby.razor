@@ -12,14 +12,6 @@
         <p class="lobby-subtitle">浏览房间，加入对战</p>
     </header>
 
-    @* ─── 错误提示 ─── *@
-    @if (!string.IsNullOrEmpty(_errorMessage))
-    {
-        <div class="lobby-error-bar">
-            <span>@_errorMessage</span>
-            <button class="lobby-error-close" @onclick="() => _errorMessage = null">&times;</button>
-        </div>
-    }
 
     @* ─── 工具栏 ─── *@
     <div class="lobby-toolbar">
@@ -205,7 +197,7 @@
         <div class="modal-custom lobby-create-modal" @onclick:stopPropagation="true">
             <div class="modal-custom-header">
                 <h6 class="lobby-modal-title">＋ 创建联机房间</h6>
-                <button class="lobby-modal-close" @onclick="() => _showCreateModal = false" aria-label="关闭">&times;</button>
+                <button class="modal-close" @onclick="() => _showCreateModal = false" aria-label="关闭">&times;</button>
             </div>
             <div class="modal-custom-body">
                 <div class="lobby-form-group">
@@ -264,7 +256,7 @@
         <div class="modal-custom lobby-create-modal" @onclick:stopPropagation="true">
             <div class="modal-custom-header">
                 <h6 class="lobby-modal-title">🔒 加入私密房间</h6>
-                <button class="lobby-modal-close" @onclick="() => _showJoinPasswordModal = false">&times;</button>
+                <button class="modal-close" @onclick="() => _showJoinPasswordModal = false">&times;</button>
             </div>
             <div class="modal-custom-body">
                 <div class="lobby-form-group">
@@ -290,7 +282,7 @@
     private bool _showJoinPasswordModal;
     private string _pendingJoinRoomId = "", _joinPassword = "";
     private string _search = "", _roomCode = "", _statusFilter = "all";
-    private string? _errorMessage;
+    [CascadingParameter] private NotificationToast Toast { get; set; } = default!;
     private string _newRoomName = "", _newPassword = "";
     private int _newMaxPlayers = 2;
     private bool _isPrivateRoom;
@@ -366,13 +358,13 @@
         {
             if (Multiplayer.CurrentRoom is not null)
             {
-                _errorMessage = "您已在房间中，无法创建新房间。";
+                Toast.Show("您已在房间中，无法创建新房间。", NotificationType.Error);
                 StateHasChanged();
                 return;
             }
             if (UserService.CurrentUserName == UserService.DefaultUserName)
             {
-                _errorMessage = "Default 用户不可联机。";
+                Toast.Show("Default 用户不可联机。", NotificationType.Error);
                 StateHasChanged();
                 return;
             }
@@ -392,7 +384,7 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "创建房间失败");
-            _errorMessage = $"创建房间失败: {ex.Message}";
+            Toast.Show($"创建房间失败: {ex.Message}", NotificationType.Error);
             StateHasChanged();
         }
     }
@@ -402,13 +394,13 @@
         if (string.IsNullOrWhiteSpace(roomId)) return;
         if (Multiplayer.CurrentRoom is not null)
         {
-            _errorMessage = "您已在房间中，无法加入其他房间。";
+            Toast.Show("您已在房间中，无法加入其他房间。", NotificationType.Error);
             StateHasChanged();
             return;
         }
         if (UserService.CurrentUserName == UserService.DefaultUserName)
         {
-            _errorMessage = "Default 用户不可联机，请先登录或注册。";
+            Toast.Show("Default 用户不可联机，请先登录或注册。", NotificationType.Error);
             StateHasChanged();
             return;
         }
@@ -432,13 +424,13 @@
     {
         if (Multiplayer.CurrentRoom is not null)
         {
-            _errorMessage = "您已在房间中，无法加入其他房间。";
+            Toast.Show("您已在房间中，无法加入其他房间。", NotificationType.Error);
             StateHasChanged();
             return;
         }
         if (UserService.CurrentUserName == UserService.DefaultUserName)
         {
-            _errorMessage = "Default 用户不可联机，请先登录或注册。";
+            Toast.Show("Default 用户不可联机，请先登录或注册。", NotificationType.Error);
             StateHasChanged();
             return;
         }
@@ -450,13 +442,13 @@
     {
         if (Multiplayer.CurrentRoom is not null)
         {
-            _errorMessage = "您已在房间中，无法加入其他房间。";
+            Toast.Show("您已在房间中，无法加入其他房间。", NotificationType.Error);
             StateHasChanged();
             return;
         }
         if (UserService.CurrentUserName == UserService.DefaultUserName)
         {
-            _errorMessage = "Default 用户不可联机，请先登录或注册。";
+            Toast.Show("Default 用户不可联机，请先登录或注册。", NotificationType.Error);
             StateHasChanged();
             return;
         }
@@ -474,7 +466,7 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "加入房间失败：{RoomId}", roomId);
-            _errorMessage = $"加入房间失败: {ex.Message}";
+            Toast.Show($"加入房间失败: {ex.Message}", NotificationType.Error);
             StateHasChanged();
         }
     }
@@ -497,13 +489,13 @@
     {
         if (Multiplayer.CurrentRoom is not null)
         {
-            _errorMessage = "您已在房间中，无法创建新房间。";
+            Toast.Show("您已在房间中，无法创建新房间。", NotificationType.Error);
             StateHasChanged();
             return;
         }
         if (UserService.CurrentUserName == UserService.DefaultUserName)
         {
-            _errorMessage = "Default 用户不可联机，请先登录或注册。";
+            Toast.Show("Default 用户不可联机，请先登录或注册。", NotificationType.Error);
             StateHasChanged();
             return;
         }

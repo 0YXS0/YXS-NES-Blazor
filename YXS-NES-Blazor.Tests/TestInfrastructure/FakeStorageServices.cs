@@ -27,7 +27,6 @@ internal sealed class FakeRomStorage : IRomStorageService
         _metadatas[romId] = new RomFileInfo
         {
             RomId = romId,
-            FileName = $"{romId}.nes",
             FileSize = romBytes.Length,
             UploadedAt = DateTime.UtcNow,
             HeaderInfo = RomParser.ParseHeader(romBytes),
@@ -153,7 +152,6 @@ internal sealed class FakeRomStorage : IRomStorageService
         _metadatas[romId] = new RomFileInfo
         {
             RomId = romId,
-            FileName = fileName,
             FileSize = romBytes.Length,
             GameName = headerInfo.GameName ?? Path.GetFileNameWithoutExtension(fileName),
             UploadedAt = DateTime.UtcNow,
@@ -191,11 +189,6 @@ internal sealed class FakeRomStorage : IRomStorageService
         return Task.CompletedTask;
     }
 
-    // === 文件系统监控（Fake 空实现） ===
-
-    public Task StartMonitoringAsync() => Task.CompletedTask;
-
-    public Task StopMonitoringAsync() => Task.CompletedTask;
 }
 
 /// <summary>

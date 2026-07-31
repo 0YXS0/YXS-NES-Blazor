@@ -96,7 +96,7 @@
                                     <div class="cartridge-label-cover">
                                         <span class="cartridge-label-icon">@(rom.IsLoadable ? "🎮" : "💀")</span>
                                     </div>
-                                    <div class="cartridge-label-title" title="@rom.RomId">@(rom.GameName ?? rom.FileName)</div>
+                                    <div class="cartridge-label-title" title="@rom.RomId">@((rom.GameName ?? ""))</div>
                                     <div class="cartridge-label-meta">
                                         <span>Mapper #@(rom.HeaderInfo?.MapperNo ?? 0)</span>
                                         <span class="cartridge-label-dot">·</span>
@@ -129,7 +129,7 @@
                                  @onclick="() => PlayRom(rom)">
                                 <div class="list-row-icon">🎮</div>
                                 <div class="list-row-info">
-                                    <div class="list-row-name" title="@rom.RomId">@(rom.GameName ?? rom.FileName)</div>
+                                    <div class="list-row-name" title="@rom.RomId">@((rom.GameName ?? ""))</div>
                                     <div class="list-row-meta">
                                         <span>Mapper #@(rom.HeaderInfo?.MapperNo ?? 0)</span>
                                         <span>·</span>
@@ -283,7 +283,7 @@
         if (!string.IsNullOrEmpty(_search))
         {
             query = query.Where(r =>
-                (r.GameName ?? r.FileName).Contains(_search, StringComparison.OrdinalIgnoreCase));
+                ((r.GameName ?? "")).Contains(_search, StringComparison.OrdinalIgnoreCase));
         }
 
         // 标签过滤
@@ -299,7 +299,7 @@
         {
             query = _sortBy switch
             {
-                "name" => query.OrderBy(r => r.GameName ?? r.FileName),
+                "name" => query.OrderBy(r => (r.GameName ?? "")),
                 "size" => query.OrderBy(r => r.FileSize),
                 _ => query.OrderByDescending(r => r.UploadedAt)
             };
@@ -348,7 +348,7 @@
     }
 
     private static string GetRomTitle(RomFileInfo rom)
-        => (rom.GameName ?? rom.FileName) + (rom.IsLoadable ? "" : " [不兼容]");
+        => ((rom.GameName ?? "")) + (rom.IsLoadable ? "" : " [不兼容]");
 
     private void ToggleFavorite(RomFileInfo rom)
     {

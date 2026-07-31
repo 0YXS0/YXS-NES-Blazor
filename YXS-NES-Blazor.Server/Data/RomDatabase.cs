@@ -23,8 +23,8 @@ public class RomDatabase : IDisposable
 
     /// <summary>RomMetadata 表全部列名（按建表顺序，避免 SELECT * 对列顺序的脆弱依赖）</summary>
     private const string RomColumns =
-        "RomId, FileName, FileSize, GameName, UploadedAt, IsLoadable, " +
-        "SourceFilePath, FileHash, LastKnownSize, LastKnownWriteTime, " +
+        "RomId, FileSize, GameName, UploadedAt, IsLoadable, " +
+        "FileHash, " +
         "HeaderIsValid, HeaderGameName, MapperNo, PrgRomSize, ChrRomSize, " +
         "HasSRAM, HasTrainer, Mirroring, CRC32, Region, " +
         "IsVsUnisystem, IsFDS, IsNSF, PendingDelete";
@@ -67,15 +67,11 @@ public class RomDatabase : IDisposable
                 cmd.CommandText = @"
                     CREATE TABLE IF NOT EXISTS RomMetadata (
                         RomId TEXT PRIMARY KEY,
-                        FileName TEXT NOT NULL,
                         FileSize INTEGER NOT NULL,
                         GameName TEXT,
                         UploadedAt TEXT NOT NULL,
                         IsLoadable INTEGER NOT NULL DEFAULT 1,
-                        SourceFilePath TEXT,
                         FileHash TEXT,
-                        LastKnownSize INTEGER NOT NULL DEFAULT 0,
-                        LastKnownWriteTime TEXT,
                         -- RomHeaderInfo 展开为独立列
                         HeaderIsValid INTEGER NOT NULL DEFAULT 0,
                         HeaderGameName TEXT,
@@ -93,7 +89,6 @@ public class RomDatabase : IDisposable
                     );
 
                     CREATE INDEX IF NOT EXISTS IX_RomMetadata_FileHash ON RomMetadata(FileHash);
-                    CREATE INDEX IF NOT EXISTS IX_RomMetadata_SourceFilePath ON RomMetadata(SourceFilePath);
                     CREATE INDEX IF NOT EXISTS IX_RomMetadata_GameName ON RomMetadata(GameName);
 
                     CREATE TABLE IF NOT EXISTS UserFavorites (
@@ -214,33 +209,6 @@ public class RomDatabase : IDisposable
         }
     }
 
-    /// <summary>根据源文件路径查找 ROM。</summary>
-    public RomFileInfo? GetRomBySourcePath(string sourceFilePath)
-    {
-        if (_connection is null) return null;
-
-        _lock.EnterReadLock();
-        try
-        {
-            using var cmd = _connection.CreateCommand();
-            cmd.CommandText = $"SELECT {RomColumns} FROM RomMetadata WHERE SourceFilePath = @SourceFilePath";
-            cmd.Parameters.AddWithValue("@SourceFilePath", sourceFilePath);
-            using var reader = cmd.ExecuteReader();
-            if (reader.Read())
-                return ReadRomInfo(reader);
-            return null;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "GetRomBySourcePath 查询失败");
-            return null;
-        }
-        finally
-        {
-            _lock.ExitReadLock();
-        }
-    }
-
     /// <summary>插入一条 ROM 元数据记录。</summary>
     public void InsertRom(RomFileInfo info)
     {
@@ -252,14 +220,14 @@ public class RomDatabase : IDisposable
             using var cmd = _connection.CreateCommand();
             cmd.CommandText = @"
                 INSERT INTO RomMetadata (
-                    RomId, FileName, FileSize, GameName, UploadedAt, IsLoadable,
-                    SourceFilePath, FileHash, LastKnownSize, LastKnownWriteTime,
+                    RomId, FileSize, GameName, UploadedAt, IsLoadable,
+                    FileHash,
                     HeaderIsValid, HeaderGameName, MapperNo, PrgRomSize, ChrRomSize,
                     HasSRAM, HasTrainer, Mirroring, CRC32, Region,
                     IsVsUnisystem, IsFDS, IsNSF, PendingDelete
                 ) VALUES (
-                    @RomId, @FileName, @FileSize, @GameName, @UploadedAt, @IsLoadable,
-                    @SourceFilePath, @FileHash, @LastKnownSize, @LastKnownWriteTime,
+                    @RomId, @FileSize, @GameName, @UploadedAt, @IsLoadable,
+                    @FileHash,
                     @HeaderIsValid, @HeaderGameName, @MapperNo, @PrgRomSize, @ChrRomSize,
                     @HasSRAM, @HasTrainer, @Mirroring, @CRC32, @Region,
                     @IsVsUnisystem, @IsFDS, @IsNSF, @PendingDelete
@@ -288,10 +256,9 @@ public class RomDatabase : IDisposable
             using var cmd = _connection.CreateCommand();
             cmd.CommandText = @"
                 UPDATE RomMetadata SET
-                    FileName = @FileName, FileSize = @FileSize, GameName = @GameName,
+                    FileSize = @FileSize, GameName = @GameName,
                     UploadedAt = @UploadedAt, IsLoadable = @IsLoadable,
-                    SourceFilePath = @SourceFilePath, FileHash = @FileHash,
-                    LastKnownSize = @LastKnownSize, LastKnownWriteTime = @LastKnownWriteTime,
+                    FileHash = @FileHash,
                     HeaderIsValid = @HeaderIsValid, HeaderGameName = @HeaderGameName,
                     MapperNo = @MapperNo, PrgRomSize = @PrgRomSize, ChrRomSize = @ChrRomSize,
                     HasSRAM = @HasSRAM, HasTrainer = @HasTrainer, Mirroring = @Mirroring,
@@ -541,35 +508,31 @@ public class RomDatabase : IDisposable
         var info = new RomFileInfo
         {
             RomId = reader.GetString(0),
-            FileName = reader.GetString(1),
-            FileSize = reader.GetInt64(2),
-            GameName = reader.IsDBNull(3) ? null : reader.GetString(3),
-            UploadedAt = DateTime.ParseExact(reader.GetString(4), "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-            IsLoadable = reader.GetInt32(5) != 0,
-            SourceFilePath = reader.IsDBNull(6) ? null : reader.GetString(6),
-            FileHash = reader.IsDBNull(7) ? null : reader.GetString(7),
-            LastKnownSize = reader.GetInt64(8),
-            LastKnownWriteTime = reader.IsDBNull(9) ? DateTime.MinValue : DateTime.ParseExact(reader.GetString(9), "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            FileSize = reader.GetInt64(1),
+            GameName = reader.IsDBNull(2) ? null : reader.GetString(2),
+            UploadedAt = DateTime.ParseExact(reader.GetString(3), "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            IsLoadable = reader.GetInt32(4) != 0,
+            FileHash = reader.IsDBNull(5) ? null : reader.GetString(5),
         };
 
         info.HeaderInfo = new RomHeaderInfo
         {
-            IsValid = reader.GetInt32(10) != 0,
-            GameName = reader.IsDBNull(11) ? null : reader.GetString(11),
-            MapperNo = reader.GetInt32(12),
-            PrgRomSize = reader.GetInt32(13),
-            ChrRomSize = reader.GetInt32(14),
-            HasSRAM = reader.GetInt32(15) != 0,
-            HasTrainer = reader.GetInt32(16) != 0,
-            Mirroring = reader.GetString(17),
-            CRC32 = (uint)reader.GetInt64(18),
-            Region = reader.GetString(19),
-            IsVsUnisystem = reader.GetInt32(20) != 0,
-            IsFDS = reader.GetInt32(21) != 0,
-            IsNSF = reader.GetInt32(22) != 0,
+            IsValid = reader.GetInt32(6) != 0,
+            GameName = reader.IsDBNull(7) ? null : reader.GetString(7),
+            MapperNo = reader.GetInt32(8),
+            PrgRomSize = reader.GetInt32(9),
+            ChrRomSize = reader.GetInt32(10),
+            HasSRAM = reader.GetInt32(11) != 0,
+            HasTrainer = reader.GetInt32(12) != 0,
+            Mirroring = reader.GetString(13),
+            CRC32 = (uint)reader.GetInt64(14),
+            Region = reader.GetString(15),
+            IsVsUnisystem = reader.GetInt32(16) != 0,
+            IsFDS = reader.GetInt32(17) != 0,
+            IsNSF = reader.GetInt32(18) != 0,
         };
 
-        info.PendingDelete = reader.GetInt32(23) != 0;
+        info.PendingDelete = reader.GetInt32(19) != 0;
 
         return info;
     }
@@ -579,15 +542,11 @@ public class RomDatabase : IDisposable
     {
         var header = info.HeaderInfo;
         cmd.Parameters.AddWithValue("@RomId", info.RomId);
-        cmd.Parameters.AddWithValue("@FileName", info.FileName);
         cmd.Parameters.AddWithValue("@FileSize", info.FileSize);
         cmd.Parameters.AddWithValue("@GameName", (object?)info.GameName ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@UploadedAt", info.UploadedAt.ToString("O"));
         cmd.Parameters.AddWithValue("@IsLoadable", info.IsLoadable ? 1 : 0);
-        cmd.Parameters.AddWithValue("@SourceFilePath", (object?)info.SourceFilePath ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@FileHash", (object?)info.FileHash ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@LastKnownSize", info.LastKnownSize);
-        cmd.Parameters.AddWithValue("@LastKnownWriteTime", (object?)(info.LastKnownWriteTime == DateTime.MinValue ? null : info.LastKnownWriteTime.ToString("O")) ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@HeaderIsValid", header?.IsValid == true ? 1 : 0);
         cmd.Parameters.AddWithValue("@HeaderGameName", (object?)(header?.GameName) ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@MapperNo", header?.MapperNo ?? 0);

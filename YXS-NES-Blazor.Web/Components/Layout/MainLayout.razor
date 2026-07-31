@@ -9,7 +9,14 @@
     <NavMenu />
 
     <main class="main-content">
-        @Body
+        @* 全局通知控件（所有页面通过 CascadingParameter 获取） *@
+        <NotificationToast @ref="_globalToast" />
+        <ConfirmDialog @ref="_globalConfirm" />
+        <CascadingValue Value="_globalToast">
+        <CascadingValue Value="_globalConfirm">
+            @Body
+        </CascadingValue>
+        </CascadingValue>
     </main>
 
     <footer class="app-footer">
@@ -28,6 +35,11 @@
 @code {
     [Inject] private IHttpContextAccessor HttpContextAccessor { get; set; } = default!;
 
+    /// <summary>全局 Toast（通过 CascadingValue 传递到所有子页面）</summary>
+    internal NotificationToast _globalToast = default!;
+    /// <summary>全局确认对话框（通过 CascadingValue 传递到所有子页面）</summary>
+    internal ConfirmDialog _globalConfirm = default!;
+
     private bool _initialized;
 
     /// <summary>SSR 预渲染阶段检测到的无效 Cookie 标志（OnAfterRenderAsync 中清除浏览器端）</summary>
@@ -36,8 +48,8 @@
     /// <summary>设备标识（来自 nes_device Cookie 或新生成的 GUID）</summary>
     private string _deviceId = "";
 
-    /// <summary>PersistentComponentState 订阅（需在 Dispose 中释放）</summary>
-    private PersistingComponentStateSubscription _persistSubscription;
+    /// <summary>PersistentComponentState 订阅（需在 Dispose 中释放），null 表示未注册</summary>
+    private PersistingComponentStateSubscription? _persistSubscription;
 
     protected override void OnInitialized()
     {
@@ -116,6 +128,6 @@
 
     void IDisposable.Dispose()
     {
-        _persistSubscription.Dispose();
+        _persistSubscription?.Dispose();
     }
 }

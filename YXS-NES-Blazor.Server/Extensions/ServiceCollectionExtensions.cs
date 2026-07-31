@@ -39,10 +39,8 @@ public static class ServiceCollectionExtensions
         // ISupporterImpl 与 SupporterImpl 同实例——NESHostService/NESRunner 依赖接口，测试可用内存 Fake 替换
         services.AddSingleton<VirtualNes.Core.ISupporterImpl>(sp => sp.GetRequiredService<SupporterImpl>());
         services.AddSingleton<IConfigurationService, ConfigurationService>();
-        // 双注册：具体类型供 RomFolderScannerHostedService 直接注入，接口供其他服务使用
         services.AddSingleton<RomStorageService>();
         services.AddSingleton<IRomStorageService>(sp => sp.GetRequiredService<RomStorageService>());
-        services.AddHostedService<RomFolderScannerHostedService>();
 
         services.AddSingleton<ISaveStateService, SaveStateService>();
         services.AddSingleton<CookieSigner>();

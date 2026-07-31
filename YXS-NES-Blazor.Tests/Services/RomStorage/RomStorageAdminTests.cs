@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using YXS_NES_Blazor.Server.Data;
@@ -11,7 +10,7 @@ namespace YXS_NES_Blazor.Tests.Services.RomStorage;
 
 /// <summary>
 /// RomStorageService 管理操作集成测试：真实 RomDatabase + 临时目录。
-/// 覆盖 LightweightCheckAsync 文件变更处理、PendingDelete 持久化、UploadedAt UtcNow 格式等场景。
+/// 覆盖 ImportRomFromBytes、PendingDelete 持久化、UploadedAt UtcNow 格式等场景。
 /// </summary>
 public sealed class RomStorageAdminTests : IDisposable
 {
@@ -19,14 +18,11 @@ public sealed class RomStorageAdminTests : IDisposable
     private readonly FakeWebHostEnvironment _env;
     private readonly RomDatabase _db;
     private readonly RomStorageService _service;
-    private readonly string _romsDir;
 
     public RomStorageAdminTests()
     {
         _tempRoot = Path.Combine(Path.GetTempPath(), "yxs-nes-romadmin-" + Guid.NewGuid().ToString("N"));
         _env = new FakeWebHostEnvironment(_tempRoot);
-        _romsDir = Path.Combine(_tempRoot, "roms");
-        Directory.CreateDirectory(_romsDir);
         // data/roms/ 由 RomStorageService 构造时创建
         _db = new RomDatabase(NullLogger<RomDatabase>.Instance, _env);
         _service = new RomStorageService(NullLogger<RomStorageService>.Instance, _env, _db);
@@ -38,28 +34,6 @@ public sealed class RomStorageAdminTests : IDisposable
         try { Directory.Delete(_tempRoot, recursive: true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
-    }
-
-    // ==================== 反射辅助 ====================
-
-    /// <summary>通过反射调用 RomStorageService 的私有 LightweightCheckAsync 方法。</summary>
-    private async Task InvokeLightweightCheckAsync()
-    {
-        var method = typeof(RomStorageService).GetMethod("LightweightCheckAsync",
-            BindingFlags.NonPublic | BindingFlags.Instance);
-        Assert.NotNull(method);
-        var task = (Task)method!.Invoke(_service, null)!;
-        await task;
-    }
-
-    /// <summary>通过反射调用 RomStorageService 的私有 ImportRomFromFileAsync 方法。</summary>
-    private async Task<bool> InvokeImportRomFromFileAsync(string filePath)
-    {
-        var method = typeof(RomStorageService).GetMethod("ImportRomFromFileAsync",
-            BindingFlags.NonPublic | BindingFlags.Instance);
-        Assert.NotNull(method);
-        var task = (Task<bool>)method!.Invoke(_service, [filePath])!;
-        return await task;
     }
 
     // ==================== 测试用例 ====================
@@ -92,7 +66,6 @@ public sealed class RomStorageAdminTests : IDisposable
         var info = _service.GetRomInfo(romId);
         Assert.NotNull(info);
         Assert.Equal(romId, info.RomId);
-        Assert.Equal("test-rom.nes", info.FileName);
         Assert.Equal(romBytes.Length, info.FileSize);
         Assert.True(info.IsLoadable);
 
@@ -145,7 +118,6 @@ public sealed class RomStorageAdminTests : IDisposable
         var info = _service.GetRomInfo(romId);
         Assert.NotNull(info);
         Assert.Equal(romId, info.RomId);
-        Assert.Equal("my-rom.nes", info.FileName);
         Assert.Equal(romBytes.Length, info.FileSize);
         Assert.NotNull(info.HeaderInfo);
         Assert.True(info.HeaderInfo.IsValid);
@@ -249,47 +221,4 @@ public sealed class RomStorageAdminTests : IDisposable
         Assert.Contains(pendingList, r => r.RomId == romId && r.PendingDelete);
     }
 
-    // ---------------------------------------------------------------
-    // 9. LightweightCheckAsync 源文件变更 → 旧 RomId 删除 + 重新导入
-    // ---------------------------------------------------------------
-
-    [Fact]
-    public async Task LightweightCheckAsync_FileChange_ReimportsWithNewRomId()
-    {
-        // Arrange: 创建源文件并通过 ImportRomFromFileAsync 导入
-        var initialRom = TestRomFactory.BuildNrom();
-        var srcPath = Path.Combine(_romsDir, "change-test.nes");
-        await File.WriteAllBytesAsync(srcPath, initialRom);
-
-        var imported = await InvokeImportRomFromFileAsync(srcPath);
-        Assert.True(imported);
-
-        var allRoms = _service.GetRomList();
-        var oldRom = Assert.Single(allRoms);
-        var oldRomId = oldRom.RomId;
-        Assert.NotNull(oldRom.SourceFilePath);
-
-        var oldStorePath = Path.Combine(_tempRoot, "data", "roms", $"{oldRomId}.nes");
-        Assert.True(File.Exists(oldStorePath));
-
-        // Act: 修改源文件内容 → 触发 LightweightCheckAsync
-        var modifiedRom = TestRomFactory.BuildNrom(backgroundColor: 0x10);
-        await File.WriteAllBytesAsync(srcPath, modifiedRom);
-
-        await InvokeLightweightCheckAsync();
-
-        // Assert: 旧记录被删除，新记录被创建（C1 修复验证）
-        allRoms = _service.GetRomList();
-        Assert.DoesNotContain(allRoms, r => r.RomId == oldRomId);
-        Assert.False(File.Exists(oldStorePath), "旧 ROM 磁盘文件应被删除");
-
-        var newRom = Assert.Single(allRoms);
-        Assert.NotEqual(oldRomId, newRom.RomId);
-        Assert.Equal("change-test.nes", newRom.FileName);
-
-        // UploadedAt 验证（C3 修复验证）
-        Assert.Equal(DateTimeKind.Utc, newRom.UploadedAt.Kind);
-        Assert.True((DateTime.UtcNow - newRom.UploadedAt).TotalMinutes < 1,
-            "重新导入的 ROM 其 UploadedAt 应为 UtcNow");
-    }
 }

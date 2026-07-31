@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Reflection;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -114,11 +116,27 @@ public sealed class ServiceRegistrationTests : IDisposable
         services.AddNesEmulatorServices();
 
         // RoomService 以工厂形式注册为 IHostedService
-        // RomFolderScannerHostedService 以具体类型注册为 IHostedService
         var hostedServices = services.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
         Assert.NotEmpty(hostedServices);
         Assert.Contains(hostedServices, d => d.ImplementationFactory != null); // RoomService
-        Assert.Contains(hostedServices, d => d.ImplementationType == typeof(RomFolderScannerHostedService));
+    }
+
+    [Fact]
+    public void AddNesEmulatorServices_DoesNotRegisterRemovedServices()
+    {
+        var services = new ServiceCollection();
+        services.AddNesEmulatorServices();
+
+        // RomFolderScannerHostedService 不应被注册
+        var hostedServices = services.Where(d => d.ServiceType == typeof(IHostedService)).ToList();
+        Assert.DoesNotContain(hostedServices,
+            d => d.ImplementationType?.Name == "RomFolderScannerHostedService");
+
+        // IRomStorageService 不应包含 StartMonitoring / StopMonitoring 方法
+        var romMethods = typeof(IRomStorageService).GetMethods()
+            .Select(m => m.Name).ToList();
+        Assert.DoesNotContain("StartMonitoringAsync", romMethods);
+        Assert.DoesNotContain("StopMonitoringAsync", romMethods);
     }
 
     [Fact]

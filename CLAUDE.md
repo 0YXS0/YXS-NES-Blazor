@@ -12,7 +12,7 @@ VirtualNes.Core  ←  YXS-NES-Blazor.Server  ←  YXS-NES-Blazor.Web
 ```
 
 - **VirtualNes.Core** — VirtuaNES (C++) 移植，CPU/PPU/APU/Mapper/ROM/MMU
-- **YXS-NES-Blazor.Server** — 业务逻辑中间层，NES 实例管理、SignalR、ROM 扫描存储、联机房间等
+- **YXS-NES-Blazor.Server** — 业务逻辑中间层，NES 实例管理、SignalR、ROM 存储管理、联机房间等
 - **YXS-NES-Blazor.Web** — Blazor Server 前端，纯 UI 层，DI 调用 Server 层
 
 > 目录名用连字符（`YXS-NES-Blazor.Server`），C# 命名空间用下划线（`YXS_NES_Blazor.Server`）。
@@ -31,7 +31,7 @@ YXS-NES-Blazor/
 │   ├── Supporter/            # 平台抽象层 (静态服务定位器)
 │   └── CoreLibs/             # CRC, ROMClasses, NesConfig 等工具
 ├── YXS-NES-Blazor.Server/    # 业务逻辑层 (net10.0)
-│   ├── Services/             # NES/Audio/Background/RomFolderScanner/Room/RomStorage/SaveState/Configuration/User
+│   ├── Services/             # NES/Audio/Background/Room/RomStorage/SaveState/Configuration/User
 │   ├── Hubs/                 # EmulatorHub + MultiplayerHub + 客户端接口
 │   ├── Models/               # Game/Room/Storage/User DTO（含 MultiplayerActor, JoinRoomResult）
 │   ├── Impl/                 # DebugerImpl, SupporterImpl, WebSoundDataBuffer
@@ -48,10 +48,9 @@ YXS-NES-Blazor/
 │   ├── Services/             # Multiplayer/MultiplayerClientService（联机 JS 客户端 C# 控制面）
 │   ├── wwwroot/              # 静态资源（CSS, JS, fonts, Bootstrap）
 │   └── Program.cs            # 启动入口
-├── YXS-NES-Blazor.Tests/     # xUnit 测试（613 项，含 §10 Hub 集成测试）
+├── YXS-NES-Blazor.Tests/     # xUnit 测试（616 项，含 §10 Hub 集成测试）
 ├── Doc/                      # 11 份设计文档 + 部署指南
 ├── NesFile/                  # 测试用 ROM
-└── roms/                     # ROM 文件自动扫描目录（管理员放入文件即自动入库）
 ```
 
 设计文档（10 份，入口见 `Doc/README.md`）：
@@ -109,7 +108,7 @@ dotnet test                                        # 运行所有测试
 - `EmulatorDesktopLayout.razor` — 桌面端三栏布局（左面板 | Canvas | 右面板 + 底部 ControlBar）
 - `EmulatorMobileLayout.razor` — 移动端双模式布局（竖屏：Canvas+虚拟手柄；横屏：左侧 D-Pad | Canvas | 右侧 A/B + 底部浮动条），通过 `getOrientation()` 检测 + `listenOrientationChange` 监听切换
 
-### 核心控件 (Controls/) — 20 个
+### 核心控件 (Controls/) — 21 个
 
 | 控件 | 功能 |
 |------|------|
@@ -126,7 +125,8 @@ dotnet test                                        # 运行所有测试
 | `VideoConfigPanel` / `AudioConfigPanel` | 视频/音频配置面板 |
 | `UserSelector` / `UserSettingsPanel` / `NavUserButton` | 用户切换 / PIN 管理 / 导航栏用户按钮 |
 | `PlayerList` | 联机房间玩家列表——双层布局（信息行+操作行），`slot-local` 黄色边框标识本地用户，`pl-crown-host` 放大👑标识房主，`pl-slot-select` NES 主题槽位下拉框 |
-| `ErrorToast` | 错误 Toast 提示 |
+| `NotificationToast` | 统一 Toast 通知（Success/Warning/Error/Info） |
+| `ConfirmDialog` | NES CRT 风格确认对话框（替代 JS confirm()） |
 
 **ControlBar**：`IsHost` 控制播放/暂停+软复位+变速按钮；全屏/截图按钮已移除；🎮按键方案按钮位于控制组内；音量滑块（`Volume`/`VolumeChanged`）调用 JS GainNode。
 **FpsOverlay** 已移除。
@@ -164,7 +164,7 @@ dotnet test                                        # 运行所有测试
 
 | 生命周期 | 服务 | 原因 |
 |---------|------|------|
-| **Singleton** | DebugerImpl, SupporterImpl, ConfigurationService, RomDatabase, RomStorageService, SaveStateService, NESInstanceManager, RoomService, MultiplayerTicketService, RomFolderScannerHostedService, NesLogMaintenanceService（11 项） | 静态 Core 依赖或全局共享 |
+| **Singleton** | DebugerImpl, SupporterImpl, ConfigurationService, RomDatabase, RomStorageService, SaveStateService, NESInstanceManager, RoomService, MultiplayerTicketService, NesLogMaintenanceService（10 项） | 静态 Core 依赖或全局共享 |
 | **Scoped** | NESHostService, AudioService, InputPollingService, FrameTimerService, AudioLoopService, AutoSaveService, UserService, MultiplayerClientService（8 项） | 每个浏览器标签页独立 NES 实例和配置 |
 
 - **WebSoundDataBuffer**: 已从 DI 移除——由 NESRunner 内部创建，通过 `INESHostService.SoundBuffer` 暴露。
@@ -190,19 +190,39 @@ dotnet test                                        # 运行所有测试
 
 NESHostService 为 NESRunner 的 Scoped 薄包装——注入 `UserService`，构造时调用 `_runner.SetUserName()`，负责输入聚合和 CurrentRomId 管理。
 
-### ROM 文件夹自动扫描
+### ROM 管理
 
-`RomStorageService` 使用 **文件夹扫描 + FSW 事件 + 定时轮询** 双重机制自动管理 ROM 库：
+`RomStorageService` 负责 ROM 的存储与管理：
 
-- **`roms/` 输入目录**：管理员将 NES ROM 文件放入 `roms/` 即自动导入，无需 UI 上传操作
+- **浏览器上传**：管理员通过 `/admin/roms` 页面上传 ROM 文件（`.nes`/`.fds`/`.nsf`），调用 `ImportRomFromBytes`
 - **`data/roms/` 存储目录**：导入后的 ROM 文件以 `{romId}.nes` 格式存储并设为 `FileAttributes.ReadOnly`
-- **`RomFolderScannerHostedService`**（Singleton，`AddHostedService` 注册）：随应用生命周期启停，提供：
-  - `FileSystemWatcher` 实时监听 `roms/` 目录变更（Created/Changed/Renamed）
-  - `Timer` 120s 保底扫描，确保最终一致性
-- **三级指纹变更检测**：`File.Exists` → Size/Time → SHA-256，轻量轮询避免重复哈希
-- **SHA-256 去重**：相同内容的 ROM 只入库一次（`_hashIndex` 索引）
+- **SHA-256 去重**：相同内容的 ROM 只入库一次
 - **使用计数追踪**：`AddUsage`/`RemoveUsage` 防止删除正在运行的 ROM（标记 `IsLoadable=false` 替代）
-- **`OnRomLibraryChanged` 事件**：扫描完成后触发，UI（RomList/RomLibrary）自动刷新
+- **`OnRomLibraryChanged` 事件**：导入/删除完成后触发，UI（RomList/RomLibrary）自动刷新
+
+### 全局通知控件（CascadingValue 模式）
+
+`MainLayout.razor` 在全局布局中放置 `NotificationToast` 和 `ConfirmDialog`，通过嵌套 `CascadingValue` 传递给所有子页面：
+
+```razor
+<NotificationToast @ref="_globalToast" />
+<ConfirmDialog @ref="_globalConfirm" />
+<CascadingValue Value="_globalToast">
+<CascadingValue Value="_globalConfirm">
+    @Body
+</CascadingValue>
+</CascadingValue>
+```
+
+子页面通过 `[CascadingParameter]` 获取引用：
+```csharp
+[CascadingParameter] internal NotificationToast Toast { get; set; } = default!;
+[CascadingParameter] private ConfirmDialog Confirm { get; set; } = default!;
+```
+
+- **NotificationToast** — 右下角弹出，4 种类型：`Success`/`Warning`/`Error`/`Info`。调用 `Toast.Show(message, type, autoHideMs)`。自动消失 + generation 计数器防竞赛条件
+- **ConfirmDialog** — NES CRT 风格确认弹窗，替代 JS `confirm()`。调用 `await Confirm.ShowAsync(title, message)` 返回 `Task<bool>`
+- **枚举**: `NotificationType` 定义在 `Controls/NotificationType.cs`
 
 ### Emulator 统一页面（基类 + 布局组件分离）
 
@@ -387,16 +407,15 @@ ROM 元数据、用户收藏和游玩历史使用 **SQLite** 存储（`data/roms
 | 组件 | 路径 | 职责 |
 |------|------|------|
 | `RomDatabase` | `Server/Data/RomDatabase.cs` | SQLite 访问层：建表、CRUD、WAL 模式、`_readLock`/`_writeLock` 双锁并发控制 |
-| `RomStorageService` | `Server/Services/RomStorage/` | 业务逻辑层：ROM 导入/删除、FSW 监控、使用计数。注入 `RomDatabase` |
-| `RomFolderScannerHostedService` | `Server/Services/RomStorage/` | `IHostedService` 包装，启动 FSW + 120s 定时轮询 |
+| `RomStorageService` | `Server/Services/RomStorage/` | 业务逻辑层：ROM 导入/删除、使用计数、SQLite 持久化。注入 `RomDatabase` |
 
 **SQLite 表设计**：
 
 ```sql
 -- RomMetadata（替代 roms_metadata.json，HeaderInfo 展开为列）
 CREATE TABLE RomMetadata (
-    RomId TEXT PRIMARY KEY,  FileName, FileSize, GameName, UploadedAt, IsLoadable,
-    SourceFilePath, FileHash, LastKnownSize, LastKnownWriteTime,
+    RomId TEXT PRIMARY KEY,  FileSize, GameName, UploadedAt, IsLoadable,
+    FileHash,
     HeaderIsValid, HeaderGameName, MapperNo, PrgRomSize, ChrRomSize,
     HasSRAM, HasTrainer, Mirroring, CRC32, Region, IsVsUnisystem, IsFDS, IsNSF
 );
@@ -421,6 +440,7 @@ data/
 - `RomDatabase._readLock` 和 `_writeLock` 使用独立 `SemaphoreSlim(1,1)`，5 秒超时
 - 初始化失败时 `_connection == null` → 所有方法静默降级（返回空列表/null/false）
 - ROM 二进制文件保留在 `data/roms/{romId}.nes`（文件系统）
+- **RomDatabase 列序号**: `ReadRomInfo` 按 20 列（0-19）硬编码序号读取。`RomColumns`、`CREATE TABLE`、`INSERT`、`UPDATE`、`BindRomParams` 必须保持完全一致的列序。增删列时需同步更新全部 5 处
 
 ### 按键映射系统（Web 运行时）
 
@@ -496,7 +516,7 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
   - `GetUsageCount/GetAllUsageCounts/IsPendingDelete` — 使用计数与待删除状态查询
 - **PendingDelete 机制** — ROM 使用中时标记 `PendingDelete=true` + `IsLoadable=false`，`RemoveUsage` 计数归零时自动物理删除。`RomDatabase.RomMetadata` 表有 `PendingDelete` 列（ALTER TABLE 幂等添加）。`RomFileInfo.PendingDelete` 标记 `[JsonIgnore]`
 - **缓存淘汰** — `RomStorageService._romCache` 使用 `ConcurrentDictionary`，`EnsureCacheCapacity` 按 FIFO 淘汰（依赖未定义的迭代顺序，近似而非精确 LRU）
-- **时区一致性** — `UploadedAt` 统一使用 `DateTime.UtcNow`（修复了 `ImportRomFromFileAsync` 和 `ImportRomFromBytes` 中混用 `DateTime.Now` 的问题）
+- **时区一致性** — `UploadedAt` 统一使用 `DateTime.UtcNow`（修复了 `ImportRomFromBytes` 中混用 `DateTime.Now` 的问题）
 
 ### 日志上下文模式（ForContext vs PushProperty）⚠️
 
@@ -527,7 +547,7 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 ② builder.Host.UseSerilog() + AddDataProtection（密钥持久化 data/keys/）
 ③ AddRateLimiter（emulator-connect 30/min/IP + multiplayer-connect 20/min/IP）
 ④ AddHttpContextAccessor() + AddNesEmulatorServices() + AddNesSignalR()
-⑤ AddHostedService（NesLogMaintenanceService + RomFolderScannerHostedService）
+⑤ AddHostedService（NesLogMaintenanceService）
 ⑥ AddRazorComponents().AddInteractiveServerComponents()
 ⑦ app.InitializeNesCore()
 ⑧ 中间件管道：
@@ -542,13 +562,15 @@ Blazor Server 的 SSR 预渲染阶段 JS 互操作不可用。必须遵循以下
 
 **Dispose 模式：** `EmulatorPageBase` 实现 `IAsyncDisposable` + `async ValueTask DisposeAsync()`，每个后台服务 StopAsync 独立 try-catch。`EmulatorMobileLayout` 也实现 `IAsyncDisposable`（清理方向监听）。NESRunner 为同步 `IDisposable`（SemaphoreSlim.Wait 3s 超时保护）。
 
-**初始化顺序：** `CoreIntegrationExtensions.InitializeNesCore()`：① `Debuger.Setup` → ② `LoadConfig` → ③ `Supporter.Setup` → ④ 创建 data、roms/、data/roms/ 子目录 → ⑤ 存档迁移 `MigrateFromFlatFormat()`
+**初始化顺序：** `CoreIntegrationExtensions.InitializeNesCore()`：① `Debuger.Setup` → ② `LoadConfig` → ③ `Supporter.Setup` → ④ 创建 data/、data/roms/ 等子目录 → ⑤ 存档迁移 `MigrateFromFlatFormat()`
 
 **PPU 像素格式 & 统一帧管线：** `GetScreenPtr()` 返回 `uint*`（6-bit 调色板索引 0-63）。`ConvertFrameBuffer()` 裁剪 272×240→256×224，通过 `NESPalette.GetColor()` 查表生成 RGBA `_frameBuffer`(229KB)，供 `GetFramePixels()`（缩略图/存档用）。同时 `EncodeRle()` 将调色板索引经 `Rle16Encoder.Encode` 压缩为 RLE16 格式（典型 200-2000 字节），通过 `OnFrameReady` 事件发送给单机 Blazor Circuit 和联机 SignalR。JS 端 `renderNesRle` 统一解码+查表渲染到 Canvas。
 
 **存档路径常量：** `SaveStateService` 内部 `GetStateRomDir(userName, romId)` → `data/state/{userName}/{romId}/`；`GetUserSaveDir(userName)` → `data/save/{userName}/`。
 
 **帧预算补偿：** 单机 FrameTimerService（int 债务）和联机 RunFrameLoop（double 债务）均实现，上限 10 帧。
+
+**Data Protection 密钥与 Antiforgery** — 密钥持久化到 `data/keys/`。开发时若清除过该目录，浏览器中旧的 `.AspNetCore.Antiforgery.*` Cookie 无法被新密钥解密，页面提交会抛出 `AntiforgeryValidationException: The antiforgery token could not be decrypted`。**解决**：清除浏览器 Cookie 或用无痕窗口重新打开 `http://localhost:5279`。
 
 **Cookie 认证：** `Program.cs` 注册 `AddHttpContextAccessor()` 和 Data Protection，密钥持久化到 `data/keys/`。`MainLayout.razor` 在 SSR 阶段读取 `nes_user` Cookie，经 PersistentComponentState 传递后调用 `UserService.InitializeFromCookie()`；验证失败回退 Default。Cookie 不含 `Secure` 标志——公网段由 nginx HTTPS 加密。通过 `emulatorInput.js` 中的 `window.setCookie`/`window.clearCookie` 命名函数写入，不再使用 `eval()`。
 
@@ -599,7 +621,7 @@ Host.CreateDefaultBuilder().ConfigureWebHost(web => {
 ### 运行测试
 
 ```bash
-dotnet test                                          # 全量（561 项，~2s）
+dotnet test                                          # 全量（616 项，~3s）
 dotnet test --filter "FullyQualifiedName~NESHostService"   # 单类
 dotnet test --filter "FullyQualifiedName~GameRoomAuthorization" # 单类
 dotnet test --filter "test_name"                           # 单个方法
@@ -626,7 +648,7 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 | 管理页面 | ✅ 已完成：`/admin/users`用户管理 + `/admin/roms`ROM管理(上传/重命名/删除/PendingDelete) + `/admin/logs`日志查看(过滤/分页/Instance分类) |
 | 日志管道 | ✅ 已完成：ForContext 替代 PushProperty(AsyncLocal) + NESRunner/RoomService/MultiplayerHub 日志上下文 + LIKE ESCAPE 防注入 |
 | Phase 5 待实现 | Rewind、速度模式(50%/200%)、PAL/NTSC 切换、4P 适配器、FDS/NSF 支持、录像回放、房主迁移 |
-| 测试 | `YXS-NES-Blazor.Tests` 含 613 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
+| 测试 | `YXS-NES-Blazor.Tests` 含 616 项测试，覆盖 §6-§12 全部 xUnit 可达节 80%+；§10 Hub 集成已落地；§13-18 需 Playwright/Kestrel 专项环境 |
 | Mapper016 | ✅ 修复：EEPROM 芯片初始化（x24c01/x24c02），Datach 系列 ROM 不再 NPE |
 | CI/CD | `.github/workflows/` 目录存在但为空 |
 | 代码风格 | 无 `.editorconfig`（不强制编码风格规范） |
@@ -720,21 +742,6 @@ Blazor JS 互操作无法将普通 JS 数组反序列化为 C# `byte[]`，会抛
 
 已移除 `save-footer-indicator`（"槽位 X"）和 `save-footer-spacer`。按钮简化为 `💾存档` `📂读档` `🗑删除`（带 tooltip）。读档按钮改为金色（`--nes-gold`）。
 
-### FileSystemWatcher Filter 不支持分号分隔多扩展名
-
-.NET `FileSystemWatcher.Filter` **不支持** `"*.nes;*.fds;*.nsf"` 分号分隔多模式——该字符串会被当作单一 DOS 通配符，匹配字面含分号的文件名，实际永不触发。**正确做法**：Filter 设为 `"*.*"`，在事件处理中调用 `IsRomFile()` 按扩展名过滤（`EndsWith(".nes"/".fds"/".nsf")`）。
-
-```csharp
-// 错误：FSW 事件永不触发
-_watcher.Filter = "*.nes;*.fds;*.nsf";
-
-// 正确：在事件处理中过滤
-_watcher.Filter = "*.*";
-private static bool IsRomFile(string path) =>
-    path.EndsWith(".nes", StringComparison.OrdinalIgnoreCase)
-    || path.EndsWith(".fds", StringComparison.OrdinalIgnoreCase)
-    || path.EndsWith(".nsf", StringComparison.OrdinalIgnoreCase);
-```
 
 ### DisposeNesOnly 必须先 RemoveUsage 再清空 CurrentRomId
 

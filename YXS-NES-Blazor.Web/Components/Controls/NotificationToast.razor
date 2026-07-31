@@ -1,0 +1,69 @@
+@* 统一 Toast 通知 — 右下角弹出，支持四种类型 *@
+@implements IDisposable
+
+@if (_visible)
+{
+    <div class="notification-toast @_typeClass @(_isClosing ? "nt-exit" : "nt-enter")" @onclick="() => Dismiss()">
+        <span class="nt-icon">@_icon</span>
+        <span class="nt-message">@Message</span>
+    </div>
+}
+
+@code {
+    [Parameter] public string Message { get; set; } = ""; // 保留参数供外部绑定
+
+    private bool _visible;
+    private bool _isClosing;
+    private string _typeClass = "nt-info";
+    private string _icon = "ℹ️";
+    private Timer? _timer;
+    private int _generation; // 防止旧的 dismiss 任务隐藏新的 toast
+
+    public void Show(string message, NotificationType type = NotificationType.Info, int autoHideMs = 3000)
+    {
+        Message = message;
+        (_typeClass, _icon) = type switch
+        {
+            NotificationType.Success => ("nt-success", "✅"),
+            NotificationType.Warning => ("nt-warning", "⚠️"),
+            NotificationType.Error => ("nt-error", "❌"),
+            _ => ("nt-info", "ℹ️")
+        };
+
+        _visible = true;
+        _isClosing = false;
+        _timer?.Dispose();
+        var gen = Interlocked.Increment(ref _generation);
+        if (autoHideMs > 0)
+        {
+            _timer = new Timer(_ => { Dismiss(gen); InvokeAsync(StateHasChanged); },
+                null, autoHideMs, Timeout.Infinite);
+        }
+        StateHasChanged();
+    }
+
+    private void Dismiss(int? generation = null)
+    {
+        // 如果指定了 generation，且与当前不同 → 说明已有新的 toast 显示，跳过隐藏
+        if (generation.HasValue && generation.Value != _generation)
+            return;
+
+        _isClosing = true;
+        _timer?.Dispose();
+        var gen = _generation;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(300);
+            if (gen != _generation) return; // 动画期间有新 toast，跳过隐藏
+            _visible = false;
+            _isClosing = false;
+            await InvokeAsync(StateHasChanged);
+        });
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+        _timer = null;
+    }
+}

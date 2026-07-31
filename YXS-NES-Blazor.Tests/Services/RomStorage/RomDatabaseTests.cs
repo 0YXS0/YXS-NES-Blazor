@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using YXS_NES_Blazor.Server.Data;
@@ -28,22 +29,18 @@ public sealed class RomDatabaseTests : IDisposable
     }
 
     /// <summary>使用 TestRomFactory.Nrom 构建带真实 HeaderInfo 的 RomFileInfo。</summary>
-    private static RomFileInfo CreateRomInfo(string romId, string? sourcePath = null, string? fileHash = null)
+    private static RomFileInfo CreateRomInfo(string romId, string? fileHash = null)
     {
         var romBytes = TestRomFactory.BuildNrom();
         var header = RomParser.ParseHeader(romBytes);
         return new RomFileInfo
         {
             RomId = romId,
-            FileName = $"{romId}.nes",
             FileSize = romBytes.Length,
             UploadedAt = DateTime.UtcNow,
             HeaderInfo = header,
             IsLoadable = true,
-            SourceFilePath = sourcePath ?? $"roms/{romId}.nes",
             FileHash = fileHash ?? TestRomFactory.Sha256Hex(romBytes),
-            LastKnownSize = romBytes.Length,
-            LastKnownWriteTime = DateTime.UtcNow,
         };
     }
 
@@ -82,7 +79,6 @@ public sealed class RomDatabaseTests : IDisposable
         Assert.Empty(db.GetAllRoms());
         Assert.Null(db.GetRom("any-id"));
         Assert.Null(db.GetRomByHash("any-hash"));
-        Assert.Null(db.GetRomBySourcePath("any-path"));
 
         // 写入方法不抛异常
         var info = CreateRomInfo("test");
@@ -157,15 +153,13 @@ public sealed class RomDatabaseTests : IDisposable
         var env = new FakeWebHostEnvironment(_tempRoot);
         using var db = new RomDatabase(NullLogger<RomDatabase>.Instance, env);
 
-        var info = CreateRomInfo("rom-001", sourcePath: "roms/my-rom.nes");
+        var info = CreateRomInfo("rom-001");
         db.InsertRom(info);
 
         var result = db.GetRom("rom-001");
         Assert.NotNull(result);
         Assert.Equal("rom-001", result.RomId);
-        Assert.Equal("rom-001.nes", result.FileName);
         Assert.Equal(info.FileSize, result.FileSize);
-        Assert.Equal("roms/my-rom.nes", result.SourceFilePath);
         Assert.True(result.IsLoadable);
         Assert.NotNull(result.HeaderInfo);
         Assert.True(result.HeaderInfo.IsValid);
@@ -204,25 +198,7 @@ public sealed class RomDatabaseTests : IDisposable
     }
 
     // ================================================================
-    // Test 8: GetRomBySourcePath 按源路径查找
-    // ================================================================
-
-    [Fact]
-    public void GetRomBySourcePath_FindsRecordBySourcePath()
-    {
-        var env = new FakeWebHostEnvironment(_tempRoot);
-        using var db = new RomDatabase(NullLogger<RomDatabase>.Instance, env);
-
-        var info = CreateRomInfo("rom-001", sourcePath: "roms/unique-path.nes");
-        db.InsertRom(info);
-
-        var result = db.GetRomBySourcePath("roms/unique-path.nes");
-        Assert.NotNull(result);
-        Assert.Equal("rom-001", result.RomId);
-    }
-
-    // ================================================================
-    // Test 9: UpdateRom 修改已有记录
+    // Test 8: UpdateRom 修改已有记录
     // ================================================================
 
     [Fact]
@@ -236,13 +212,13 @@ public sealed class RomDatabaseTests : IDisposable
         db.InsertRom(info);
 
         // 修改字段
-        info.FileName = "updated.nes";
         info.IsLoadable = false;
+        info.GameName = "Updated Name";
         db.UpdateRom(info);
 
         var result = db.GetRom("rom-001");
         Assert.NotNull(result);
-        Assert.Equal("updated.nes", result.FileName);
+        Assert.Equal("Updated Name", result.GameName);
         Assert.False(result.IsLoadable);
     }
 
@@ -371,7 +347,82 @@ public sealed class RomDatabaseTests : IDisposable
     // Test 14: Dispose 后方法返回默认值
     // ================================================================
 
+    // ================================================================
+    // Test 14: ReadRomInfo 新列布局正确性验证
+    // ================================================================
+
     [Fact]
+    public void GetRom_ReadsAllFieldsWithNewColumnLayout()
+    {
+        var env = new FakeWebHostEnvironment(_tempRoot);
+        using var db = new RomDatabase(NullLogger<RomDatabase>.Instance, env);
+
+        var romBytes = TestRomFactory.BuildNrom(batteryBacked: true);
+        var hash = TestRomFactory.Sha256Hex(romBytes);
+        var header = RomParser.ParseHeader(romBytes);
+        var info = new RomFileInfo
+        {
+            RomId = "col-test",
+            FileSize = romBytes.Length,
+            GameName = "Test Game",
+            UploadedAt = new DateTime(2025, 1, 15, 12, 0, 0, DateTimeKind.Utc),
+            HeaderInfo = header,
+            IsLoadable = true,
+            FileHash = hash,
+            PendingDelete = true,
+        };
+        db.InsertRom(info);
+
+        var result = db.GetRom("col-test");
+        Assert.NotNull(result);
+        Assert.Equal("col-test", result.RomId);
+        Assert.Equal(romBytes.Length, result.FileSize);
+        Assert.Equal("Test Game", result.GameName);
+        Assert.Equal(DateTimeKind.Utc, result.UploadedAt.Kind);
+        Assert.True(result.IsLoadable);
+        Assert.Equal(hash, result.FileHash);
+        Assert.True(result.PendingDelete);
+        Assert.NotNull(result.HeaderInfo);
+        Assert.True(result.HeaderInfo.IsValid);
+        Assert.Equal(0, result.HeaderInfo.MapperNo);
+        Assert.True(result.HeaderInfo.HasSRAM);
+    }
+
+    // ================================================================
+    // Test 15: GetRomByHash 在新列布局下仍然正常工作
+    // ================================================================
+
+    [Fact]
+    public void GetRomByHash_WorksWithNewColumnLayout()
+    {
+        var env = new FakeWebHostEnvironment(_tempRoot);
+        using var db = new RomDatabase(NullLogger<RomDatabase>.Instance, env);
+
+        var hash = TestRomFactory.Sha256Hex(TestRomFactory.BuildNrom());
+        var info = CreateRomInfo("hash-test", fileHash: hash);
+        info.GameName = "Hash Game";
+        db.InsertRom(info);
+
+        var result = db.GetRomByHash(hash);
+        Assert.NotNull(result);
+        Assert.Equal("hash-test", result.RomId);
+        Assert.Equal("Hash Game", result.GameName);
+    }
+
+    // ================================================================
+    // Test 16: RomDatabase 不包含已删除的方法
+    // ================================================================
+
+    [Fact]
+    public void RomDatabase_DoesNotContainRemovedMethods()
+    {
+        var methodNames = typeof(RomDatabase).GetMethods(
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Select(m => m.Name).ToList();
+
+        Assert.DoesNotContain("GetRomBySourcePath", methodNames);
+    }
+
     public void Dispose_ReleasesResources()
     {
         var env = new FakeWebHostEnvironment(_tempRoot);
@@ -391,7 +442,6 @@ public sealed class RomDatabaseTests : IDisposable
         Assert.Throws<ObjectDisposedException>(() => db.GetAllRoms());
         Assert.Throws<ObjectDisposedException>(() => db.GetRom("rom-001"));
         Assert.Throws<ObjectDisposedException>(() => db.GetRomByHash("hash"));
-        Assert.Throws<ObjectDisposedException>(() => db.GetRomBySourcePath("path"));
         Assert.Throws<ObjectDisposedException>(() => db.InsertRom(info));
         Assert.Throws<ObjectDisposedException>(() => db.UpdateRom(info));
         Assert.Throws<ObjectDisposedException>(() => db.DeleteRom("test"));

@@ -9,7 +9,7 @@ namespace YXS_NES_Blazor.Server.Services.RomStorage;
 
 /// <summary>
 /// ROM 文件存储服务。
-/// 负责 ROM 导入（通过 roms/ 目录 FSW 扫描）、内存缓存、SQLite 持久化及文件系统监控。
+/// 负责 ROM 导入（通过浏览器上传）、内存缓存、SQLite 持久化。
 /// ROM 文件存储于 {ContentRoot}/data/roms/，元数据存储于 data/roms.db。
 /// </summary>
 public class RomStorageService : IRomStorageService
@@ -17,7 +17,6 @@ public class RomStorageService : IRomStorageService
     private readonly ILogger<RomStorageService> _logger;
     private readonly RomDatabase _db;
     private readonly string _romsDir;       // {ContentRoot}/data/roms/ — 已入库 ROM 存储目录
-    private readonly string _romsWatchDir;  // {ContentRoot}/roms/ — 外部文件监控目录
     private readonly string _rootPath;
 
     /// <summary>ROM 字节内存缓存（romId → 字节数组），避免每次访问读取磁盘</summary>
@@ -26,22 +25,8 @@ public class RomStorageService : IRomStorageService
     /// <summary>缓存总字节数（用于 LRU 淘汰决策）</summary>
     private long _cachedBytes;
 
-    // === 文件系统监控 ===
-
-    /// <summary>文件系统监控器</summary>
-    private FileSystemWatcher? _watcher;
-
-    /// <summary>120s 保底轮询定时器</summary>
-    private Timer? _fallbackTimer;
-
-    /// <summary>扫描进行中标记（Interlocked 防止并发扫描）</summary>
-    private volatile int _isScanning;
-
-    /// <summary>ROM 库变更事件（文件扫描完成后触发）</summary>
+    /// <summary>ROM 库变更事件（新增、删除后触发）</summary>
     public event Action? OnRomLibraryChanged;
-
-    /// <summary>触发库变更通知（供内部扫描器调用）</summary>
-    public void NotifyRomLibraryChanged() => OnRomLibraryChanged?.Invoke();
 
     /// <summary>ROM 缓存上限（100MB），超出时淘汰最旧条目</summary>
     private const long MaxCachedBytes = 100 * 1024 * 1024;
@@ -52,9 +37,8 @@ public class RomStorageService : IRomStorageService
         _db = db;
         _rootPath = env.ContentRootPath;
         _romsDir = Path.Combine(_rootPath, "data", "roms");
-        _romsWatchDir = Path.Combine(_rootPath, "roms");
 
-        // 确保 ROM 存储目录存在
+        // 确保 ROM 存储目录存在（InitializeNesCore 已创建，此处作为兜底）
         if (!Directory.Exists(_romsDir))
             Directory.CreateDirectory(_romsDir);
     }
@@ -168,562 +152,6 @@ public class RomStorageService : IRomStorageService
         _logger.LogInformation("ROM 已物理删除：{RomId}", romId);
     }
 
-    // === 文件系统监控 ===
-
-    /// <summary>
-    /// 启动文件系统监控。创建 roms/ 和 data/roms/ 目录，初始化 FSW + 120s 保底定时器。
-    /// 首次扫描在后台执行，不阻塞启动。
-    /// </summary>
-    public Task StartMonitoringAsync()
-    {
-        // 确保目录存在
-        if (!Directory.Exists(_romsWatchDir))
-            Directory.CreateDirectory(_romsWatchDir);
-        if (!Directory.Exists(_romsDir))
-            Directory.CreateDirectory(_romsDir);
-
-        _logger.LogInformation("ROM 文件系统监控启动：WatchDir={WatchDir}, StoreDir={StoreDir}",
-            _romsWatchDir, _romsDir);
-
-        // 后台首次全量扫描（不阻塞启动）
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await FullScanAsync();
-                OnRomLibraryChanged?.Invoke();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "首次 ROM 全量扫描异常");
-            }
-        });
-
-        // 初始化 FileSystemWatcher
-        try
-        {
-            _watcher = new FileSystemWatcher(_romsWatchDir)
-            {
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-                Filter = "*.*",  // .NET FSW 不支持分号分隔多过滤器，用 "*.*" + 代码中 IsRomFile 检查
-                IncludeSubdirectories = false,
-                EnableRaisingEvents = false
-            };
-
-            _watcher.Created += OnFileCreated;
-            _watcher.Deleted += OnFileDeleted;
-            _watcher.Changed += OnFileChanged;
-            _watcher.Renamed += OnFileRenamed;
-            _watcher.Error += OnWatcherError;
-
-            _watcher.EnableRaisingEvents = true;
-            _logger.LogInformation("FileSystemWatcher 已启动：{Path}", _romsWatchDir);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "FileSystemWatcher 初始化失败（不影响定时扫描回退）");
-        }
-
-        // 120s 保底定时器（async void 包裹避免阻塞 Timer 线程池）
-        _fallbackTimer = new Timer(_ =>
-        {
-            if (Interlocked.CompareExchange(ref _isScanning, 1, 0) == 0)
-            {
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await LightweightCheckAsync();
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "LightweightCheck 定时扫描异常");
-                    }
-                    finally
-                    {
-                        Interlocked.Exchange(ref _isScanning, 0);
-                    }
-                });
-            }
-        }, null, TimeSpan.FromSeconds(120), TimeSpan.FromSeconds(120));
-
-        return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// 停止文件系统监控。释放 FSW 和定时器资源。
-    /// </summary>
-    public Task StopMonitoringAsync()
-    {
-        _logger.LogInformation("ROM 文件系统监控停止");
-
-        // 停止并释放 FSW
-        if (_watcher != null)
-        {
-            try
-            {
-                _watcher.EnableRaisingEvents = false;
-                _watcher.Created -= OnFileCreated;
-                _watcher.Deleted -= OnFileDeleted;
-                _watcher.Changed -= OnFileChanged;
-                _watcher.Renamed -= OnFileRenamed;
-                _watcher.Error -= OnWatcherError;
-                _watcher.Dispose();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "FileSystemWatcher 释放异常");
-            }
-            _watcher = null;
-        }
-
-        // 停止并释放定时器
-        _fallbackTimer?.Dispose();
-        _fallbackTimer = null;
-
-        return Task.CompletedTask;
-    }
-
-    // === 全量扫描与轻量检查 ===
-
-    /// <summary>
-    /// 全量扫描 roms/ 目录：枚举所有文件 → SHA-256 去重 → 导入新 ROM。
-    /// </summary>
-    private async Task FullScanAsync()
-    {
-        if (Interlocked.CompareExchange(ref _isScanning, 1, 0) != 0)
-        {
-            _logger.LogDebug("FullScanAsync 跳过：已有扫描进行中");
-            return;
-        }
-
-        try
-        {
-            _logger.LogInformation("开始全量 ROM 扫描：{Dir}", _romsWatchDir);
-
-            if (!Directory.Exists(_romsWatchDir))
-            {
-                Directory.CreateDirectory(_romsWatchDir);
-                return;
-            }
-
-            var files = Directory.EnumerateFiles(_romsWatchDir, "*.*")
-                .Where(f => f.EndsWith(".nes", StringComparison.OrdinalIgnoreCase)
-                         || f.EndsWith(".fds", StringComparison.OrdinalIgnoreCase)
-                         || f.EndsWith(".nsf", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            _logger.LogInformation("发现 {Count} 个候选文件", files.Count);
-
-            int imported = 0, skipped = 0;
-            foreach (var filePath in files)
-            {
-                try
-                {
-                    if (_db.GetRomBySourcePath(filePath) != null)
-                    {
-                        skipped++;
-                        continue;
-                    }
-
-                    if (!await WaitForFileSettle(filePath))
-                    {
-                        _logger.LogWarning("文件未稳定，跳过：{Path}", filePath);
-                        skipped++;
-                        continue;
-                    }
-
-                    if (await ImportRomFromFileAsync(filePath))
-                        imported++;
-                    else
-                        skipped++;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "导入文件异常：{Path}", filePath);
-                    skipped++;
-                }
-            }
-
-            _logger.LogInformation("全量扫描完成：导入 {Imported}，跳过 {Skipped}", imported, skipped);
-
-            OnRomLibraryChanged?.Invoke();
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _isScanning, 0);
-        }
-    }
-
-    /// <summary>
-    /// 轻量级检查：三级指纹验证（File.Exists → Size/Time → SHA-256）以检测现有条目变更，
-    /// 然后扫描新文件。采用"先收集后批量处理"模式避免迭代中修改集合。
-    /// </summary>
-    private async Task LightweightCheckAsync()
-    {
-        _logger.LogDebug("开始 LightweightCheck 定时扫描");
-
-        var toDelete = new List<string>();
-        var toReimport = new List<string>();
-
-        // 1. 验证现有条目（先收集，不修改集合）
-        var allRoms = _db.GetAllRoms();
-        foreach (var info in allRoms)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(info.SourceFilePath))
-                    continue;
-
-                var srcPath = info.SourceFilePath;
-
-                if (!File.Exists(srcPath))
-                {
-                    _logger.LogInformation("源文件已删除：{Path} → 移除 ROM {RomId}", srcPath, info.RomId);
-                    toDelete.Add(info.RomId);
-                    continue;
-                }
-
-                var fi = new FileInfo(srcPath);
-                if (fi.Length == info.LastKnownSize &&
-                    fi.LastWriteTimeUtc == info.LastKnownWriteTime)
-                    continue;
-
-                var hash = ComputeFileHash(srcPath);
-                if (hash == info.FileHash)
-                {
-                    info.LastKnownSize = fi.Length;
-                    info.LastKnownWriteTime = fi.LastWriteTimeUtc;
-                    _db.UpdateRom(info);
-                    continue;
-                }
-
-                _logger.LogInformation("源文件已变更：{Path} → 重新导入 ROM {RomId}", srcPath, info.RomId);
-                toReimport.Add(srcPath);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "LightweightCheck 检查 ROM {RomId} 异常", info.RomId);
-            }
-        }
-
-        // 批量处理删除
-        foreach (var romId in toDelete)
-        {
-            try { await DeleteRomAsync(romId); }
-            catch (Exception ex) { _logger.LogWarning(ex, "LightweightCheck 批量删除 ROM {RomId} 失败", romId); }
-        }
-
-        // 批量处理重新导入（先删除旧记录再重新导入，避免无限重导入循环 C1）
-        foreach (var srcPath in toReimport)
-        {
-            try
-            {
-                var oldInfo = _db.GetRomBySourcePath(srcPath);
-                if (oldInfo != null)
-                    PerformDelete(oldInfo.RomId);
-                await ImportRomFromFileAsync(srcPath);
-            }
-            catch (Exception ex) { _logger.LogWarning(ex, "LightweightCheck 批量重新导入 {Path} 失败", srcPath); }
-        }
-
-        // 2. 扫描新文件
-        if (!Directory.Exists(_romsWatchDir))
-            return;
-
-        var files = Directory.EnumerateFiles(_romsWatchDir, "*.*")
-            .Where(f => f.EndsWith(".nes", StringComparison.OrdinalIgnoreCase)
-                     || f.EndsWith(".fds", StringComparison.OrdinalIgnoreCase)
-                     || f.EndsWith(".nsf", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        foreach (var filePath in files)
-        {
-            if (_db.GetRomBySourcePath(filePath) != null)
-                continue;
-            try { await ImportRomFromFileAsync(filePath); }
-            catch (Exception ex) { _logger.LogWarning(ex, "LightweightCheck 导入新文件 {Path} 失败", filePath); }
-        }
-    }
-
-    /// <summary>
-    /// SHA-256 流式计算（增量哈希，适合大文件，<500ms/文件）。
-    /// </summary>
-    private static string ComputeFileHash(string filePath)
-    {
-        using var sha256 = SHA256.Create();
-        using var stream = File.OpenRead(filePath);
-        var hashBytes = sha256.ComputeHash(stream);
-        return Convert.ToHexStringLower(hashBytes);
-    }
-
-    /// <summary>
-    /// SHA-256 计算（字节数组，适合内存中的数据）。
-    /// </summary>
-    private static string ComputeByteHash(byte[] data)
-    {
-        using var sha256 = SHA256.Create();
-        var hashBytes = sha256.ComputeHash(data);
-        return Convert.ToHexStringLower(hashBytes);
-    }
-
-    /// <summary>
-    /// 等待文件写入稳定。检查文件大小在 2s 间隔内不再变化，最多重试一次。
-    /// </summary>
-    private static async Task<bool> WaitForFileSettle(string filePath)
-    {
-        try
-        {
-            if (!File.Exists(filePath)) return false;
-
-            await Task.Delay(2000);
-            if (!File.Exists(filePath)) return false;
-
-            var size1 = new FileInfo(filePath).Length;
-            await Task.Delay(500);
-            var size2 = new FileInfo(filePath).Length;
-
-            if (size1 == size2) return true;
-
-            await Task.Delay(2000);
-            if (!File.Exists(filePath)) return false;
-            var size3 = new FileInfo(filePath).Length;
-            await Task.Delay(500);
-            var size4 = new FileInfo(filePath).Length;
-            return size3 == size4;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// 从源文件导入 ROM：SHA-256 去重 → ParseHeader 验证 → 复制到 data/roms/{romId}.nes
-    /// → 设只读属性 → 写入数据库。
-    /// </summary>
-    private async Task<bool> ImportRomFromFileAsync(string filePath)
-    {
-        try
-        {
-            var hash = ComputeFileHash(filePath);
-            _logger.LogDebug("文件哈希：{Hash} ← {Path}", hash, filePath);
-
-            // 去重检查
-            var existing = _db.GetRomByHash(hash);
-            if (existing != null)
-            {
-                _logger.LogInformation("SHA-256 去重：{Hash} 已存在（RomId={ExistingRomId}），跳过导入", hash, existing.RomId);
-                existing.SourceFilePath = filePath;
-                existing.LastKnownSize = new FileInfo(filePath).Length;
-                existing.LastKnownWriteTime = File.GetLastWriteTimeUtc(filePath);
-                _db.UpdateRom(existing);
-                return false;
-            }
-
-            var romBytes = await File.ReadAllBytesAsync(filePath);
-            var headerInfo = RomParser.ParseHeader(romBytes);
-            if (!headerInfo.IsValid)
-            {
-                _logger.LogWarning("导入被拒绝：格式无效（{Path}，{Size} 字节）", filePath, romBytes.Length);
-                return false;
-            }
-
-            var romId = Guid.NewGuid().ToString("N")[..8];
-            var fileName = Path.GetFileName(filePath);
-            headerInfo.GameName ??= Path.GetFileNameWithoutExtension(fileName);
-            headerInfo.Region = RomParser.DetectRegion(fileName);
-
-            var fileSysInfo = new FileInfo(filePath);
-
-            var romInfo = new RomFileInfo
-            {
-                RomId = romId,
-                FileName = fileName,
-                FileSize = romBytes.Length,
-                GameName = headerInfo.GameName,
-                UploadedAt = DateTime.UtcNow,
-                HeaderInfo = headerInfo,
-                SourceFilePath = filePath,
-                FileHash = hash,
-                LastKnownSize = fileSysInfo.Length,
-                LastKnownWriteTime = fileSysInfo.LastWriteTimeUtc
-            };
-
-            var destPath = Path.Combine(_romsDir, $"{romId}.nes");
-            await File.WriteAllBytesAsync(destPath, romBytes);
-            File.SetAttributes(destPath, FileAttributes.ReadOnly);
-
-            EnsureCacheCapacity(romBytes.Length);
-
-            _romCache[romId] = romBytes;
-            Interlocked.Add(ref _cachedBytes, romBytes.Length);
-
-            // 写入数据库
-            _db.InsertRom(romInfo);
-
-            _logger.LogInformation(
-                "ROM 导入成功：{RomId}，{GameName}，Mapper #{Mapper}，{Size}KB ← {Path}",
-                romId, headerInfo.GameName, headerInfo.MapperNo, romBytes.Length / 1024, filePath);
-
-            OnRomLibraryChanged?.Invoke();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "导入 ROM 文件失败：{Path}", filePath);
-            return false;
-        }
-    }
-
-    // === FSW 事件处理 ===
-
-    private static bool IsRomFile(string path) =>
-        path.EndsWith(".nes", StringComparison.OrdinalIgnoreCase)
-        || path.EndsWith(".fds", StringComparison.OrdinalIgnoreCase)
-        || path.EndsWith(".nsf", StringComparison.OrdinalIgnoreCase);
-
-    private void OnFileCreated(object sender, FileSystemEventArgs e)
-    {
-        if (!IsRomFile(e.FullPath)) return;
-        _logger.LogDebug("FSW Created：{Path}", e.FullPath);
-
-        if (Interlocked.CompareExchange(ref _isScanning, 1, 0) != 0)
-        {
-            _logger.LogDebug("FSW Created 跳过：扫描进行中");
-            return;
-        }
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                if (!await WaitForFileSettle(e.FullPath))
-                {
-                    _logger.LogWarning("FSW Created 文件未稳定：{Path}", e.FullPath);
-                    return;
-                }
-
-                if (_db.GetRomBySourcePath(e.FullPath) == null)
-                    await ImportRomFromFileAsync(e.FullPath);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "FSW Created 处理异常：{Path}", e.FullPath);
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _isScanning, 0);
-            }
-        });
-    }
-
-    private void OnFileDeleted(object sender, FileSystemEventArgs e)
-    {
-        if (!IsRomFile(e.FullPath)) return;
-        _logger.LogDebug("FSW Deleted：{Path}", e.FullPath);
-
-        var existing = _db.GetRomBySourcePath(e.FullPath);
-        if (existing != null)
-        {
-            var romId = existing.RomId;
-            if (_usageCounts.TryGetValue(romId, out var count) && count > 0)
-            {
-                _logger.LogWarning("正在运行的 ROM 源文件已删除，标记不可加载：{RomId}", romId);
-                existing.IsLoadable = false;
-                _db.UpdateRom(existing);
-            }
-            else
-            {
-                _ = DeleteRomAsync(romId);
-            }
-        }
-    }
-
-    private void OnFileChanged(object sender, FileSystemEventArgs e)
-    {
-        if (!IsRomFile(e.FullPath)) return;
-        _logger.LogDebug("FSW Changed：{Path}", e.FullPath);
-
-        if (Interlocked.CompareExchange(ref _isScanning, 1, 0) != 0)
-            return;
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                if (!await WaitForFileSettle(e.FullPath))
-                    return;
-
-                if (_db.GetRomBySourcePath(e.FullPath) == null)
-                    await ImportRomFromFileAsync(e.FullPath);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "FSW Changed 处理异常：{Path}", e.FullPath);
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _isScanning, 0);
-            }
-        });
-    }
-
-    private void OnFileRenamed(object sender, RenamedEventArgs e)
-    {
-        if (!IsRomFile(e.OldFullPath) && !IsRomFile(e.FullPath)) return;
-        _logger.LogDebug("FSW Renamed：{OldPath} → {NewPath}", e.OldFullPath, e.FullPath);
-
-        if (Interlocked.CompareExchange(ref _isScanning, 1, 0) != 0)
-            return;
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                if (!await WaitForFileSettle(e.FullPath))
-                    return;
-
-                if (_db.GetRomBySourcePath(e.FullPath) == null)
-                    await ImportRomFromFileAsync(e.FullPath);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "FSW Renamed 处理异常：{Path}", e.FullPath);
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _isScanning, 0);
-            }
-        });
-    }
-
-    private void OnWatcherError(object sender, ErrorEventArgs e)
-    {
-        var ex = e.GetException();
-        _logger.LogWarning(ex, "FileSystemWatcher 错误（内部缓冲溢出或 IO 错误）");
-
-        if (Interlocked.CompareExchange(ref _isScanning, 1, 0) == 0)
-        {
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await FullScanAsync();
-                    OnRomLibraryChanged?.Invoke();
-                }
-                catch (Exception scanEx)
-                {
-                    _logger.LogError(scanEx, "FSW 错误后的补偿扫描异常");
-                }
-                finally
-                {
-                    Interlocked.Exchange(ref _isScanning, 0);
-                }
-            });
-        }
-    }
-
     /// <summary>
     /// 解析 ROM 头部信息。优先从数据库获取，其次从内存缓存/磁盘加载后解析。
     /// </summary>
@@ -752,6 +180,16 @@ public class RomStorageService : IRomStorageService
     }
 
     // === 私有方法 ===
+
+    /// <summary>
+    /// SHA-256 计算（字节数组，适合内存中的数据）。
+    /// </summary>
+    private static string ComputeByteHash(byte[] data)
+    {
+        using var sha256 = SHA256.Create();
+        var hashBytes = sha256.ComputeHash(data);
+        return Convert.ToHexStringLower(hashBytes);
+    }
 
     /// <summary>
     /// 获取 ROM 字节：先查内存缓存，未命中时从磁盘加载（并回写缓存）。
@@ -905,14 +343,11 @@ public class RomStorageService : IRomStorageService
             var romInfo = new RomFileInfo
             {
                 RomId = romId,
-                FileName = fileName,
                 FileSize = romBytes.Length,
                 GameName = headerInfo.GameName,
                 UploadedAt = DateTime.UtcNow,
                 HeaderInfo = headerInfo,
-                FileHash = hash,
-                LastKnownSize = romBytes.Length,
-                LastKnownWriteTime = DateTime.UtcNow
+                FileHash = hash
             };
 
             var destPath = Path.Combine(_romsDir, $"{romId}.nes");

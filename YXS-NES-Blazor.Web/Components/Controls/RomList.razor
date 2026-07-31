@@ -52,7 +52,7 @@
                 <div class="rom-list-item @(isCurrent ? "current" : "") @(!rom.IsLoadable ? "unloadable" : "")"
                      @onclick="() => OnRomClick(rom)"
                      title="@GetRomTitle(rom, isCurrent)">
-                    <span class="rom-list-item-name">@(rom.GameName ?? rom.FileName)</span>
+                    <span class="rom-list-item-name">@((rom.GameName ?? ""))</span>
                     <span class="rom-list-item-mapper">
                         @if (rom.HeaderInfo != null)
                         {
@@ -154,7 +154,7 @@
         {
             var search = _searchText.Trim().ToLowerInvariant();
             source = source.Where(r =>
-                (r.GameName ?? r.FileName).Contains(search, StringComparison.OrdinalIgnoreCase))
+                ((r.GameName ?? "")).Contains(search, StringComparison.OrdinalIgnoreCase))
                 .ToList();
         }
 
@@ -195,7 +195,7 @@
 
     private static string GetRomTitle(RomFileInfo rom, bool isCurrent)
     {
-        var name = rom.GameName ?? rom.FileName;
+        var name = (rom.GameName ?? "");
         var parts = new List<string> { name, $"ID: {rom.RomId}" };
         if (isCurrent) parts.Add("— 当前运行");
         if (!rom.IsLoadable) parts.Add("(不兼容)");

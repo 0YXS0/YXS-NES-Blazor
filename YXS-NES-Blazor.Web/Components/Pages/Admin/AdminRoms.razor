@@ -22,30 +22,50 @@
         {
             <div class="admin-upload">
                 <InputFile OnChange="HandleFileSelected" accept=".nes,.fds,.nsf" multiple class="admin-file-input" />
-                <button class="nes-btn-user-primary admin-upload-btn"
-                        @onclick="UploadFiles"
-                        disabled="@(_pendingFiles.Count == 0)">
-                    上传
-                </button>
+                @if (!_uploading && _pendingFiles.Count > 0)
+                {
+                    <button class="nes-btn-user-primary admin-upload-btn"
+                            @onclick="UploadFiles">
+                        上传
+                    </button>
+                    <button class="nes-btn-user-secondary admin-upload-btn"
+                            @onclick="ClearPendingFiles">
+                        取消全部
+                    </button>
+                }
+                else if (!_uploading)
+                {
+                    <button class="nes-btn-user-primary admin-upload-btn"
+                            disabled>
+                        上传
+                    </button>
+                }
             </div>
-            @if (!string.IsNullOrEmpty(_uploadMessage))
-            {
-                <div class="admin-upload-message @(_uploadError ? "admin-upload-error" : "admin-upload-success")">
-                    @_uploadMessage
-                </div>
-            }
             @if (_uploading)
             {
-                <div class="admin-upload-progress">上传中，请稍候...</div>
+                <div class="admin-upload-progress">
+                    上传中 @_uploadProgress / @_uploadTotal
+                    @if (_uploadTotal > 10)
+                    {
+                        <span style="font-size:0.7rem;opacity:0.6">（文件较多，请耐心等待）</span>
+                    }
+                </div>
             }
-            @if (_pendingFiles.Count > 0)
+            @if (!_uploading && _pendingFiles.Count > 0)
             {
                 <div class="admin-upload-files">
-                    @foreach (var f in _pendingFiles.Select(f => new { f.Name, f.Size }))
+                    @for (int i = 0; i < _pendingFiles.Count; i++)
                     {
+                        var file = _pendingFiles[i];
+                        var idx = i;
                         <div class="admin-upload-file-item">
-                            <span class="admin-upload-file-name">@f.Name</span>
-                            <span class="admin-upload-file-size">@SizeToString(f.Size)</span>
+                            <span class="admin-upload-file-name-group">
+                                <span class="admin-upload-file-name">@file.Name</span>
+                                <span class="admin-upload-file-size">@SizeToString(file.Size)</span>
+                            </span>
+                            <button class="admin-btn-small admin-btn-delete"
+                                    @onclick="() => RemovePendingFile(idx)"
+                                    title="移除">✕</button>
                         </div>
                     }
                 </div>
@@ -68,7 +88,7 @@
                 <table class="admin-table admin-roms-table">
                     <thead>
                         <tr>
-                            <th>文件名</th>
+                            <th>ROM ID</th>
                             <th>游戏名称</th>
                             <th>状态</th>
                             <th>Mapper</th>
@@ -86,7 +106,7 @@
                         @foreach (var rom in _roms)
                         {
                             <tr class="@GetRowClass(rom)" @key="rom.RomId">
-                                <td class="admin-td-filename" title="@rom.FileName">@rom.FileName</td>
+                                <td class="admin-td-filename" title="@rom.RomId">@rom.RomId</td>
                                 <td>
                                     <div class="admin-edit-name">
                                         <input class="admin-name-input"
@@ -130,11 +150,14 @@
     [Inject] private UserService UserService { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
 
+    [CascadingParameter] private NotificationToast Toast { get; set; } = default!;
+    [CascadingParameter] private ConfirmDialog Confirm { get; set; } = default!;
+
     private List<RomFileInfo> _roms = new();
     private List<IBrowserFile> _pendingFiles = new();
-    private string _uploadMessage = "";
-    private bool _uploadError;
     private bool _uploading;
+    private int _uploadProgress;
+    private int _uploadTotal;
     private bool _uploadExpanded;
     private bool _romListExpanded = true;
     private string? _renameSuccessRomId;
@@ -189,10 +212,22 @@
         _romListExpanded = !_romListExpanded;
     }
 
+    private void ClearPendingFiles()
+    {
+        _pendingFiles.Clear();
+        StateHasChanged();
+    }
+
+    private void RemovePendingFile(int index)
+    {
+        if (index >= 0 && index < _pendingFiles.Count)
+            _pendingFiles.RemoveAt(index);
+        StateHasChanged();
+    }
+
     private void HandleFileSelected(InputFileChangeEventArgs e)
     {
-        _pendingFiles = e.GetMultipleFiles(100).ToList();  // 默认最大10，扩大至100
-        _uploadMessage = "";
+        _pendingFiles = e.GetMultipleFiles(1000).ToList();
         _uploadExpanded = true;
         StateHasChanged();
     }
@@ -201,14 +236,14 @@
     {
         if (_pendingFiles.Count == 0 || _uploading) return;
         _uploading = true;
-        _uploadMessage = "";
-        _uploadError = false;
+        _uploadProgress = 0;
+        _uploadTotal = _pendingFiles.Count;
 
-        var oversized = _pendingFiles.Where(f => f.Size > 2 * 1024 * 1024).ToList();
+        const int maxSize = 3 * 1024 * 1024; // 3MB
+        var oversized = _pendingFiles.Where(f => f.Size > maxSize).ToList();
         if (oversized.Count > 0)
         {
-            _uploadMessage = "文件超过 2MB 限制：" + string.Join(", ", oversized.Select(f => f.Name));
-            _uploadError = true;
+            Toast.Show("文件超过 3MB 限制：" + string.Join(", ", oversized.Select(f => f.Name)), NotificationType.Error);
             _uploading = false;
             return;
         }
@@ -218,7 +253,7 @@
         {
             try
             {
-                await using var stream = file.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024);
+                await using var stream = file.OpenReadStream(maxAllowedSize: maxSize);
                 using var ms = new MemoryStream();
                 await stream.CopyToAsync(ms);
                 var result = await RomStorage.ImportRomFromBytes(file.Name, ms.ToArray());
@@ -229,12 +264,19 @@
             catch (Exception ex)
             {
                 results.Add($"❌ {file.Name} 上传失败：{ex.Message}");
-                _uploadError = true;
             }
+            _uploadProgress++;
+            if (_uploadProgress % 5 == 0 || _uploadProgress == _uploadTotal)
+                StateHasChanged();
         }
 
-        _uploadMessage = string.Join(" | ", results);
+        var msg = results.Count > 10
+            ? $"上传完成：{results.Count(r => r.Contains("✅"))} 成功，{results.Count(r => r.Contains("❌"))} 失败"
+            : string.Join(" | ", results);
+        var hasError = results.Any(r => r.Contains("❌"));
+        Toast.Show(msg, hasError ? NotificationType.Warning : NotificationType.Success, 5000);
         _uploading = false;
+        _uploadProgress = 0;
         _pendingFiles.Clear();
         LoadRoms();
         StateHasChanged();
@@ -308,8 +350,7 @@
         }
         catch (Exception ex)
         {
-            _uploadMessage = $"保存名称失败：{ex.Message}";
-            _uploadError = true;
+            Toast.Show("保存名称失败：" + ex.Message, NotificationType.Error);
             StateHasChanged();
         }
     }
@@ -317,10 +358,10 @@
     private async Task DeleteRom(RomFileInfo rom)
     {
         var confirmMsg = rom.PendingDelete
-            ? $"ROM「{rom.GameName ?? rom.FileName}」已在待删除队列中，是否立即强制清理？"
-            : $"确定删除 ROM「{rom.GameName ?? rom.FileName}」？";
+            ? $"ROM「{rom.GameName ?? rom.RomId}」已在待删除队列中，是否立即强制清理？"
+            : $"确定删除 ROM「{rom.GameName ?? rom.RomId}」？";
 
-        if (!await JS.InvokeAsync<bool>("confirm", confirmMsg))
+        if (!await Confirm.ShowAsync("删除 ROM", confirmMsg))
             return;
 
         try
@@ -331,13 +372,10 @@
         }
         catch (Exception ex)
         {
-            _uploadMessage = $"删除失败：{ex.Message}";
-            _uploadError = true;
+            Toast.Show("删除失败：" + ex.Message, NotificationType.Error);
             StateHasChanged();
         }
     }
-
-    [Inject] private IJSRuntime JS { get; set; } = default!;
 
     private static string SizeToString(long bytes) => bytes switch
     {

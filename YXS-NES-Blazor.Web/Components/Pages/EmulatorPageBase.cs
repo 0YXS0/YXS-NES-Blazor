@@ -97,7 +97,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     // ============================================================
 
     internal DotNetObjectReference<Emulator>? _dotNetRef;
-    internal ErrorToast _errorToast = default!;
+    [CascadingParameter] internal NotificationToast Toast { get; set; } = default!;
 
     // FPS 计数器
     internal int _frameCount;
@@ -281,7 +281,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 try { await InitMultiplayer(); }
                 catch (Exception ex)
                 {
-                    _errorToast.Show("联机恢复失败", ex.Message);
+                    Toast.Show($"联机恢复失败: {ex.Message}", NotificationType.Error);
                     _mode = EmulatorMode.Single;
                 }
                 finally { _multiplayerInitLoading = false; }
@@ -321,7 +321,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 }
                 catch (Exception ex)
                 {
-                    _errorToast.Show("ROM 加载失败", ex.Message);
+                    Toast.Show($"ROM 加载失败: {ex.Message}", NotificationType.Error);
                 }
             }
 
@@ -440,7 +440,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errorToast.Show("加入房间失败", ex.Message);
+            Toast.Show($"加入房间失败: {ex.Message}", NotificationType.Error);
             _mode = EmulatorMode.Single;
         }
     }
@@ -557,7 +557,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     internal Task OnMultiplayerKicked(string reason)
     {
-        _errorToast.Show("已离开房间", reason);
+        Toast.Show($"已离开房间: {reason}", NotificationType.Error);
         return LeaveRoom();
     }
 
@@ -596,7 +596,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     internal Task OnMultiplayerError(string message)
     {
-        _errorToast.Show("联机错误", message);
+        Toast.Show($"联机错误: {message}", NotificationType.Error);
         return InvokeAsync(StateHasChanged);
     }
 
@@ -612,7 +612,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             if (_multiplayerInitLoading) return;
             if (!_isHost)
             {
-                _errorToast.Show("非房主", "只有房主才能切换游戏");
+                Toast.Show($"非房主: {"只有房主才能切换游戏"}", NotificationType.Error);
                 return;
             }
             try
@@ -621,7 +621,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             }
             catch (Exception ex)
             {
-                _errorToast.Show("切换游戏失败", ex.Message);
+                Toast.Show($"切换游戏失败: {ex.Message}", NotificationType.Error);
             }
         }
         else
@@ -643,7 +643,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errorToast.Show("踢出玩家失败", ex.Message);
+            Toast.Show($"踢出玩家失败: {ex.Message}", NotificationType.Error);
         }
     }
 
@@ -656,7 +656,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errorToast.Show("提升玩家失败", ex.Message);
+            Toast.Show($"提升玩家失败: {ex.Message}", NotificationType.Error);
         }
     }
 
@@ -669,7 +669,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errorToast.Show("降级玩家失败", ex.Message);
+            Toast.Show($"降级玩家失败: {ex.Message}", NotificationType.Error);
         }
     }
 
@@ -686,7 +686,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             var success = await NesHost.LoadRomAsync(romId);
             if (!success)
             {
-                _errorToast.Show("ROM 加载失败", "NES 实例创建失败，请检查 ROM 文件是否完整。");
+                Toast.Show($"ROM 加载失败: {"NES 实例创建失败，请检查 ROM 文件是否完整。"}", NotificationType.Error);
                 return false;
             }
 
@@ -714,7 +714,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errorToast.Show("ROM 加载失败", ex.Message);
+            Toast.Show($"ROM 加载失败: {ex.Message}", NotificationType.Error);
             return false;
         }
     }
@@ -731,17 +731,17 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             if (_roomInfo?.State == RoomState.Waiting)
             {
                 try { await Multiplayer.StartGameAsync(); }
-                catch (Exception ex) { _errorToast.Show("启动游戏失败", ex.Message); return; }
+                catch (Exception ex) { Toast.Show($"启动游戏失败: {ex.Message}", NotificationType.Error); return; }
             }
             else if (_isPaused)
             {
                 try { await Multiplayer.ResumeGameAsync(); }
-                catch (Exception ex) { _errorToast.Show("恢复游戏失败", ex.Message); return; }
+                catch (Exception ex) { Toast.Show($"恢复游戏失败: {ex.Message}", NotificationType.Error); return; }
             }
             else
             {
                 try { await Multiplayer.PauseGameAsync(); }
-                catch (Exception ex) { _errorToast.Show("暂停游戏失败", ex.Message); return; }
+                catch (Exception ex) { Toast.Show($"暂停游戏失败: {ex.Message}", NotificationType.Error); return; }
             }
             return;
         }
@@ -946,7 +946,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errorToast.Show("存档失败", ex.Message);
+            Toast.Show($"存档失败: {ex.Message}", NotificationType.Error);
         }
     }
 
@@ -992,7 +992,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errorToast.Show("读档失败", ex.Message);
+            Toast.Show($"读档失败: {ex.Message}", NotificationType.Error);
         }
     }
 
@@ -1009,7 +1009,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errorToast.Show("删除存档失败", ex.Message);
+            Toast.Show($"删除存档失败: {ex.Message}", NotificationType.Error);
         }
     }
 
@@ -1132,7 +1132,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _errorToast.Show("槽位重分配失败", ex.Message);
+            Toast.Show($"槽位重分配失败: {ex.Message}", NotificationType.Error);
         }
     }
 

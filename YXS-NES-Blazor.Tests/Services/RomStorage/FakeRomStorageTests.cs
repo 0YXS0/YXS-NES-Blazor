@@ -1,3 +1,5 @@
+using System.Linq;
+using System.Reflection;
 using YXS_NES_Blazor.Server.Models.Storage;
 using YXS_NES_Blazor.Tests.TestInfrastructure;
 
@@ -48,7 +50,7 @@ public sealed class FakeRomStorageTests
         var info = storage.GetRomInfo(DefaultRomId);
         Assert.NotNull(info);
         Assert.Equal(DefaultRomId, info.RomId);
-        Assert.Equal($"{DefaultRomId}.nes", info.FileName);
+        Assert.Equal(DefaultRomId, info.RomId);
         Assert.Equal(rom.Length, info.FileSize);
         Assert.True(info.IsLoadable);
         Assert.NotNull(info.HeaderInfo);
@@ -149,7 +151,7 @@ public sealed class FakeRomStorageTests
         var info = storage.GetRomInfo(DefaultRomId);
         Assert.NotNull(info);
         Assert.Equal(DefaultRomId, info!.RomId);
-        Assert.Equal($"{DefaultRomId}.nes", info.FileName);
+        Assert.Equal(DefaultRomId, info.RomId);
         Assert.Equal(rom.Length, info.FileSize);
         Assert.True(info.IsLoadable);
         Assert.InRange(info.UploadedAt, DateTime.UtcNow.AddSeconds(-5), DateTime.UtcNow.AddSeconds(5));
@@ -290,7 +292,45 @@ public sealed class FakeRomStorageTests
     }
 
     // =============================================
-    // 13. 使用计数引用计数
+    // 13. ImportRomFromBytes 创建正确的 RomFileInfo（不含遗留字段）
+    // =============================================
+
+    [Fact]
+    public async Task ImportRomFromBytes_CreatesRomFileInfoWithoutLegacyFields()
+    {
+        var storage = new FakeRomStorage();
+        var rom = DefaultRom;
+
+        var romId = await storage.ImportRomFromBytes("test-game.nes", rom);
+        Assert.NotNull(romId);
+
+        var info = storage.GetRomInfo(romId!);
+        Assert.NotNull(info);
+        Assert.Equal(romId, info!.RomId);
+        Assert.Equal(rom.Length, info.FileSize);
+        Assert.NotNull(info.GameName);
+        Assert.True(info.IsLoadable);
+        Assert.NotNull(info.HeaderInfo);
+    }
+
+    // =============================================
+    // 13.5 RomFileInfo 不包含已删除的遗留属性
+    // =============================================
+
+    [Fact]
+    public void RomFileInfo_DoesNotContainRemovedProperties()
+    {
+        var propNames = typeof(RomFileInfo).GetProperties()
+            .Select(p => p.Name).ToList();
+
+        Assert.DoesNotContain("FileName", propNames);
+        Assert.DoesNotContain("SourceFilePath", propNames);
+        Assert.DoesNotContain("LastKnownSize", propNames);
+        Assert.DoesNotContain("LastKnownWriteTime", propNames);
+    }
+
+    // =============================================
+    // 14. 使用计数引用计数
     // =============================================
 
     [Fact]

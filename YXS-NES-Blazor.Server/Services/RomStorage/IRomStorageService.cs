@@ -18,14 +18,8 @@ public interface IRomStorageService
     void RemoveFavorite(string userName, string romId);
     bool IsFavorite(string userName, string romId);
 
-    /// <summary>ROM 库变更时触发（扫描完成、新增、删除等）</summary>
+    /// <summary>ROM 库变更时触发（新增、删除等）</summary>
     event Action? OnRomLibraryChanged;
-
-    /// <summary>启动文件系统监控（roms/ + FSW + Timer 保底扫描）</summary>
-    Task StartMonitoringAsync();
-
-    /// <summary>停止文件系统监控</summary>
-    Task StopMonitoringAsync();
 
     // === 使用计数 ===
     void AddUsage(string romId);

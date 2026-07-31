@@ -1,0 +1,62 @@
+@* NES CRT 风格确认对话框，替代 JS confirm() *@
+
+@if (_visible)
+{
+    <div class="confirm-overlay" @onclick="() => HandleResult(false)" @onkeydown="HandleKeyDown">
+        <div class="confirm-dialog" @onclick:stopPropagation="true">
+            <div class="confirm-header">
+                <span>@Title</span>
+            </div>
+            <div class="confirm-body">
+                <p>@Message</p>
+            </div>
+            <div class="confirm-actions">
+                <button class="nes-btn confirm-btn-cancel" @onclick="() => HandleResult(false)">@CancelText</button>
+                <button class="nes-btn confirm-btn-primary" @onclick="() => HandleResult(true)" autofocus>@ConfirmText</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string Title { get; set; } = "确认操作";
+    [Parameter] public string Message { get; set; } = "";
+    [Parameter] public string ConfirmText { get; set; } = "确认";
+    [Parameter] public string CancelText { get; set; } = "取消";
+
+    private bool _visible;
+    private TaskCompletionSource<bool>? _tcs;
+
+    /// <summary>
+    /// 显示确认对话框，返回 true（确认）或 false（取消）。
+    /// </summary>
+    public async Task<bool> ShowAsync(string title, string message,
+        string confirmText = "确认", string cancelText = "取消")
+    {
+        Title = title;
+        Message = message;
+        ConfirmText = confirmText;
+        CancelText = cancelText;
+        _visible = true;
+        _tcs = new TaskCompletionSource<bool>();
+        StateHasChanged();
+        return await _tcs.Task;
+    }
+
+    private void HandleResult(bool result)
+    {
+        _visible = false;
+        var tcs = _tcs;
+        _tcs = null;
+        tcs?.TrySetResult(result);
+        StateHasChanged();
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            HandleResult(false);
+        else if (e.Key == "Enter")
+            HandleResult(true);
+    }
+}
