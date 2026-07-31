@@ -91,6 +91,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     {
         ValidateActor(actor);
         ValidateCreateRequest(request);
+        if (string.Equals(actor.UserName, "Default", StringComparison.Ordinal))
+            throw new InvalidOperationException("Default 用户不可联机，请先登录或注册");
 
         await _registryGate.WaitAsync(ct);
         GameRoom room = null!;
@@ -200,6 +202,8 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     {
         ValidateActor(actor);
         ValidateIdentifier(request.RoomId, nameof(request.RoomId));
+        if (string.Equals(actor.UserName, "Default", StringComparison.Ordinal))
+            throw new InvalidOperationException("Default 用户不可联机，请先登录或注册");
 
         if (!_rooms.TryGetValue(request.RoomId, out var room))
             throw new InvalidOperationException("房间不存在");
@@ -469,9 +473,15 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         CancellationToken ct = default)
     {
         ValidateActor(actor);
-        return Task.FromResult(_snapshots.TryGetValue(roomId, out var snapshot)
-            ? CloneSnapshot(snapshot)
-            : null);
+        if (!_snapshots.TryGetValue(roomId, out var snapshot))
+            return Task.FromResult<RoomInfo?>(null);
+
+        // 私密房间仅成员可查看详情
+        if (snapshot.IsPrivate
+            && (!_userToRoom.TryGetValue(actor.UserId, out var actorRoom) || actorRoom != roomId))
+            return Task.FromResult<RoomInfo?>(null);
+
+        return Task.FromResult<RoomInfo?>(CloneSnapshot(snapshot));
     }
 
     public string? FindRoomIdByConnection(string connectionId)
@@ -1313,6 +1323,9 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(request.RoomName) || request.RoomName.Trim().Length > 32)
             throw new InvalidOperationException("房间名称长度必须在 1-32 字符之间");
+        // 禁止控制字符和换行符，防止日志注入与 UI 异常
+        if (request.RoomName.Any(c => c < 0x20 || c == 0x7F))
+            throw new InvalidOperationException("房间名称包含无效字符");
         if (request.IsPrivate && (string.IsNullOrEmpty(request.Password) || request.Password.Length > 64))
             throw new InvalidOperationException("私密房间密码长度必须在 1-64 字符之间");
         if (!string.IsNullOrWhiteSpace(request.RomId)) ValidateIdentifier(request.RomId, nameof(request.RomId));

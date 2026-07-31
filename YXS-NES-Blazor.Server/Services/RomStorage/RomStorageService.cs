@@ -181,6 +181,10 @@ public class RomStorageService : IRomStorageService
 
     // === 私有方法 ===
 
+    /// <summary>RomId 格式校验：[0-9a-f]{8}</summary>
+    private static bool IsValidRomId(string romId)
+        => romId.Length == 8 && romId.All(c => char.IsAsciiHexDigit(c));
+
     /// <summary>
     /// SHA-256 计算（字节数组，适合内存中的数据）。
     /// </summary>
@@ -196,6 +200,9 @@ public class RomStorageService : IRomStorageService
     /// </summary>
     private byte[]? GetOrLoadRomBytes(string romId)
     {
+        if (!IsValidRomId(romId))
+            return null;
+
         if (_romCache.TryGetValue(romId, out var bytes))
             return bytes;
 
@@ -314,8 +321,16 @@ public class RomStorageService : IRomStorageService
     /// 流程：ParseHeader → SHA-256 去重 → 存储到 data/roms/{romId}.nes → 设只读 → 写 DB。
     /// 成功返回新 ROM 的 RomId，失败返回 null。
     /// </summary>
+    private const int MaxRomBytes = 4 * 1024 * 1024; // 4MB
+
     public async Task<string?> ImportRomFromBytes(string fileName, byte[] romBytes)
     {
+        if (romBytes.Length > MaxRomBytes)
+        {
+            _logger.LogWarning("ROM 文件过大被拒绝：{Name}，{Size} 字节", fileName, romBytes.Length);
+            return null;
+        }
+
         try
         {
             var hash = ComputeByteHash(romBytes);
@@ -381,6 +396,9 @@ public class RomStorageService : IRomStorageService
     /// </summary>
     public Task<bool> RenameRom(string romId, string newGameName)
     {
+        if (string.IsNullOrWhiteSpace(newGameName) || newGameName.Length > 200)
+            return Task.FromResult(false);
+
         var info = _db.GetRom(romId);
         if (info == null)
             return Task.FromResult(false);

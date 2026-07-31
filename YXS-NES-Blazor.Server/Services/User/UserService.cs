@@ -244,6 +244,10 @@ public class UserService
         if (userName == DefaultUserName && !string.IsNullOrEmpty(pin))
             return Task.FromResult(UserResult.IsDefault);
 
+        // PIN 最小长度
+        if (!string.IsNullOrEmpty(pin) && pin.Length < 4)
+            return Task.FromResult(UserResult.InvalidPin);
+
         var user = new UserInfo
         {
             Id = Guid.NewGuid().ToString("N"),
@@ -290,6 +294,10 @@ public class UserService
             if (!success)
                 return Task.FromResult(UserResult.InvalidPin);
         }
+
+        // PIN 最小长度（允许空串 = 移除 PIN）
+        if (!string.IsNullOrEmpty(newPin) && newPin.Length < 4)
+            return Task.FromResult(UserResult.InvalidPin);
 
         // 更新 PIN
         user.PinHash = string.IsNullOrEmpty(newPin) ? null : UserPinHasher.Hash(newPin, CurrentUserName);
