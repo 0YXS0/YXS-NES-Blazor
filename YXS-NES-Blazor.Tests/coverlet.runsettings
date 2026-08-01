@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- coverlet 覆盖率配置：按 Doc/测试与验收策略.md §20 的目标排除项和输出格式
-     执行：dotnet test --collect:"XPlat Code Coverage" --settings coverlet.runsettings -->
+     执行：dotnet test -collect:"XPlat Code Coverage" -settings coverlet.runsettings -->
 <RunSettings>
   <DataCollectionRunSettings>
     <DataCollectors>
