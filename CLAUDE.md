@@ -11,12 +11,12 @@ VirtualNes.Core  ←  YXS-NES-Blazor.Server  ←  YXS-NES-Blazor.Web
    (模拟器核心)         (业务逻辑层)              (Blazor UI 层)
 ```
 
-- **VirtualNes.Core** — VirtuaNES (C++) 移植，CPU/PPU/APU/Mapper/ROM/MMU
+- **VirtualNes.Core** — [AxibugEmuOnline](https://github.com/Sin365/AxibugEmuOnline) (C++) 移植，CPU/PPU/APU/Mapper/ROM/MMU
 - **YXS-NES-Blazor.Server** — 业务逻辑中间层，NES 实例管理、SignalR、ROM 存储管理、联机房间等
 - **YXS-NES-Blazor.Web** — Blazor Server 前端，纯 UI 层，DI 调用 Server 层
 
 > 目录名用连字符（`YXS-NES-Blazor.Server`），C# 命名空间用下划线（`YXS_NES_Blazor.Server`）。
-> **许可证**: GPL v3（VirtuaNES C++ 移植项目）
+> **许可证**: GPL v3（AxibugEmuOnline C++ 移植项目）
 
 **目录结构：**
 
@@ -658,7 +658,7 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构/DI 测试
 
 ### C++ 移植常见错误模式
 
-本项目从 VirtuaNES (C++) 移植，以下模式曾多次出现，审查代码时重点检查：
+本项目从 [AxibugEmuOnline](https://github.com/Sin365/AxibugEmuOnline) (C++) 移植，以下模式曾多次出现，审查代码时重点检查：
 
 | 模式 | 示例 | 后果 |
 |------|------|------|

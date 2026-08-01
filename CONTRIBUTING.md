@@ -1,0 +1,103 @@
+# 贡献指南 / Contributing Guide
+
+感谢你对 YXS-NES-Blazor 的关注！欢迎提交 Issue 和 Pull Request。
+
+Thank you for your interest in YXS-NES-Blazor! Issues and Pull Requests are welcome.
+
+---
+
+## 项目结构 / Project Structure
+
+```
+YXS-NES-Blazor/
+├── VirtualNes.Core/          # 模拟器核心 (netstandard2.0)
+│   ├── CPU.cs, PPU.cs, APU.cs, NES.cs, MMU.cs, ROM.cs
+│   ├── Mapper/               # 150+ 映射器
+│   └── ApuEX/                # 外部音频芯片
+├── YXS-NES-Blazor.Server/    # 业务逻辑层 (net10.0)
+│   ├── Services/             # NES/Room/RomStorage/User 等
+│   ├── Hubs/                 # EmulatorHub + MultiplayerHub
+│   └── Utilities/            # 工具类
+├── YXS-NES-Blazor.Web/       # Blazor Server UI (net10.0)
+│   ├── Components/Pages/     # 8 个路由页面
+│   ├── Components/Controls/  # 20+ 控件
+│   └── wwwroot/              # JS/CSS/字体
+└── YXS-NES-Blazor.Tests/     # xUnit 测试（616 项）
+```
+
+## 开发流程 / Development Workflow
+
+### 前置要求 / Prerequisites
+
+- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- 可选：Visual Studio 2022 17.9+ 或 VS Code + C# Dev Kit
+
+### 构建与运行 / Build & Run
+
+```bash
+dotnet build
+dotnet watch --project YXS-NES-Blazor.Web   # 开发热重载
+dotnet run --project YXS-NES-Blazor.Web     # http://localhost:5279
+dotnet test                                  # 运行所有测试
+```
+
+### 提交 PR 的步骤 / PR Workflow
+
+1. **Fork** 本仓库
+2. 创建功能分支：`git checkout -b feature/my-feature`
+3. 编写代码，确保：
+   - 代码风格与周围代码一致
+   - 新增功能有对应的测试覆盖
+   - 所有测试通过：`dotnet test`
+4. 提交变更：`git commit -m "描述你的变更"`
+5. 推送到你的 Fork：`git push origin feature/my-feature`
+6. 创建 Pull Request，填写 PR 模板
+
+## 代码约定 / Code Conventions
+
+- 目录名用连字符（`YXS-NES-Blazor.Server`），C# 命名空间用下划线（`YXS_NES_Blazor.Server`）
+- 新文件开头不加版权注释
+- 优先使用原生 API，避免引入不必要的依赖
+- Core 层保持 `netstandard2.0` 兼容，不引入 `Span<T>`/`IAsyncEnumerable` 等新特性
+- Static 字段注意多实例安全性
+
+## C++ 移植注意事项 / C++ Porting Notes
+
+本项目模拟器核心从 [AxibugEmuOnline](https://github.com/Sin365/AxibugEmuOnline) (C++) 移植。常见移植错误模式：
+
+| 模式 Pattern | 说明 Issue |
+|-------------|-----------|
+| `i` 与 `1` 字形混淆 | 循环变量 `i` 被误写为字面量 `1` |
+| 指针运算优先级 | `*(int*)p[4]` 应为 `*((int*)&p[4])` |
+| 值类型与 null 比较 | `if (irq_enable != null)` 对 `byte` 永远为 true |
+| C++ fall-through | switch case 有意贯穿，C# 中不应加 `break` |
+| 存档数据遗漏 | 需保存 PPU 内部状态（loopy_y/shift 等） |
+
+详见 [CLAUDE.md](CLAUDE.md) §"C++ 移植常见错误模式"。
+
+## 测试 / Testing
+
+```bash
+dotnet test                                          # 全量
+dotnet test --filter "FullyQualifiedName~NESHostService"   # 单类
+dotnet test --filter "FullyQualifiedName~Integration"      # 集成测试
+dotnet test --filter "FullyQualifiedName~Architecture"     # 架构测试
+```
+
+测试约定：
+- 时间测试用 `ManualTimeProvider`，禁止 `Thread.Sleep`
+- Core 测试加入 `[Collection(NesCoreCollection.Name)]` 串行
+- 文件测试用 GUID 临时目录，`Dispose` 清理
+
+详见 [Doc/测试与验收策略.md](Doc/测试与验收策略.md)。
+
+## 设计文档 / Design Docs
+
+所有设计决策和架构文档位于 `Doc/` 目录，入口见 [Doc/README.md](Doc/README.md)。在提交重大功能 PR 之前，请先阅读相关设计文档。
+
+---
+
+## 许可证 / License
+
+本项目采用 GPL v3 许可证。贡献代码即表示你同意在 GPL v3 下发布你的贡献。
+By contributing, you agree that your contributions will be licensed under GPL v3.

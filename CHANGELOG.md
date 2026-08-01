@@ -1,0 +1,56 @@
+# Changelog
+
+本项目所有显著变更均记录于此。
+All notable changes to this project are documented here.
+
+格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
+
+---
+
+## [Unreleased]
+
+### 安全 / Security
+- 增强输入校验与安全性防护，提升系统健壮性
+- SRAM 存档隔离、FDS BIOS 大小写兼容（Linux）、Cookie 签名安全重构
+
+### 新增 / Added
+- 后台权限与管理系统（用户/ROM/日志管理页面）
+- ROM 管理增强：浏览器上传、SHA-256 去重、使用计数追踪、PendingDelete 机制
+- 日志系统：Serilog + SQLite 结构化存储、分级保留、自动备份、健康检查
+- ROM 元数据/收藏/历史切换至 SQLite 存储
+- 多按键方案系统 v2.0（命名方案 + 端口分配 P1~P4）
+- NES ROM 自动扫描与去重导入
+
+### 变更 / Changed
+- 移除 ROM 源路径与 FSW 机制
+- 统一通知弹窗样式（NES CRT 风格 NotificationToast + ConfirmDialog）
+- 移除聊天室功能
+- 联机画面传输切换为 RLE16 无损格式（替代 JPEG）
+- 模拟器主页面重构：单机/联机统一为 Emulator.razor + 桌面/移动布局分离
+- 用户系统重构：多设备隔离、PBKDF2 PIN 认证、Cookie 自动登录
+- 联机房间 Actor 架构重构（命令队列串行化）
+- 移动端虚拟手柄与双模式布局（竖屏/横屏）
+
+### 修复 / Fixed
+- 提升模拟器准确性：PPU 裁剪、ISB 指令周期、NTSC 奇帧、APU PAL 支持等 18 项 C++ 移植缺陷
+- Mapper016 EEPROM 初始化修复（Datach 系列 ROM）
+- 联机断线重连：SessionStorage 持久化、120s 宽限期、房主恢复
+- 存档数据完整性：PPU 内部状态序列化、原子文件写入
+- ROM 切换时的使用计数泄漏
+- Blazor Server LogContext.PushProperty 异步上下文不可靠问题
+
+### 测试 / Testing
+- xUnit 测试套件扩展至 616 项
+- Hub 集成测试（Kestrel 最小宿主）
+- Fake 服务体系（FakeSupporter/FakeNesHostService/FakeRoomService 等）
+- ManualTimeProvider + CountingSignal 测试基础设施
+
+---
+
+## 格式说明
+
+- **新增 / Added** — 新功能
+- **变更 / Changed** — 现有功能的变更
+- **修复 / Fixed** — Bug 修复
+- **安全 / Security** — 安全相关改进
+- **测试 / Testing** — 测试覆盖增强
