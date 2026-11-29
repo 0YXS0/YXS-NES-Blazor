@@ -1,0 +1,18 @@
+{
+  "Ssh": {
+    "Host": "your-server.example.com",
+    "Port": 22,
+    "User": "root",
+    "KeyPath": "~/.ssh/id_ed25519",
+    "ExtraOptions": []
+  },
+  "Deploy": {
+    "AppDir": "/opt/yxs-nes",
+    "ServiceName": "yxs-nes",
+    "HealthUrl": "http://127.0.0.1:5279/",
+    "KeepReleases": 3,
+    "HealthTimeoutSeconds": 90,
+    "BackupDataBeforeDeploy": false,
+    "DeployRoot": ""
+  }
+}

@@ -367,3 +367,10 @@ FodyWeavers.xsd
 /.ai-flow
 /.codex/environments
 /YXS-NES-Blazor.Web/roms
+
+# YXS-NES-Blazor deployment: local server settings are never committed
+deploy/deploy.settings.json
+deploy/*.log
+
+# Track the VS one-click deploy profile (contains no secrets; server settings live in deploy/deploy.settings.json)
+!YXS-NES-Blazor.Web/Properties/PublishProfiles/DeployToServer.pubxml

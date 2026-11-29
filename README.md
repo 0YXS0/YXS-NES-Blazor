@@ -124,11 +124,20 @@ dotnet test --filter "FullyQualifiedName~Architecture" # 架构测试 / Architec
 
 ### 部署 / Deploy
 
+VS 2026：选择发布配置 `DeployToServer`，点“发布”即可完成 SSH 部署（停服、切换、启动、健康检查、失败回滚；`data/` 保留）。
+
 ```bash
-dotnet publish YXS-NES-Blazor.Web -c Release -o publish
+# CLI 一键发布（与 VS 的 DeployToServer 相同）
+dotnet publish YXS-NES-Blazor.Web -p:PublishProfile=DeployToServer
+
+# 只发布到本地，不部署
+dotnet publish YXS-NES-Blazor.Web -p:PublishProfile=DeployToServer -p:YXSDeployOnPublish=false
+
+# 只做服务器只读预检
+pwsh deploy/publish-to-server.ps1 -WhatIf
 ```
 
-详见 [Doc/部署指南.md](Doc/部署指南.md)（支持直连和 nginx 反代两种模式）。
+详见 [Doc/部署指南.md](Doc/部署指南.md)（一键发布、手工备用流程、nginx 反代）。
 
 ---
 

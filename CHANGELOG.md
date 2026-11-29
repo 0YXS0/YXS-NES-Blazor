@@ -14,6 +14,7 @@ All notable changes to this project are documented here.
 - SRAM 存档隔离、FDS BIOS 大小写兼容（Linux）、Cookie 签名安全重构
 
 ### 新增 / Added
+- VS 2026 一键发布到 Linux 服务器：`DeployToServer` 发布配置 + SSH 部署脚本（保留 `data/`、健康检查、自动回滚）
 - 后台权限与管理系统（用户/ROM/日志管理页面）
 - ROM 管理增强：浏览器上传、SHA-256 去重、使用计数追踪、PendingDelete 机制
 - 日志系统：Serilog + SQLite 结构化存储、分级保留、自动备份、健康检查
