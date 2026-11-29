@@ -91,6 +91,15 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构测试
 
 详见 [Doc/测试与验收策略.md](Doc/测试与验收策略.md)。
 
+## 发布 / Release
+
+每次发布**必须**递增版本号，流程固定为：
+
+1. 修改仓库根目录 [Directory.Build.props](Directory.Build.props) 的 `<Version>`（语义化版本）；这是应用版本的唯一来源。
+2. 把 [CHANGELOG.md](CHANGELOG.md) 的 `[Unreleased]` 定版为 `[x.y.z] - YYYY-MM-DD`。
+3. 构建/发布（见 [Doc/部署指南.md](Doc/部署指南.md)）。
+4. 部署后打开 `/about` 核对：**版本号**为新版本、**构建时间**为本次构建时间（精确到秒）。
+
 ## 设计文档 / Design Docs
 
 所有设计决策和架构文档位于 `Doc/` 目录，入口见 [Doc/README.md](Doc/README.md)。在提交重大功能 PR 之前，请先阅读相关设计文档。

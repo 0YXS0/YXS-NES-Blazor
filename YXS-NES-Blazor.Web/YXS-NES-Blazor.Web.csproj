@@ -21,6 +21,11 @@
     <ProjectReference Include="..\YXS-NES-Blazor.Server\YXS-NES-Blazor.Server.csproj" />
   </ItemGroup>
 
+  <!-- 构建时间（精确到秒）写入程序集元数据，供「关于」页展示；每次构建自动刷新 -->
+  <ItemGroup>
+    <AssemblyMetadata Include="BuildTime" Value="$([System.DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss'))" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageReference Include="Serilog.Enrichers.Thread" Version="4.0.0" />

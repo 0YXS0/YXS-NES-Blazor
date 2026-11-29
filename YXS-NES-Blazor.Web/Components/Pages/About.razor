@@ -21,12 +21,14 @@
                     </div>
                     <p class="about-tagline">网页版 NES / 红白机 模拟器</p>
                     <div class="about-version">
-                        <span class="about-version-badge">版本 1.0.0</span>
+                        <span class="about-version-badge">版本 @BuildInfo.Version</span>
                         <span class="about-version-sep">|</span>
-                        <span class="about-version-badge">Build @DateTime.Now.ToString("yyyy-MM-dd")</span>
+                        <span class="about-version-badge" title="构建时间（构建机本地时间）">构建 @BuildInfo.BuildTime</span>
                     </div>
                 </header>
 
+                @* === 左右双列：左 = 项目介绍，右 = 技术栈 === *@
+                <div class="about-columns">
                 @* === 项目介绍 — 卡带风格卡片 === *@
                 <section class="about-section">
                     <div class="about-cartridge">
@@ -94,6 +96,7 @@
                         </div>
                     </div>
                 </section>
+                </div>
 
                 @* === 底部信息 === *@
                 <footer class="about-footer">

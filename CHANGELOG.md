@@ -14,6 +14,7 @@ All notable changes to this project are documented here.
 - SRAM 存档隔离、FDS BIOS 大小写兼容（Linux）、Cookie 签名安全重构
 
 ### 新增 / Added
+- 关于页左右双列布局（≤960px 单列），展示应用版本与精确到秒的构建时间
 - VS 2026 一键发布到 Linux 服务器：`DeployToServer` 发布配置 + SSH 部署脚本（保留 `data/`、健康检查、自动回滚）
 - 后台权限与管理系统（用户/ROM/日志管理页面）
 - ROM 管理增强：浏览器上传、SHA-256 去重、使用计数追踪、PendingDelete 机制
@@ -23,6 +24,7 @@ All notable changes to this project are documented here.
 - NES ROM 自动扫描与去重导入
 
 ### 变更 / Changed
+- 版本号统一由 `Directory.Build.props` 管理（「关于」页与页脚同源），每次发布必须递增
 - 移除 ROM 源路径与 FSW 机制
 - 统一通知弹窗样式（NES CRT 风格 NotificationToast + ConfirmDialog）
 - 移除聊天室功能

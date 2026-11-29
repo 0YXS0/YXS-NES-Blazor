@@ -1,0 +1,13 @@
+<Project>
+
+  <!--
+    解决方案级公共属性。
+
+    Version 是应用版本的唯一来源：「关于」页与程序集版本都从这里读取。
+    每次发布前必须递增（语义化版本），发布流程见 Doc/部署指南.md「发布前检查」。
+  -->
+  <PropertyGroup>
+    <Version>1.1.0</Version>
+  </PropertyGroup>
+
+</Project>

@@ -2584,7 +2584,7 @@ h1:focus { outline: none; }
    ============================================ */
 
 .about-page {
-    max-width: 720px;
+    max-width: 1080px;
     margin: 0 auto;
     padding: 2rem 1.5rem 3rem;
     color: var(--nes-cream-muted);
@@ -2748,6 +2748,27 @@ h1:focus { outline: none; }
 .about-version-sep {
     color: #2a2a2a;
     font-size: 0.75rem;
+}
+
+/* ——— 左右双列内容（桌面端） ——— */
+.about-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+    margin-bottom: 1.5rem;
+}
+
+/* 双列内各区块由网格控制间距，不再单独留底部间距 */
+.about-columns > .about-section {
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+/* 右列宽度有限：技术栈由三列改为纵向堆叠 */
+.about-columns .about-tech-grid {
+    grid-template-columns: 1fr;
+    gap: 0.6rem;
 }
 
 /* ——— 内容区 ——— */
@@ -2978,6 +2999,14 @@ h1:focus { outline: none; }
 }
 
 /* ——— 响应式 ——— */
+/* 中等屏幕：左右双列改为单列 */
+@media (max-width: 960px) {
+    .about-columns {
+        grid-template-columns: 1fr;
+        gap: 0.75rem;
+    }
+}
+
 @media (max-width: 768px) {
     .about-page {
         padding: 1rem 0.75rem 2rem;
