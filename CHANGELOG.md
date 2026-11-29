@@ -9,6 +9,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-29
+
 ### 安全 / Security
 - 增强输入校验与安全性防护，提升系统健壮性
 - SRAM 存档隔离、FDS BIOS 大小写兼容（Linux）、Cookie 签名安全重构
@@ -48,6 +50,7 @@ All notable changes to this project are documented here.
 - ROM 切换时的使用计数泄漏
 - Blazor Server LogContext.PushProperty 异步上下文不可靠问题
 - ROM 列表（单机与联机）在进入页面、切换 ROM、切换标签后自动滚动到当前选中项
+- Hub 集成测试随机端口冲突导致的偶发失败（改用系统分配端口）
 
 ### 测试 / Testing
 - xUnit 测试套件扩展至 615 项
