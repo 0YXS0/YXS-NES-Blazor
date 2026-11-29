@@ -9,6 +9,9 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### 修复 / Fixed
+- 部署脚本可能选中过期 `..\Publish` 导致发布旧版本；`dotnet publish -p:YXSDeployWhatIf=true` 预检可能触发真实部署（现改为跳过部署 Target，预检改用脚本直调）
+
 ## [1.1.0] - 2026-11-29
 
 ### 安全 / Security
