@@ -6,7 +6,7 @@ namespace YXS_NES_Blazor.Tests.Persistence;
 
 /// <summary>
 /// 对应《测试与验收策略》v3.0 §11：持久化扩展。
-/// 补充 MigrateRoomSavesToUser、ExportSlot/ImportSlot、meta.json 恢复。
+/// 补充 ExportSlot/ImportSlot、meta.json 恢复。
 /// </summary>
 public sealed class SaveStateServiceExtendedTests : IDisposable
 {
@@ -19,7 +19,6 @@ public sealed class SaveStateServiceExtendedTests : IDisposable
         var env = new FakeWebHostEnvironment(_tempRoot);
         Directory.CreateDirectory(Path.Combine(_tempRoot, "data", "state"));
         Directory.CreateDirectory(Path.Combine(_tempRoot, "data", "save"));
-        Directory.CreateDirectory(Path.Combine(_tempRoot, "data", "rooms"));
         _svc = new SaveStateService(NullLogger<SaveStateService>.Instance, env);
     }
 
@@ -46,33 +45,6 @@ public sealed class SaveStateServiceExtendedTests : IDisposable
         var imported = _svc.LoadFromSlot("UserX", "rom-exp", 7);
         Assert.NotNull(imported);
         Assert.Equal(data, imported);
-    }
-
-    // === MigrateRoomSavesToUser ===
-
-    [Fact]
-    public void MigrateRoomSavesToUser_CopiesStateToUserSlot()
-    {
-        // 创建房间状态文件
-        var roomStateDir = Path.Combine(_tempRoot, "data", "rooms", "room-99", "state", "rom-m");
-        Directory.CreateDirectory(roomStateDir);
-        File.WriteAllText(Path.Combine(roomStateDir, "state.vns"), "room state data");
-
-        _svc.MigrateRoomSavesToUser("room-99", "rom-m", "TargetUser");
-
-        // 验证已迁移到用户存档 slot 9
-        var loaded = _svc.LoadFromSlot("TargetUser", "rom-m", 9);
-        Assert.NotNull(loaded);
-
-        // 验证原房间目录已删除
-        Assert.False(Directory.Exists(roomStateDir));
-    }
-
-    [Fact]
-    public void MigrateRoomSavesToUser_NoRoomState_NoException()
-    {
-        // 不存在的房间状态目录 → 不应抛异常
-        _svc.MigrateRoomSavesToUser("ghost-room", "rom-x", "UserZ");
     }
 
     // === meta.json 损坏恢复 ===

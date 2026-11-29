@@ -108,6 +108,32 @@ public sealed class SaveStateServiceTests : IDisposable
         Assert.Contains(slots, s => s.SlotIndex == 3);
     }
 
+    /// <summary>
+    /// 联机房间直接使用房主存档：不同用户在同一 ROM、同一槽位互不可见、互不覆盖。
+    /// 「非房主操作不会污染房主存档」的底层保障。
+    /// </summary>
+    [Fact]
+    public void GetSlotsForRom_IsolatesUsers()
+    {
+        _svc.SaveToSlot("UserA", "rom-shared", 0, [0xAA], gameName: "Host Game");
+
+        // 另一个用户看不到 UserA 的槽位
+        Assert.Empty(_svc.GetSlotsForRom("UserB", "rom-shared"));
+
+        // 同槽位写入不覆盖 UserA
+        _svc.SaveToSlot("UserB", "rom-shared", 0, [0xBB], gameName: "Guest Game");
+
+        Assert.Equal(new byte[] { 0xAA }, _svc.LoadFromSlot("UserA", "rom-shared", 0));
+        Assert.Equal(new byte[] { 0xBB }, _svc.LoadFromSlot("UserB", "rom-shared", 0));
+
+        var slotsA = _svc.GetSlotsForRom("UserA", "rom-shared");
+        var slotsB = _svc.GetSlotsForRom("UserB", "rom-shared");
+        Assert.Single(slotsA);
+        Assert.Single(slotsB);
+        Assert.Equal("Host Game", slotsA[0].GameName);
+        Assert.Equal("Guest Game", slotsB[0].GameName);
+    }
+
     // === SRAM ===
 
     [Fact]

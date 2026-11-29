@@ -122,6 +122,7 @@ internal sealed class GameRoom : IAsyncDisposable
             GameName = null,  // 由 RoomService.UpdateSnapshot 通过 RomStorage 解析真实游戏名
             RomId = RomId,
             HostParticipantId = HostParticipantId,
+            HostUserName = HostUserName,
             State = State,
             Slots = slots,
             CreatedAt = CreatedAt,

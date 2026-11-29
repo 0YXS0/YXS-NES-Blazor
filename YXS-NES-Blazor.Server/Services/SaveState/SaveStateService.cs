@@ -16,7 +16,6 @@ public class SaveStateService : ISaveStateService
     private readonly ILogger<SaveStateService> _logger;
     private readonly string _stateDir;
     private readonly string _saveDir;
-    private readonly IWebHostEnvironment _env;
 
     /// <summary>
     /// 槽位元数据缓存（key = "{userName}|{romId}" → 槽位列表），应用运行期间的内存镜像。
@@ -34,7 +33,6 @@ public class SaveStateService : ISaveStateService
     public SaveStateService(ILogger<SaveStateService> logger, IWebHostEnvironment env)
     {
         _logger = logger;
-        _env = env;
         _stateDir = Path.Combine(env.ContentRootPath, "data", "state");
         _saveDir = Path.Combine(env.ContentRootPath, "data", "save");
     }
@@ -415,102 +413,6 @@ public class SaveStateService : ISaveStateService
         }
     }
 
-    // === 联机房间存档 ===
-
-    /// <inheritdoc />
-    public void SaveRoomState(string roomId, string romId, byte[] stateData)
-    {
-        var roomDir = GetRoomStateDir(roomId, romId);
-        EnsureDirectoryExists(roomDir);
-        var filePath = Path.Combine(roomDir, "state.vns");
-
-        try
-        {
-            AtomicFileWriter.WriteAllBytes(filePath, stateData);
-            _logger.LogDebug("房间存档已保存：Room={RoomId}, RomId={RomId}（{Size} 字节）",
-                roomId, romId, stateData.Length);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "房间存档保存失败：Room={RoomId}", roomId);
-        }
-    }
-
-    /// <inheritdoc />
-    public byte[]? LoadRoomState(string roomId, string romId)
-    {
-        var filePath = Path.Combine(GetRoomStateDir(roomId, romId), "state.vns");
-        if (!File.Exists(filePath))
-            return null;
-
-        try
-        {
-            var data = File.ReadAllBytes(filePath);
-            _logger.LogDebug("房间存档已加载：Room={RoomId}（{Size} 字节）", roomId, data.Length);
-            return data;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "房间存档加载失败：Room={RoomId}", roomId);
-            return null;
-        }
-    }
-
-    /// <inheritdoc />
-    public void DeleteRoomState(string roomId)
-    {
-        var roomDir = GetRoomDir(roomId);
-        if (!Directory.Exists(roomDir))
-            return;
-
-        try
-        {
-            Directory.Delete(roomDir, recursive: true);
-            _logger.LogInformation("房间存档目录已删除：Room={RoomId}", roomId);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "删除房间存档目录失败：Room={RoomId}", roomId);
-        }
-    }
-
-    /// <inheritdoc />
-    public void MigrateRoomSavesToUser(string roomId, string romId, string userName)
-    {
-        var roomStateDir = GetRoomStateDir(roomId, romId);
-        if (!Directory.Exists(roomStateDir))
-        {
-            _logger.LogDebug("无房间存档需要迁移：Room={RoomId}", roomId);
-            return;
-        }
-
-        try
-        {
-            var userStateDir = GetStateRomDir(userName, romId);
-            EnsureDirectoryExists(userStateDir);
-
-            // 将房间存档文件复制到用户目录（找到空闲槽位）
-            var roomStatePath = Path.Combine(roomStateDir, "state.vns");
-            if (!File.Exists(roomStatePath))
-                return;
-
-            // 使用槽位 9（自动存档槽位）作为迁移目标，避免覆盖手动存档
-            var destPath = Path.Combine(userStateDir, "slot_9.vns");
-            File.Copy(roomStatePath, destPath, overwrite: true);
-
-            _logger.LogInformation(
-                "房间存档已迁移至用户：Room={RoomId} → User={UserName}/{RomId} Slot#9",
-                roomId, userName, romId);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "迁移房间存档失败：Room={RoomId} → User={UserName}", roomId, userName);
-        }
-
-        // 迁移后清理房间存档
-        DeleteRoomState(roomId);
-    }
-
     // === 用户数据清理 ===
 
     public void DeleteUserStates(string userName)
@@ -548,15 +450,6 @@ public class SaveStateService : ISaveStateService
             }
         }
     }
-
-    // === 房间路径 ===
-
-    private string GetRoomDir(string roomId)
-        => SafeStoragePath.CombineUnderRoot(
-            Path.Combine(_env.ContentRootPath, "data", "rooms"), roomId);
-
-    private string GetRoomStateDir(string roomId, string romId)
-        => SafeStoragePath.CombineUnderRoot(GetRoomDir(roomId), "state", romId);
 
     // === 工具方法 ===
 

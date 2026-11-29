@@ -5,7 +5,6 @@ using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Security;
 using YXS_NES_Blazor.Server.Services.Room;
-using YXS_NES_Blazor.Server.Services.SaveState;
 
 namespace YXS_NES_Blazor.Server.Hubs;
 
@@ -14,16 +13,13 @@ namespace YXS_NES_Blazor.Server.Hubs;
 public sealed class MultiplayerHub : Hub<IMultiplayerClient>
 {
     private readonly IRoomService _roomService;
-    private readonly ISaveStateService _saveStateService;
     private readonly Serilog.ILogger _logger;
 
     public MultiplayerHub(
         IRoomService roomService,
-        ISaveStateService saveStateService,
         ILogger<MultiplayerHub> logger)
     {
         _roomService = roomService;
-        _saveStateService = saveStateService;
         _logger = Serilog.Log.Logger
             .ForContext("SourceContext", typeof(MultiplayerHub).FullName!)
             .ForContext("LogCategory", "Multiplayer");
@@ -100,27 +96,8 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
             ?? throw new HubException("房间不存在");
         if (string.IsNullOrWhiteSpace(room.RomId)) return null;
 
-        var data = await _roomService.GetRoomSaveStateAsync(actor, Context.ConnectionAborted);
-        if (data is not null)
-            _saveStateService.SaveRoomState(roomId, room.RomId, data);
-        return data;
-    }
-
-    public async Task LoadSaveState(int slot)
-    {
-        ValidateSlot(slot);
-        var actor = GetActor();
-        var roomId = _roomService.FindRoomIdByConnection(Context.ConnectionId)
-            ?? throw new HubException("当前连接不在房间中");
-        var room = await _roomService.GetRoomInfoAsync(roomId, actor, Context.ConnectionAborted)
-            ?? throw new HubException("房间不存在");
-        if (string.IsNullOrWhiteSpace(room.RomId))
-            throw new HubException("房间尚未选择 ROM");
-
-        var data = _saveStateService.LoadRoomState(roomId, room.RomId)
-            ?? throw new HubException($"槽位 {slot} 没有房间存档数据");
-        await _roomService.LoadRoomSaveStateAsync(actor, data, Context.ConnectionAborted);
-        await Clients.Group(GroupName(roomId)).GameReset();
+        // 联机存档不再落房间私有目录：房主客户端把返回的状态写入房主用户存档目录。
+        return await _roomService.GetRoomSaveStateAsync(actor, Context.ConnectionAborted);
     }
 
     public async Task ApplySaveState(byte[] stateData)
@@ -164,10 +141,5 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
         return role == PlayerRole.Spectator
             ? $"room_{result.Room.RoomId}_spectators"
             : $"room_{result.Room.RoomId}_players";
-    }
-
-    private static void ValidateSlot(int slot)
-    {
-        if (slot is < 0 or > 9) throw new HubException("存档槽位必须在 0-9 之间");
     }
 }

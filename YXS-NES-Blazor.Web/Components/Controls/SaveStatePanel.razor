@@ -43,21 +43,28 @@
             }
         </div>
 
+        @if (ReadOnly)
+        {
+            <p class="save-readonly-hint">仅房主可存档 / 读档 / 删除</p>
+        }
+
         <div class="save-state-footer">
-            <button class="save-footer-btn save-footer-save" @onclick="() => OnSave.InvokeAsync()"
-                    title="存档到当前槽位">
+            <button class="save-footer-btn save-footer-save"
+                    disabled="@ReadOnly"
+                    @onclick="() => OnSave.InvokeAsync()"
+                    title="@(ReadOnly ? "仅房主可存档" : "存档到当前槽位")">
                 💾存档
             </button>
             <button class="save-footer-btn save-footer-load"
-                    disabled="@(Slots.All(s => s.SlotIndex != CurrentSlot))"
+                    disabled="@(ReadOnly || Slots.All(s => s.SlotIndex != CurrentSlot))"
                     @onclick="() => OnLoad.InvokeAsync()"
-                    title="从当前槽位读档">
+                    title="@(ReadOnly ? "仅房主可读档" : "从当前槽位读档")">
                 📂读档
             </button>
             <button class="save-footer-btn save-footer-delete"
-                    disabled="@(Slots.All(s => s.SlotIndex != CurrentSlot))"
+                    disabled="@(ReadOnly || Slots.All(s => s.SlotIndex != CurrentSlot))"
                     @onclick="() => OnDelete.InvokeAsync(CurrentSlot)"
-                    title="删除存档">
+                    title="@(ReadOnly ? "仅房主可删除" : "删除存档")">
                 🗑删除
             </button>
         </div>
@@ -72,6 +79,8 @@
     [Parameter] public string RomId { get; set; } = "";
     [Parameter] public int CurrentSlot { get; set; }
     [Parameter] public List<SaveSlotInfo> Slots { get; set; } = new();
+    /// <summary>只读模式（联机非房主）：槽位可浏览，存档/读档/删除按钮禁用。</summary>
+    [Parameter] public bool ReadOnly { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnLoad { get; set; }
     [Parameter] public EventCallback<int> OnSlotChange { get; set; }

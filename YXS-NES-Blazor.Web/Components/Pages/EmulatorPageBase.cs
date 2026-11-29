@@ -79,7 +79,6 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal byte[]? _currentFrame;
     internal RomHeaderInfo? _romInfo;
     internal List<SaveSlotInfo> _saveSlots = new();
-    internal Dictionary<string, List<SaveSlotInfo>> _allSaveRomSlots = new();
 
     // ============================================================
     //  联机状态
@@ -150,6 +149,44 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     /// <summary>供布局组件调用的 UI 刷新包装（ComponentBase.StateHasChanged 为 protected）</summary>
     internal void RefreshUI() => StateHasChanged();
+
+    // ============================================================
+    //  存档归属（联机=房主，单机=当前用户）
+    // ============================================================
+
+    /// <summary>
+    /// 当前存档归属的存储身份：联机取房间快照的房主名（服务端权威，房主迁移后随之切换），
+    /// 单机取当前登录用户。为空表示快照尚未到达，此时不访问磁盘。
+    /// </summary>
+    internal string SaveOwnerName => _mode == EmulatorMode.Multiplayer
+        ? (_roomInfo?.HostUserName ?? "")
+        : UserService.CurrentUserName;
+
+    /// <summary>按当前归属重新加载槽位列表；归属为空时置空，避免 SafeStoragePath 抛异常。</summary>
+    internal void ReloadSaveSlots()
+    {
+        var owner = SaveOwnerName;
+        if (string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(_romId))
+        {
+            _saveSlots = new List<SaveSlotInfo>();
+            return;
+        }
+
+        try
+        {
+            _saveSlots = SaveStateService.GetSlotsForRom(owner, _romId);
+        }
+        catch (Exception ex)
+        {
+            // 存储标识非法或磁盘异常时保持空列表，不中断房间其余功能
+            System.Diagnostics.Debug.WriteLine($"ReloadSaveSlots failed: {ex.Message}");
+            _saveSlots = new List<SaveSlotInfo>();
+        }
+    }
+
+    /// <summary>联机模式下仅房主可执行存档写操作。</summary>
+    internal bool CanMutateSaves =>
+        _mode != EmulatorMode.Multiplayer || (_isHost && !string.IsNullOrEmpty(_romId));
 
     protected virtual string GetPageTitle()
     {
@@ -260,8 +297,9 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         ConfigService.LoadUserConfig(userName);
         if (_isRomLoaded)
             NesHost.UpdateUserContext();
-        if (_isRomLoaded && !string.IsNullOrEmpty(_lastLoadedRom))
-            LoadAllSaveSlots();
+        // 单机存档归属跟随当前用户；联机仍取房间房主（SaveOwnerName 内部区分）
+        if (_isRomLoaded)
+            ReloadSaveSlots();
     }
 
     // ============================================================
@@ -298,13 +336,11 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 }
             }
 
-            LoadAllSaveSlots();
-
             // 跨页面导航恢复：ROM 仍在 Scoped NESHostService 中存活，恢复事件订阅和服务运行
             if (_isRomLoaded && !string.IsNullOrEmpty(_lastLoadedRom))
             {
-                _saveSlots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, _lastLoadedRom);
                 _romId = _lastLoadedRom;
+                ReloadSaveSlots();
                 EnsureSinglePlayerPipeline();
                 StateHasChanged();
             }
@@ -436,6 +472,8 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 _romInfo = RomStorage.ParseRomHeader(result.Room.RomId);
             _isRomLoaded = result.Room.State is RoomState.Starting or RoomState.Playing or RoomState.Paused;
             _isPaused = result.Room.State == RoomState.Paused;
+            // 立即展示房主在该 ROM 下的既有存档（房主可操作，其余成员只读浏览）
+            ReloadSaveSlots();
             StateHasChanged();
         }
         catch (Exception ex)
@@ -541,12 +579,15 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         // RomId 变化时同步解析 ROM 信息，确保游戏名称在标题栏/ControlBar 中正确显示
         if (romIdChanged)
             _romInfo = RomStorage.ParseRomHeader(info.RomId!);
+        // 每次房间快照都刷新：房主保存/删除后访客可于下一次广播（约 ≤5s）看到最新槽位
+        ReloadSaveSlots();
         return InvokeAsync(StateHasChanged);
     }
 
     internal Task OnMultiplayerHostChanged(string newHostParticipantId)
     {
         _isHost = newHostParticipantId == _myParticipantId;
+        ReloadSaveSlots();
         return InvokeAsync(StateHasChanged);
     }
 
@@ -571,6 +612,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         else if (_romInfo == null && !string.IsNullOrEmpty(_romId))
             _romInfo = RomStorage.ParseRomHeader(_romId);
         _canvasReady = false;
+        ReloadSaveSlots();
         return InvokeAsync(StateHasChanged);
     }
 
@@ -691,9 +733,9 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             }
 
             _romInfo = NesHost.CurrentRomInfo;
-            _saveSlots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, romId);
             _isRomLoaded = true;
             _lastLoadedRom = romId;
+            ReloadSaveSlots();
 
             // 记录游玩历史
             try { RomStorage.AddPlayHistory(UserService.CurrentUserName, romId, 0); }
@@ -902,20 +944,12 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     //  存档
     // ============================================================
 
-    internal void LoadAllSaveSlots()
-    {
-        _allSaveRomSlots.Clear();
-        foreach (var r in RomStorage.GetRomList().Where(r => r.IsLoadable))
-        {
-            var slots = SaveStateService.GetSlotsForRom(UserService.CurrentUserName, r.RomId);
-            if (slots.Count > 0)
-                _allSaveRomSlots[r.RomId] = slots;
-        }
-    }
-
     internal async Task HandleSaveState()
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
+        if (!CanMutateSaves) return;
+        var owner = SaveOwnerName;
+        if (string.IsNullOrEmpty(owner)) return;
         try
         {
             byte[]? data;
@@ -934,13 +968,12 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                     ? await JS.InvokeAsync<byte[]?>("getCanvasRgba", "nes-canvas")
                     : NesHost.GetCurrentFramePixels();
                 string? thumb = GenerateThumbnail(frameForThumb);
-                var userName = UserService.CurrentUserName;
-                SaveStateService.SaveToSlot(userName, _romId, _currentSlot, data,
+                // 联机直接写入房主用户存档目录，与房主单机存档是同一份数据
+                SaveStateService.SaveToSlot(owner, _romId, _currentSlot, data,
                     gameName: _romInfo?.GameName ?? _romId,
                     thumbnailBase64: thumb,
                     frameCount: _mode == EmulatorMode.Multiplayer ? 0 : NesHost.FrameCount);
-                _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
-                LoadAllSaveSlots();
+                ReloadSaveSlots();
                 await InvokeAsync(StateHasChanged);
             }
         }
@@ -975,19 +1008,26 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal async Task HandleLoadState()
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
+        if (!CanMutateSaves) return;
+        var owner = SaveOwnerName;
+        if (string.IsNullOrEmpty(owner)) return;
         try
         {
-            var data = SaveStateService.LoadFromSlot(UserService.CurrentUserName, _romId, _currentSlot);
-            if (data != null)
+            // 读档源 = 房主该槽位存档（联机）或当前用户存档（单机）
+            var data = SaveStateService.LoadFromSlot(owner, _romId, _currentSlot);
+            if (data == null)
             {
-                if (_mode == EmulatorMode.Multiplayer)
-                {
-                    await Multiplayer.ApplySaveStateAsync(data);
-                }
-                else
-                {
-                    NesHost.LoadSaveState(data);
-                }
+                Toast.Show($"槽位 {_currentSlot} 没有存档", NotificationType.Warning);
+                return;
+            }
+
+            if (_mode == EmulatorMode.Multiplayer)
+            {
+                await Multiplayer.ApplySaveStateAsync(data);
+            }
+            else
+            {
+                NesHost.LoadSaveState(data);
             }
         }
         catch (Exception ex)
@@ -999,12 +1039,13 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal async Task HandleDeleteSlot(int slotIndex)
     {
         if (!_isRomLoaded || string.IsNullOrEmpty(_romId)) return;
+        if (!CanMutateSaves) return;
+        var owner = SaveOwnerName;
+        if (string.IsNullOrEmpty(owner)) return;
         try
         {
-            var userName = UserService.CurrentUserName;
-            SaveStateService.DeleteSlot(userName, _romId, slotIndex);
-            _saveSlots = SaveStateService.GetSlotsForRom(userName, _romId);
-            LoadAllSaveSlots();
+            SaveStateService.DeleteSlot(owner, _romId, slotIndex);
+            ReloadSaveSlots();
             await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex)

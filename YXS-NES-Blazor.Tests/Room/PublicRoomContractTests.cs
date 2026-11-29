@@ -128,6 +128,7 @@ public sealed class PublicRoomContractTests
         GameName = "Super Game",
         RomId = "rom-42",
         HostParticipantId = "host-p1",
+        HostUserName = "host-user",
         State = RoomState.Playing,
         CreatedAt = FixedUtc,
         Version = 7,
@@ -157,6 +158,7 @@ public sealed class PublicRoomContractTests
         Assert.Equal(expected.GameName, actual.GameName);
         Assert.Equal(expected.RomId, actual.RomId);
         Assert.Equal(expected.HostParticipantId, actual.HostParticipantId);
+        Assert.Equal(expected.HostUserName, actual.HostUserName);
         Assert.Equal(expected.State, actual.State);
         Assert.Equal(expected.CreatedAt, actual.CreatedAt);
         Assert.Equal(expected.Version, actual.Version);

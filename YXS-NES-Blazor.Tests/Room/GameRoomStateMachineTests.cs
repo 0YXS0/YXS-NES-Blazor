@@ -76,6 +76,8 @@ public sealed class GameRoomStateMachineTests
         var room = CreateRoom();
         var snapshot = room.CreateSnapshot();
         Assert.Equal("host-1", snapshot.HostParticipantId);
+        // 存档归属依赖快照中的房主存储身份
+        Assert.Equal("HostUser", snapshot.HostUserName);
     }
 
     [Fact]

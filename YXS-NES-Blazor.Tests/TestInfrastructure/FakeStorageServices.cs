@@ -240,14 +240,6 @@ internal sealed class FakeSaveStateService : ISaveStateService
 
     public void MigrateFromFlatFormat() { }
 
-    public void SaveRoomState(string roomId, string romId, byte[] stateData) { }
-
-    public byte[]? LoadRoomState(string roomId, string romId) => null;
-
-    public void DeleteRoomState(string roomId) { }
-
-    public void MigrateRoomSavesToUser(string roomId, string romId, string userName) { }
-
     public void DeleteUserStates(string userName) => DeletedUserStates.Enqueue(userName);
 
     public void DeleteUserSram(string userName) => DeletedUserSrams.Enqueue(userName);

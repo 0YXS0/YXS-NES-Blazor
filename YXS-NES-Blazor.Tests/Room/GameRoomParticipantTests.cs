@@ -147,10 +147,12 @@ public sealed class GameRoomParticipantTests
         await room.EnqueueAsync(() =>
         {
             room.HostParticipantId = "promoted-guest";
+            room.HostUserName = "promoted-user"; // 房主迁移同时更新存档归属
         }, cts.Token);
 
         var snapshot = room.CreateSnapshot();
         Assert.Equal("promoted-guest", snapshot.HostParticipantId);
+        Assert.Equal("promoted-user", snapshot.HostUserName);
     }
 
     // === ReconnectToken 已由 GameRoomActorTests 覆盖，此处补充过期逻辑 ===

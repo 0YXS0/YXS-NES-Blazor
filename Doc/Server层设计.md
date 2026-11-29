@@ -1,6 +1,6 @@
 # YXS-NES-Blazor Server 层设计
 
-> 文档版本：v3.0（2026-07-15）
+> 文档版本：v3.0（2026-11-29）
 > 文档职责：Server 模块、服务契约、并发、生命周期和错误边界
 > 实现项目：`YXS-NES-Blazor.Server`
 
@@ -23,7 +23,7 @@
 | `Services/Background/` | 帧、音频、输入和自动存档后台服务 |
 | `Services/Room/` | 房间注册表、Actor、状态机、联机帧循环 |
 | `Services/RomStorage/` | ROM 文件、元数据、收藏和历史 |
-| `Services/SaveState/` | 即时存档、SRAM、磁盘差分及房间存档 |
+| `Services/SaveState/` | 即时存档、SRAM、磁盘差分（联机存档直接使用房主用户存档） |
 | `Services/Configuration/` | 全局与用户配置加载和保存 |
 | `Services/User/` | 用户资料、登录、PIN 和设备关联 |
 | `Hubs/` | 单机与联机 SignalR 传输适配器 |

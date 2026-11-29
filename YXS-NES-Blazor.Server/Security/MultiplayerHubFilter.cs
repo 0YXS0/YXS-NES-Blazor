@@ -54,7 +54,6 @@ public sealed class MultiplayerHubFilter : IHubFilter
         "ReportLatency" => (30, TimeSpan.FromMinutes(1)),
         "GetRoomList" => (30, TimeSpan.FromMinutes(1)),
         "GetRoomInfo" => (20, TimeSpan.FromMinutes(1)),
-        "LoadSaveState" => (10, TimeSpan.FromMinutes(1)),
         "ChangeGame" => (10, TimeSpan.FromMinutes(1)),
         "StartGame" or "PauseGame" or "ResumeGame" or "ResetGame" => (10, TimeSpan.FromMinutes(1)),
         "KickPlayer" or "PromoteSpectator" or "DemotePlayer" or "ReassignSlot" => (10, TimeSpan.FromMinutes(1)),

@@ -10,21 +10,20 @@
                     @onclick="() => _activeTab = RomTab">
                 📁 ROM 列表
             </button>
-            @if (IsHost)
-            {
-                <button class="nes-tab @(_activeTab == SaveTab ? "active" : "")"
-                        @onclick="() => _activeTab = SaveTab">
-                    💾 存档
-                </button>
-            }
+            <button class="nes-tab @(_activeTab == SaveTab ? "active" : "")"
+                    @onclick="() => _activeTab = SaveTab">
+                💾 存档
+            </button>
         </div>
 
         <div class="right-panel-content">
-            @if (_activeTab == SaveTab && IsHost)
+            @if (_activeTab == SaveTab)
             {
+                @* 存档面板直接展示房主槽位；非房主只读（操作按钮禁用） *@
                 <SaveStatePanel RomId="@RomId"
                                 CurrentSlot="@CurrentSlot"
                                 Slots="@SaveSlots"
+                                ReadOnly="@(!IsHost)"
                                 OnSave="OnSave"
                                 OnLoad="OnLoad"
                                 OnSlotChange="OnSlotChange"

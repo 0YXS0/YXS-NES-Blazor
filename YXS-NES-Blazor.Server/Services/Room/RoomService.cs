@@ -8,7 +8,6 @@ using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Services.RomStorage;
-using YXS_NES_Blazor.Server.Services.SaveState;
 using YXS_NES_Blazor.Server.Logging;
 
 namespace YXS_NES_Blazor.Server.Services.Room;
@@ -38,7 +37,6 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly IHubContext<MultiplayerHub, IMultiplayerClient> _hubContext;
     private readonly INESInstanceManager _nesInstanceManager;
-    private readonly ISaveStateService _saveStateService;
     private readonly IRomStorageService _romStorage;
     private readonly ILogger<RoomService> _logger;
     private Task? _cleanupTask;
@@ -52,13 +50,11 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     public RoomService(
         IHubContext<MultiplayerHub, IMultiplayerClient> hubContext,
         INESInstanceManager nesInstanceManager,
-        ISaveStateService saveStateService,
         IRomStorageService romStorage,
         ILogger<RoomService> logger)
     {
         _hubContext = hubContext;
         _nesInstanceManager = nesInstanceManager;
-        _saveStateService = saveStateService;
         _romStorage = romStorage;
         _logger = logger;
     }
@@ -783,8 +779,6 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 throw new InvalidOperationException("当前房间状态不能更换游戏");
 
             await StopFramePipelinesAsync(room);
-            if (room.Runner is not null && !string.IsNullOrWhiteSpace(room.RomId))
-                _saveStateService.MigrateRoomSavesToUser(room.RoomId, room.RomId, room.HostStorageKey);
             _nesInstanceManager.Destroy(room.RoomId);
             room.Runner = null;
             room.RomId = romId;
@@ -1053,8 +1047,6 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 room.ClosingAt = DateTime.UtcNow;
                 room.Version++;
                 await StopFramePipelinesAsync(room);
-                if (room.Runner is not null && !string.IsNullOrWhiteSpace(room.RomId))
-                    _saveStateService.MigrateRoomSavesToUser(room.RoomId, room.RomId, room.HostStorageKey);
                 _nesInstanceManager.Destroy(room.RoomId);
                 room.Runner = null;
                 room.State = RoomState.Closed;
@@ -1192,6 +1184,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         GameName = source.GameName,
         RomId = source.RomId,
         HostParticipantId = source.HostParticipantId,
+        HostUserName = source.HostUserName,
         State = source.State,
         CreatedAt = source.CreatedAt,
         Version = source.Version,

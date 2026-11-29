@@ -30,6 +30,11 @@ All notable changes to this project are documented here.
 - 用户系统重构：多设备隔离、PBKDF2 PIN 认证、Cookie 自动登录
 - 联机房间 Actor 架构重构（命令队列串行化）
 - 移动端虚拟手柄与双模式布局（竖屏/横屏）
+- 联机房间存档改为直接使用房主存档：房主可存档/读档/删除，其他成员只读浏览；移除房间私有存档与关闭迁移
+
+### 移除 / Removed
+- 删除 `CLAUDE.md` 项目指引文件
+- 移除未实现的 `/health/live`、`/health/ready` 设计章节（`运维与可观测性设计` §7、`测试与验收策略` §17.1）及相应文档引用
 
 ### 修复 / Fixed
 - 提升模拟器准确性：PPU 裁剪、ISB 指令周期、NTSC 奇帧、APU PAL 支持等 18 项 C++ 移植缺陷
@@ -40,7 +45,7 @@ All notable changes to this project are documented here.
 - Blazor Server LogContext.PushProperty 异步上下文不可靠问题
 
 ### 测试 / Testing
-- xUnit 测试套件扩展至 616 项
+- xUnit 测试套件扩展至 615 项
 - Hub 集成测试（Kestrel 最小宿主）
 - Fake 服务体系（FakeSupporter/FakeNesHostService/FakeRoomService 等）
 - ManualTimeProvider + CountingSignal 测试基础设施

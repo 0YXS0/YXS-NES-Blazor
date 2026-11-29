@@ -73,7 +73,7 @@ dotnet test                                  # 运行所有测试
 | C++ fall-through | switch case 有意贯穿，C# 中不应加 `break` |
 | 存档数据遗漏 | 需保存 PPU 内部状态（loopy_y/shift 等） |
 
-详见 [CLAUDE.md](CLAUDE.md) §"C++ 移植常见错误模式"。
+移植对照以 [AxibugEmuOnline](https://github.com/Sin365/AxibugEmuOnline) 原始 C++ 实现为准。
 
 ## 测试 / Testing
 
