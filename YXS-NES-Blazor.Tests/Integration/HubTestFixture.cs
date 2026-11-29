@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,18 +20,21 @@ namespace YXS_NES_Blazor.Tests.Integration;
 
 /// <summary>
 /// §10 Hub 集成测试夹具。用 Host.CreateDefaultBuilder 构建最小 Kestrel 宿主，
-/// 注入 FakeMultiplayerTicketService + FakeRoomService，随机端口防冲突。
+/// 注入 FakeMultiplayerTicketService + FakeRoomService。
+/// 监听端口使用 0（由操作系统分配），启动后从 <see cref="IServerAddressesFeature"/>
+/// 回读实际地址，避免多个夹具并行时随机端口撞车（address already in use）。
 /// </summary>
 public sealed class HubTestFixture : IAsyncDisposable
 {
     private readonly IHost _host;
-    private readonly int _port;
     private readonly FakeRoomService _fakeRoom = new();
     private readonly FakeMultiplayerTicketService _fakeTicket = new();
 
+    /// <summary>宿主启动后回填的实际监听地址；为空表示尚未启动。</summary>
+    private string _url = "";
+
     public HubTestFixture()
     {
-        _port = 5000 + Math.Abs(Guid.NewGuid().GetHashCode()) % 1000;
         var tempRoot = Path.Combine(Path.GetTempPath(), "yxs-hub-test-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(tempRoot);
 
@@ -38,7 +43,8 @@ public sealed class HubTestFixture : IAsyncDisposable
             .ConfigureWebHost(web =>
             {
                 web.UseKestrel();
-                web.UseUrls($"http://127.0.0.1:{_port}");
+                // 端口 0 = 交给操作系统分配，启动后从 IServerAddressesFeature 回读
+                web.UseUrls("http://127.0.0.1:0");
                 web.UseContentRoot(tempRoot);
                 web.ConfigureServices(services =>
                 {
@@ -84,10 +90,27 @@ public sealed class HubTestFixture : IAsyncDisposable
             .Build();
     }
 
-    public string Url => $"http://127.0.0.1:{_port}";
+    /// <summary>宿主实际监听地址；未启动时访问会抛错，避免拿到无效 URL。</summary>
+    public string Url => string.IsNullOrEmpty(_url)
+        ? throw new InvalidOperationException("请先 await StartAsync()，再使用 Url / CreateConnection()。")
+        : _url;
+
     public FakeRoomService RoomService => _fakeRoom;
 
-    public async Task StartAsync() => await _host.StartAsync();
+    /// <summary>启动宿主并从 <see cref="IServerAddressesFeature"/> 解析实际监听端口（幂等）。</summary>
+    public async Task StartAsync()
+    {
+        if (!string.IsNullOrEmpty(_url)) return;
+
+        await _host.StartAsync();
+
+        var addresses = _host.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()?.Addresses;
+        var address = addresses?.FirstOrDefault()
+            ?? throw new InvalidOperationException("测试宿主未报告监听地址。");
+
+        _url = address.TrimEnd('/');
+    }
 
     /// <summary>
     /// 创建已认证的 SignalR 客户端连接。

@@ -13,7 +13,7 @@
 set -u
 
 TYPES='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
-SCOPES='core|server|web|tests|docs|ci|deploy|room|emulator|save|audio|input|auth|rom|ui'
+SCOPES='core|server|web|tests|docs|ci|deploy|room|emulator|save|audio|input|auth|rom|ui|release'
 DOC_PATH='Doc/分支与提交规范.md'
 
 usage() {
