@@ -9,6 +9,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-11-29
+
+### 修复 / Fixed
+- 发布 Target 参数引用错误：`PublishUrl`/`PublishDir` 以反斜杠结尾时 `\"` 被当作转义引号，导致 VS 一键发布报 `No publish output found`（改用 `-Command "& '脚本' ..."` 形式）
+
 ## [1.1.1] - 2026-11-29
 
 ### 修复 / Fixed
