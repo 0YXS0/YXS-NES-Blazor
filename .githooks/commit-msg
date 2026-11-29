@@ -1,0 +1,5 @@
+#!/bin/sh
+# 提交信息格式校验钩子。
+# 启用：git config core.hooksPath .githooks （或 pwsh scripts/install-git-hooks.ps1）
+root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+exec "$root/scripts/validate-commit-msg.sh" "$1"

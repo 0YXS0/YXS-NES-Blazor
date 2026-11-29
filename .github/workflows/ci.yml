@@ -1,13 +1,14 @@
 # YXS-NES-Blazor CI
-# Push/PR → build + test + coverage
+# push（master/develop/test/release/*/hotfix/*）与 PR（→ master/develop）：
+#   构建 + 测试 + 覆盖率 + 提交信息规范校验
 
 name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, develop, test, 'release/**', 'hotfix/**']
   pull_request:
-    branches: [master]
+    branches: [master, develop]
   workflow_dispatch:
 
 jobs:
@@ -53,3 +54,48 @@ jobs:
           name: coverage-report
           path: TestResults/**/coverage.*
           retention-days: 7
+
+  # 提交信息规范：校验 PR 标题与区间内每个非合并提交
+  commit-convention:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch base branch
+        run: git fetch origin "${{ github.base_ref }}" --depth=1
+
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bash scripts/validate-commit-msg.sh --message "$PR_TITLE"
+
+      - name: Validate commits in PR
+        run: bash scripts/validate-commit-msg.sh --range "origin/${{ github.base_ref }}..HEAD"
+
+      # 分支流向只提示不阻断，避免单人流程被卡死
+      - name: Branch flow advisory
+        continue-on-error: true
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -u
+          case "$BASE_REF" in
+            master)
+              case "$HEAD_REF" in
+                release/*|hotfix/*) echo "✓ $HEAD_REF → master" ;;
+                *) echo "::warning::分支流向提示：$HEAD_REF → master，规范要求来自 release/* 或 hotfix/*" ;;
+              esac
+              ;;
+            develop)
+              case "$HEAD_REF" in
+                feature/*|hotfix/*|release/*) echo "✓ $HEAD_REF → develop" ;;
+                *) echo "::warning::分支流向提示：$HEAD_REF → develop，规范要求来自 feature/*、hotfix/* 或 release/*" ;;
+              esac
+              ;;
+          esac

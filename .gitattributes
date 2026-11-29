@@ -66,3 +66,8 @@
 # Deployment scripts run on Linux; always check out with LF line endings.
 ###############################################################################
 *.sh text eol=lf
+
+###############################################################################
+# Git hooks must keep LF so they can run on Linux and in CI.
+###############################################################################
+.githooks/** text eol=lf

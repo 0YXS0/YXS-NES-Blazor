@@ -22,7 +22,7 @@ YXS-NES-Blazor/
 │   ├── Components/Pages/     # 8 个路由页面
 │   ├── Components/Controls/  # 20+ 控件
 │   └── wwwroot/              # JS/CSS/字体
-└── YXS-NES-Blazor.Tests/     # xUnit 测试（616 项）
+└── YXS-NES-Blazor.Tests/     # xUnit 测试（615 项）
 ```
 
 ## 开发流程 / Development Workflow
@@ -41,17 +41,44 @@ dotnet run --project YXS-NES-Blazor.Web     # http://localhost:5279
 dotnet test                                  # 运行所有测试
 ```
 
+### 分支模型与提交规范 / Branches & Commits
+
+`master` 为生产主分支；日常开发从 `develop` 切 `feature/*`。完整模型、命令与发布流程见 [Doc/分支与提交规范.md](Doc/分支与提交规范.md)。
+
+| 分支 | 用途 | 来源 | 合并去向 |
+|---|---|---|---|
+| `master` | 生产主分支，等同线上版本 | `release/*`、`hotfix/*` | 只进不出 |
+| `develop` | 开发主干，始终可运行 | `feature/*`、`hotfix/*` | `test` |
+| `feature/*` | 单需求 / 单模块开发 | `develop` | `develop` |
+| `test` | 提测 | `develop` | `release/*` |
+| `release/*` | 预发布 UAT，只修 bug | `test`、`hotfix/*` | 先 `master`，再回合 `develop` |
+| `hotfix/*` | 线上紧急修复 | `master` | `master` + `develop` |
+
+提交信息格式：`<type>(<scope>): <subject>`
+
+- `type`：`feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci` `chore` `revert`
+- `scope`：可选，白名单见规范文档
+- `subject`：中文简述，不以句号结尾
+- 示例：`feat(web): 关于页改为左右双列`
+
+启用本地校验（每个克隆一次）：
+
+```bash
+git config core.hooksPath .githooks
+# 或
+pwsh scripts/install-git-hooks.ps1
+```
+
 ### 提交 PR 的步骤 / PR Workflow
 
-1. **Fork** 本仓库
-2. 创建功能分支：`git checkout -b feature/my-feature`
-3. 编写代码，确保：
+1. 从 `develop` 切出功能分支：`git switch -c feature/my-feature develop`
+2. 编写代码，确保：
    - 代码风格与周围代码一致
    - 新增功能有对应的测试覆盖
    - 所有测试通过：`dotnet test`
-4. 提交变更：`git commit -m "描述你的变更"`
-5. 推送到你的 Fork：`git push origin feature/my-feature`
-6. 创建 Pull Request，填写 PR 模板
+3. 按规范提交：`git commit -m "feat(web): 简短描述"`
+4. 推送：`git push -u origin feature/my-feature`
+5. 创建 Pull Request 到 `develop`（`release/*`、`hotfix/*` 除外），填写 PR 模板
 
 ## 代码约定 / Code Conventions
 
@@ -93,12 +120,14 @@ dotnet test --filter "FullyQualifiedName~Architecture"     # 架构测试
 
 ## 发布 / Release
 
-每次发布**必须**递增版本号，流程固定为：
+每次发布**必须**递增版本号，完整分支流程见 [Doc/分支与提交规范.md](Doc/分支与提交规范.md)：
 
-1. 修改仓库根目录 [Directory.Build.props](Directory.Build.props) 的 `<Version>`（语义化版本）；这是应用版本的唯一来源。
-2. 把 [CHANGELOG.md](CHANGELOG.md) 的 `[Unreleased]` 定版为 `[x.y.z] - YYYY-MM-DD`。
-3. 构建/发布（见 [Doc/部署指南.md](Doc/部署指南.md)）。
-4. 部署后打开 `/about` 核对：**版本号**为新版本、**构建时间**为本次构建时间（精确到秒）。
+1. 从 `test` 切出 `release/x.y.z`，该分支只修 bug、不加新功能；
+2. 修改仓库根目录 [Directory.Build.props](Directory.Build.props) 的 `<Version>`（语义化版本）；这是应用版本的唯一来源；
+3. 把 [CHANGELOG.md](CHANGELOG.md) 的 `[Unreleased]` 定版为 `[x.y.z] - YYYY-MM-DD`；
+4. UAT 验收通过后合并到 `master`，并在该提交打 `vX.Y.Z` tag；
+5. 构建/发布（见 [Doc/部署指南.md](Doc/部署指南.md)），部署后打开 `/about` 核对：**版本号**为新版本、**构建时间**为本次构建时间（精确到秒）；
+6. 把 `release/*` 回合 `develop`，删除发布分支。
 
 ## 设计文档 / Design Docs
 

@@ -24,6 +24,7 @@ All notable changes to this project are documented here.
 - NES ROM 自动扫描与去重导入
 
 ### 变更 / Changed
+- 引入 Git 分支模型（master / develop / feature / test / release / hotfix）与提交信息规范，提交由本地钩子与 CI 校验
 - 版本号统一由 `Directory.Build.props` 管理（「关于」页与页脚同源），每次发布必须递增
 - 移除 ROM 源路径与 FSW 机制
 - 统一通知弹窗样式（NES CRT 风格 NotificationToast + ConfirmDialog）
