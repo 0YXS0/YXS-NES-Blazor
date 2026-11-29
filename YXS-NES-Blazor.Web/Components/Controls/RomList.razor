@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject IRomStorageService RomStorage
 @inject UserService UserService
+@inject IJSRuntime JS
 
 <div class="rom-list">
     @* 标签栏 *@
@@ -31,7 +32,7 @@
     </div>
 
     @* ROM 列表 *@
-    <div class="rom-list-items">
+    <div class="rom-list-items" @ref="_itemsRef">
         @if (_displayList.Count == 0)
         {
             <div class="rom-list-empty">
@@ -91,6 +92,15 @@
     private List<RomFileInfo> _allRoms = new();
     private List<RomFileInfo> _displayList = new();
 
+    /// <summary>列表滚动容器（供 JS 定位当前选中项）</summary>
+    private ElementReference _itemsRef;
+
+    /// <summary>上一次的选中 ROM，用于判断选中项是否变化</summary>
+    private string? _lastRomId;
+
+    /// <summary>是否还有待执行的「滚动到选中项」动作（容器不可见时保留，待下次渲染重试）</summary>
+    private bool _scrollPending;
+
     protected override void OnInitialized()
     {
         _allRoms = RomStorage.GetRomList();
@@ -103,6 +113,35 @@
         _allRoms = RomStorage.GetRomList();
         RefreshDisplayList();
         InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// 选中 ROM 变化时挂起定位动作；真正的 DOM 滚动在 <see cref="OnAfterRenderAsync"/> 中执行。
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        if (string.Equals(_lastRomId, CurrentRomId, StringComparison.Ordinal)) return;
+        _lastRomId = CurrentRomId;
+        _scrollPending = !string.IsNullOrEmpty(CurrentRomId);
+    }
+
+    /// <summary>
+    /// 把当前选中项滚动到可视区中部。Razor 组件无法直接操作 DOM，经 JS 助手完成；
+    /// 容器不可见（移动端抽屉关闭）时保留待办，抽屉打开引发的重渲染会再次尝试。
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_scrollPending) return;
+        try
+        {
+            if (await JS.InvokeAsync<bool>("scrollIntoViewIn", _itemsRef, ".rom-list-item.current", "center"))
+                _scrollPending = false;
+        }
+        catch (Exception)
+        {
+            // SSR 阶段无 JS / 电路已断开：放弃本次定位，不影响列表其余功能
+            _scrollPending = false;
+        }
     }
 
     public void Dispose()
@@ -159,6 +198,9 @@
         }
 
         _displayList = source;
+
+        // 列表内容重建后（切换标签/搜索/ROM 库变更）重新定位当前选中项
+        _scrollPending = !string.IsNullOrEmpty(CurrentRomId);
     }
 
     private async Task OnSearchInput(ChangeEventArgs e)

@@ -43,6 +43,7 @@ All notable changes to this project are documented here.
 - 存档数据完整性：PPU 内部状态序列化、原子文件写入
 - ROM 切换时的使用计数泄漏
 - Blazor Server LogContext.PushProperty 异步上下文不可靠问题
+- ROM 列表（单机与联机）在进入页面、切换 ROM、切换标签后自动滚动到当前选中项
 
 ### 测试 / Testing
 - xUnit 测试套件扩展至 615 项
