@@ -22,7 +22,7 @@ YXS-NES-Blazor/
 │   ├── Components/Pages/     # 8 个路由页面
 │   ├── Components/Controls/  # 20+ 控件
 │   └── wwwroot/              # JS/CSS/字体
-└── YXS-NES-Blazor.Tests/     # xUnit 测试（686 项）
+└── YXS-NES-Blazor.Tests/     # xUnit 测试（687 项）
 ```
 
 ## 开发流程 / Development Workflow

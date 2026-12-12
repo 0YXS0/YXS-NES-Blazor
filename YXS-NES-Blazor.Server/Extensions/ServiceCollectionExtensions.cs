@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using YXS_NES_Blazor.Server.Data;
+using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Services;
 using YXS_NES_Blazor.Server.Services.Audio;
@@ -93,12 +95,23 @@ public static class ServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddNesSignalR(this IServiceCollection services)
     {
-        services.AddSignalR(options =>
+        var signalR = services.AddSignalR(options =>
         {
             options.MaximumReceiveMessageSize = 8 * 1024 * 1024; // 房主上传即时存档上限 8 MiB
             options.MaximumParallelInvocationsPerClient = 1;
             options.AddFilter<MultiplayerHubFilter>();
-        }).AddMessagePackProtocol(); // 二进制序列化，避免 byte[] 的 Base64 膨胀（+33% 体积 + CPU 编解码）
+        });
+
+        // 二进制序列化，避免 byte[] 的 Base64 膨胀（+33% 体积 + CPU 编解码）
+        signalR.AddMessagePackProtocol();
+
+        // ★ 输入与重操作解耦：全局默认「每客户端同时 1 个 hub 调用」时，
+        //    8MiB 存档上传 / 读档 / 房主重操作执行期间，后续 SendInput 与 Ping
+        //    会被串行阻塞，表现为输入冻结。仅对联机与单机 Hub 放宽到 2，
+        //    不改动 Blazor 电路自身的调度与全局默认值。
+        signalR.AddHubOptions<MultiplayerHub>(o => o.MaximumParallelInvocationsPerClient = 2);
+        signalR.AddHubOptions<EmulatorHub>(o => o.MaximumParallelInvocationsPerClient = 2);
+
         return services;
     }
 }
