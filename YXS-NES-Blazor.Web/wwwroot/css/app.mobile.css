@@ -402,3 +402,16 @@
 .canvas-placeholder p {
     font-size: 0.75rem;
 }
+
+/* ── iOS 安全区适配（刘海屏/Home 指示条）── */
+.virtual-gamepad .dpad-area {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+.virtual-gamepad .action-area {
+    bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+}
+
+.virtual-gamepad .menu-area {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}

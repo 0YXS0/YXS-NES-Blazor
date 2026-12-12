@@ -63,7 +63,7 @@
             </button>
             <button class="save-footer-btn save-footer-delete"
                     disabled="@(ReadOnly || Slots.All(s => s.SlotIndex != CurrentSlot))"
-                    @onclick="() => OnDelete.InvokeAsync(CurrentSlot)"
+                    @onclick="ConfirmDelete"
                     title="@(ReadOnly ? "仅房主可删除" : "删除存档")">
                 🗑删除
             </button>
@@ -76,6 +76,21 @@
 </div>
 
 @code {
+    /// <summary>全局确认框（由 MainLayout 级联提供）</summary>
+    [CascadingParameter] private ConfirmDialog? Confirm { get; set; }
+
+    /// <summary>删除存档槽位前二次确认</summary>
+    private async Task ConfirmDelete()
+    {
+        if (Confirm is not null &&
+            !await Confirm.ShowAsync("删除存档", $"确定删除槽位 {CurrentSlot} 的存档？此操作不可恢复。", "删除", "取消"))
+        {
+            return;
+        }
+
+        await OnDelete.InvokeAsync(CurrentSlot);
+    }
+
     [Parameter] public string RomId { get; set; } = "";
     [Parameter] public int CurrentSlot { get; set; }
     [Parameter] public List<SaveSlotInfo> Slots { get; set; } = new();

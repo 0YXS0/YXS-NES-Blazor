@@ -6,9 +6,10 @@
 @implements IDisposable
 
 <div class="app-shell">
+    <a href="#main-content" class="skip-link">跳到主要内容</a>
     <NavMenu />
 
-    <main class="main-content">
+    <main class="main-content" id="main-content" tabindex="-1">
         @* 全局通知控件（所有页面通过 CascadingParameter 获取） *@
         <NotificationToast @ref="_globalToast" />
         <ConfirmDialog @ref="_globalConfirm" />
@@ -22,13 +23,13 @@
     <footer class="app-footer">
         <span>YXS-NES-Blazor v@(BuildInfo.Version)</span>
         <span class="mx-2" style="color:#2a2a2a;">|</span>
-        <span style="color:#5a5a5a;">Powered by VirtualNes.Core</span>
+        <span style="color:#8a8a8a;">Powered by VirtualNes.Core</span>
     </footer>
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    发生未处理的错误。
+    <a href="." class="reload">重新加载</a>
     <span class="dismiss">X</span>
 </div>
 

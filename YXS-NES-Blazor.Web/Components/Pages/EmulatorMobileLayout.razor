@@ -23,7 +23,7 @@
             {
                 <span class="mobile-game-title">NES 模拟器</span>
             }
-            <button class="mobile-status-btn" @onclick="() => Base.TogglePanel(true)" title="ROM 列表">📋</button>
+            <button class="mobile-status-btn" @onclick="() => Base.TogglePanel(true)" title="ROM 列表" aria-label="打开 ROM 列表">📋</button>
         </div>
 
         @* 游戏画面区 *@
@@ -47,7 +47,7 @@
             {
                 <div class="canvas-placeholder">
                     <div class="placeholder-icon">🎮</div>
-                    <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "从左侧选择游戏开始")</p>
+                    <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "点击右上角 📋 打开 ROM 列表")</p>
                 </div>
             }
         </div>
@@ -98,7 +98,7 @@ else
                 {
                     <div class="canvas-placeholder">
                         <div class="placeholder-icon">🎮</div>
-                        <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "从左侧选择游戏开始")</p>
+                        <p>@(Base._mode == EmulatorMode.Multiplayer ? "等待房主开始游戏..." : "点击右上角 📋 打开 ROM 列表")</p>
                     </div>
                 }
             </div>

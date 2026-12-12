@@ -56,7 +56,7 @@
                 <button type="button" class="nes-btn nes-btn-primary" @onclick="SaveSettings">
                     <span aria-hidden="true">💾</span> 保存设置
                 </button>
-                <button type="button" class="nes-btn nes-btn-secondary" @onclick="ResetDefaults">
+                <button type="button" class="nes-btn nes-btn-secondary" @onclick="ConfirmResetDefaults">
                     <span aria-hidden="true">↺</span> 恢复默认
                 </button>
             </div>
@@ -71,6 +71,9 @@
 
 @code {
     private string _activeTab = "key-profiles";
+
+    /// <summary>全局确认框（由 MainLayout 级联提供），用于破坏性操作二次确认</summary>
+    [CascadingParameter] private ConfirmDialog? Confirm { get; set; }
 
     private static readonly (string Key, string Label, string Icon)[] _tabs =
     {
@@ -95,6 +98,17 @@
     }
 
     private void SaveSettings() => ConfigService.SaveConfig();
+    private async Task ConfirmResetDefaults()
+    {
+        if (Confirm is not null &&
+            !await Confirm.ShowAsync("恢复默认设置", "将重置所有模拟器与按键设置，确定继续？", "恢复默认", "取消"))
+        {
+            return;
+        }
+
+        ResetDefaults();
+    }
+
     private void ResetDefaults()
     {
         ConfigService.ResetToDefaults();

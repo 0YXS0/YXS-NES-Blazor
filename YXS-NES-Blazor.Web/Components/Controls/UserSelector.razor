@@ -4,11 +4,12 @@
 @if (Visible)
 {
     <div class="modal-backdrop-custom" @onclick="HandleClose">
-        <div class="modal-custom user-selector-modal" @onclick:stopPropagation="true">
+        <div class="modal-custom user-selector-modal" role="dialog" aria-modal="true"
+             aria-labelledby="user-selector-title" tabindex="-1" @ref="_dialogRef" @onkeydown="HandleKeyDown"
+             @onclick:stopPropagation="true">
             @* ── 标题栏 ── *@
             <div class="modal-custom-header">
-                <h6>
-                    @(_view switch
+                <h6 id="user-selector-title">                    @(_view switch
                     {
                         ViewMode.Register => "＋ 注册新用户",
                         ViewMode.Login => "🔑 登录已有用户",
@@ -306,6 +307,26 @@
     }
 
     // ── 关闭 ──
+    private ElementReference _dialogRef;
+    private bool _focused;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Visible && !_focused)
+        {
+            _focused = true;
+            try { await _dialogRef.FocusAsync(); }
+            catch (Exception) { /* JS 不可用时忽略 */ }
+        }
+        else if (!Visible)
+        {
+            _focused = false;
+        }
+    }
+
+    private Task HandleKeyDown(KeyboardEventArgs e)
+        => e.Key == "Escape" ? HandleClose() : Task.CompletedTask;
+
     private async Task HandleClose()
     {
         await OnClose.InvokeAsync();
