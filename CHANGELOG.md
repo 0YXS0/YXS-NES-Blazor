@@ -9,6 +9,9 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### 测试 / Testing
+- 补充 RoomService 领域命令测试（建房/加入/开始游戏/房主权限/暂停恢复幂等）、NESInstanceManager 注册表测试与输入转换器测试；测试总数 615 → 686
+
 ## [1.1.3] - 2026-12-12
 
 ### 修复 / Fixed
