@@ -19,14 +19,15 @@
             <svg class="lobby-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
-            <input type="text" class="lobby-search-input" placeholder="搜索游戏名称..."
+            <input type="text" class="lobby-search-input" placeholder="搜索游戏 / 房间 / 房间号..."
+                   aria-label="搜索游戏、房间名称或房间号"
                    @bind="_search" @bind:after="ApplyFilter" />
             @if (!string.IsNullOrEmpty(_search))
             {
-                <button class="lobby-search-clear" @onclick="ClearSearch" title="清除搜索">&times;</button>
+                <button class="lobby-search-clear" @onclick="ClearSearch" title="清除搜索" aria-label="清除搜索">&times;</button>
             }
         </div>
-        <select class="nes-select lobby-filter" @bind="_statusFilter" @bind:after="ApplyFilter">
+        <select class="nes-select lobby-filter" aria-label="房间筛选" @bind="_statusFilter" @bind:after="ApplyFilter">
             <option value="all">全部房间</option>
             <option value="waiting">等待中</option>
             <option value="playing">游戏中</option>
@@ -175,15 +176,16 @@
         </div>
         <div class="lobby-roomcode">
             <input type="text" class="lobby-roomcode-input" placeholder="输入房间号"
+                   aria-label="输入房间号"
                    @bind="_roomCode" @onkeydown="OnRoomCodeKeyDown"
                    maxlength="6" autocomplete="off" />
             <button class="lobby-btn lobby-btn-join"
                     @onclick="() => JoinRoom(_roomCode)"
-                    disabled="@string.IsNullOrWhiteSpace(_roomCode)">
+                    disabled="@(string.IsNullOrWhiteSpace(_roomCode) || _busy)">
                 加入
             </button>
             <button class="lobby-btn lobby-btn-quick" @onclick="QuickJoin"
-                    disabled="@(!_filteredRooms.Any())" title="随机加入一个房间">
+                    disabled="@(!_filteredRooms.Any() || _busy)" title="随机加入一个房间">
                 🎲 快速加入
             </button>
         </div>
@@ -202,7 +204,7 @@
             <div class="modal-custom-body">
                 <div class="lobby-form-group">
                     <label class="lobby-form-label">房间名称</label>
-                    <input class="lobby-form-input" value="@_newRoomName" @oninput="OnNewRoomNameChanged" placeholder="取一个酷炫的房间名…" maxlength="32" />
+                    <input class="lobby-form-input" value="@_newRoomName" @oninput="OnNewRoomNameChanged" placeholder="取一个酷炫的房间名…" aria-label="房间名称" maxlength="32" />
                 </div>
                 <div class="lobby-form-group">
                     <label class="lobby-form-label">最大人数</label>
@@ -235,13 +237,13 @@
                 {
                     <div class="lobby-form-group lobby-password-reveal">
                         <label class="lobby-form-label">房间密码</label>
-                        <input class="lobby-form-input" @bind="_newPassword" placeholder="设置加入密码" maxlength="16" />
+                        <input class="lobby-form-input" @bind="_newPassword" placeholder="设置加入密码" aria-label="房间密码" maxlength="16" />
                     </div>
                 }
             </div>
             <div class="modal-custom-footer">
                 <button class="lobby-btn lobby-btn-secondary" @onclick="() => _showCreateModal = false">取消</button>
-                <button class="lobby-btn lobby-btn-create" @onclick="CreateRoom" disabled="@string.IsNullOrWhiteSpace(_newRoomName)">
+                <button class="lobby-btn lobby-btn-create" @onclick="CreateRoom" disabled="@(string.IsNullOrWhiteSpace(_newRoomName) || _busy)">
                     <span class="lobby-btn-icon">＋</span>
                     <span>创建房间</span>
                 </button>
@@ -261,12 +263,12 @@
             <div class="modal-custom-body">
                 <div class="lobby-form-group">
                     <label class="lobby-form-label">房间密码</label>
-                    <input class="lobby-form-input" type="password" @bind="_joinPassword" maxlength="64" />
+                    <input class="lobby-form-input" type="password" @bind="_joinPassword" aria-label="房间密码" maxlength="64" />
                 </div>
             </div>
             <div class="modal-custom-footer">
                 <button class="lobby-btn lobby-btn-secondary" @onclick="() => _showJoinPasswordModal = false">取消</button>
-                <button class="lobby-btn lobby-btn-join" @onclick="ConfirmPrivateJoin">加入</button>
+                <button class="lobby-btn lobby-btn-join" @onclick="ConfirmPrivateJoin" disabled="@_busy">加入</button>
             </div>
         </div>
     </div>
@@ -278,6 +280,7 @@
     [Inject] private ILogger<Lobby> Logger { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
 
+    private bool _busy;
     private bool _showCreateModal;
     private bool _showJoinPasswordModal;
     private string _pendingJoinRoomId = "", _joinPassword = "";
@@ -354,6 +357,9 @@
 
     private async Task CreateRoom()
     {
+        if (_busy) return;
+        _busy = true;
+        StateHasChanged();
         try
         {
             if (Multiplayer.CurrentRoom is not null)
@@ -385,6 +391,11 @@
         {
             Logger.LogError(ex, "创建房间失败");
             Toast.Show($"创建房间失败: {ex.Message}", NotificationType.Error);
+            StateHasChanged();
+        }
+        finally
+        {
+            _busy = false;
             StateHasChanged();
         }
     }
@@ -457,6 +468,9 @@
 
     private async Task JoinAndNavigate(string roomId, string? password)
     {
+        if (_busy) return;
+        _busy = true;
+        StateHasChanged();
         try
         {
             await Multiplayer.JoinRoomAsync(roomId, password);
@@ -468,6 +482,11 @@
             Logger.LogWarning(ex, "加入房间失败：{RoomId}", roomId);
             // 布局的级联值可能尚未推送（首帧前后 Toast 为 null），避免“提示失败”再抛 NRE 打崩电路
             Toast?.Show($"加入房间失败: {ex.Message}", NotificationType.Error);
+            StateHasChanged();
+        }
+        finally
+        {
+            _busy = false;
             StateHasChanged();
         }
     }

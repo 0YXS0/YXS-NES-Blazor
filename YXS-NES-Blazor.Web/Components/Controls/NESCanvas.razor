@@ -2,6 +2,7 @@
 @implements IDisposable
 
 <canvas id="nes-canvas" @ref="_canvasRef" width="256" height="224"
+        role="img" aria-label="NES 游戏画面"
         class="@(_fitMode ? "nes-canvas-fit" : "")"
         style="@GetCanvasStyle()"
         @ondblclick="OnCanvasDblClick">

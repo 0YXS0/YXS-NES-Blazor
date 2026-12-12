@@ -27,7 +27,7 @@
     flex-shrink: 0;
     flex: 1;
     padding: 0.3rem 0.25rem;
-    font-size: 0.35rem;
+    font-size: 0.7rem;
 }
 
 /* === 搜索框 === */
@@ -139,7 +139,7 @@
 .rom-list-item-mapper {
     font-family: 'Courier New', monospace;
     font-size: 0.6rem;
-    color: #444;
+    color: #8a8a8a;
     flex-shrink: 0;
 }
 
@@ -158,5 +158,5 @@
     padding: 1rem 0.5rem;
     text-align: center;
     font-size: 0.65rem;
-    color: #444;
+    color: #8a8a8a;
 }

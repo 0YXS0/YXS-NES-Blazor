@@ -9,6 +9,24 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-13
+
+### 修复 / Fixed
+- 模拟器音量在页面切换或刷新后回到 100%：浏览器 `localStorage` 持久化主音量，初始化时恢复滑块与 `AudioService.MasterVolume` 会话镜像
+- 速度倍率滑块在导航返回后显示 1x、但实际仍在倍速：初始化时从 `INESHostService.SpeedMultiplier` 还原
+- 画面缩放与存档槽位在导航返回后重置：新增 Scoped `EmulatorUiState` 保存缩放，存档槽位按 ROM 记忆
+
+### 界面与可访问性 / UI & A11y
+- 修复页脚遮挡长页面、关于页特性列表中文断行、ROM 列表标签字号过小、Library 标签移动端裁切
+- `lang=zh-CN`、skip link、全局 `focus-visible`、`aria-expanded`/Toast `role`/对话框 `aria-modal` + 焦点 + Esc、canvas/图标/表单 `aria-label`、对比度提升、错误提示中文化
+- Lobby 创建/加入防重复提交；恢复默认/删除方案/删除存档二次确认；safe-area 适配；抽屉/确认框锁定背景滚动；模拟器页不再拦截 Tab；Library “最近”计数修正
+
+### 清理 / Chores
+- 删除未接入任何页面的 `AudioConfigPanel.razor` / `VideoConfigPanel.razor` 死组件
+
+### 测试 / Testing
+- 新增 `EmulatorUiState`（缩放、按 ROM 槽位）与 `AudioService` 主音量会话镜像测试；测试总数 687 → 707
+
 ## [1.1.5] - 2026-12-13
 
 ### 性能 / Performance

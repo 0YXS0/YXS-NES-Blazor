@@ -53,7 +53,7 @@
                     SaveSlots="@Base._saveSlots"
                     OnSave="Base.HandleSaveState"
                     OnLoad="Base.HandleLoadState"
-                    OnSlotChange="s => { Base._currentSlot = s; Base.RefreshUI(); }"
+                    OnSlotChange="Base.OnSlotChanged"
                     OnDeleteSlot="Base.HandleDeleteSlot"
                     OnRomSelected="Base.HandleRomSelected" />
     </div>

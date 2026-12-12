@@ -101,6 +101,7 @@ public sealed class ServiceRegistrationTests : IDisposable
     [InlineData(typeof(IAudioService), ServiceLifetime.Scoped)]
     [InlineData(typeof(UserService), ServiceLifetime.Scoped)]
     [InlineData(typeof(FrameTimerService), ServiceLifetime.Scoped)]
+    [InlineData(typeof(EmulatorUiState), ServiceLifetime.Scoped)]
     [InlineData(typeof(AudioLoopService), ServiceLifetime.Scoped)]
     [InlineData(typeof(AutoSaveService), ServiceLifetime.Scoped)]
     public void AddNesEmulatorServices_RegistersExpectedLifetime(Type serviceType, ServiceLifetime lifetime)

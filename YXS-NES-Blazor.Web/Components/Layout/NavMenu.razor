@@ -9,7 +9,7 @@
         </a>
 
         <button class="navbar-toggler" type="button"
-                @onclick="ToggleNav" aria-expanded="@(!_navCollapsed)" aria-label="切换导航">
+                @onclick="ToggleNav" aria-expanded="@(_navCollapsed ? "false" : "true")" aria-label="切换导航">
             <span class="navbar-toggler-icon"></span>
         </button>
 

@@ -77,16 +77,49 @@ html, body {
     flex-direction: column;
     height: 100vh;
     box-sizing: border-box;
-    padding-top: 52px;
+    padding-top: calc(52px + env(safe-area-inset-top, 0px));
 }
 
-.main-content { flex: 1; min-height: 0; }
+/* 页面内容在壳内滚动，避免长页面溢出到页脚下方造成文字重叠 */
+.main-content { flex: 1; min-height: 0; overflow-y: auto; }
+
+/* 跳转到主内容（键盘/读屏用户） */
+.skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    z-index: 3000;
+    padding: 0.5rem 1rem;
+    background: var(--nes-gold, #f7d44a);
+    color: #000;
+    font-weight: 600;
+    text-decoration: none;
+    border-radius: 0 0 4px 0;
+}
+
+.skip-link:focus {
+    left: 0;
+    outline: 2px solid #000;
+}
+
+/* 键盘焦点可见（默认仅部分组件有焦点样式） */
+:focus-visible {
+    outline: 2px solid var(--nes-gold, #f7d44a);
+    outline-offset: 2px;
+}
+
+/* 移动端抽屉 / 确认框打开时锁定背景滚动 */
+body:has(.drawer-backdrop),
+body:has(.confirm-overlay) {
+    overflow: hidden;
+}
 
 .app-footer {
     text-align: center;
     padding: 1rem;
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
     font-size: 0.75rem;
-    color: #5a5a5a;
+    color: #8a8a8a;
     background: transparent;
     border-top: 1px solid #1f1f1f;
 }
@@ -603,7 +636,7 @@ h1:focus { outline: none; }
 }
 
 .lobby-search-input::placeholder {
-    color: #444;
+    color: #7a7a7a;
 }
 
 .lobby-search-input:focus {
@@ -1099,7 +1132,7 @@ h1:focus { outline: none; }
 .lobby-empty-title {
     font-family: var(--nes-font-display);
     font-size: 0.55rem;
-    color: #444;
+    color: #8a8a8a;
     margin: 0 0 0.5rem;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -1107,7 +1140,7 @@ h1:focus { outline: none; }
 
 .lobby-empty-hint {
     font-size: 0.78rem;
-    color: #3a3a3a;
+    color: #8a8a8a;
     margin: 0 0 1.25rem;
 }
 
@@ -1162,7 +1195,7 @@ h1:focus { outline: none; }
 }
 
 .lobby-roomcode-input::placeholder {
-    color: #3a3a3a;
+    color: #7a7a7a;
 }
 
 .lobby-roomcode-input:focus {
@@ -1236,7 +1269,7 @@ h1:focus { outline: none; }
 }
 
 .lobby-form-input::placeholder {
-    color: #3a3a3a;
+    color: #7a7a7a;
 }
 
 .lobby-form-input:focus {
@@ -2353,7 +2386,7 @@ h1:focus { outline: none; }
     cursor: default;
 }
 
-.save-empty-hint { color: #444; font-size: 0.7rem; text-align: center; padding: 1rem; }
+.save-empty-hint { color: #8a8a8a; font-size: 0.7rem; text-align: center; padding: 1rem; }
 
 /* 联机非房主只读提示 */
 .save-readonly-hint {
@@ -2878,6 +2911,12 @@ h1:focus { outline: none; }
 .about-feature-item strong {
     color: var(--nes-cream);
     font-weight: 600;
+}
+
+/* 文本必须作为单个 flex item，否则匿名文本节点会被压成 1 字符宽导致中文断行错乱 */
+.about-feature-text {
+    flex: 1;
+    min-width: 0;
 }
 
 /* ——— 技术栈网格 ——— */

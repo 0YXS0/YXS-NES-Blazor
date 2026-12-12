@@ -872,3 +872,11 @@
         padding: 0.4rem 0.35rem 0.35rem;
     }
 }
+
+@media (max-width: 768px) {
+    /* 移动端标签改为换行，避免末尾标签被裁切且无滚动提示 */
+    .library-tags {
+        flex-wrap: wrap;
+        overflow-x: visible;
+    }
+}

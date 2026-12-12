@@ -402,3 +402,28 @@
 .canvas-placeholder p {
     font-size: 0.75rem;
 }
+
+/* ── iOS 安全区适配（刘海屏/Home 指示条）── */
+.virtual-gamepad .dpad-area {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+.virtual-gamepad .action-area {
+    bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+}
+
+.virtual-gamepad .menu-area {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 横屏刘海屏左右安全区 + 底部安全区 */
+.landscape-float-bar {
+    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (orientation: landscape) {
+    .emulator-shell.mobile.landscape {
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+    }
+}

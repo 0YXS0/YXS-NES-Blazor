@@ -97,18 +97,24 @@ window.initNesInput = function (dotNetObjectRef) {
 
     // 键盘按下
     document.addEventListener('keydown', function (e) {
-        // 如果焦点在按钮上，先移除焦点（防止 Enter/Space 触发按钮点击而非游戏输入）
         var active = document.activeElement;
-        if (active && active.tagName === 'BUTTON') {
-            active.blur();
-        }
 
-        // 如果焦点在输入框中，跳过游戏按键处理（允许正常文字输入）
+        // 输入框内不劫持按键（允许正常文字输入）
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) {
             return;
         }
 
         const key = e.code;
+
+        // 按钮/链接上保留原生键盘行为：
+        // - Tab / Shift+Tab 正常移动焦点（不再全局拦截）
+        // - Enter / Space 激活当前按钮
+        // - 其他游戏按键则移出按钮焦点，继续走下面的游戏输入逻辑
+        if (active && (active.tagName === 'BUTTON' || active.tagName === 'A')) {
+            if (key === 'Tab') return;
+            if (key === 'Enter' || key === 'NumpadEnter' || key === 'Space') return;
+            active.blur();
+        }
 
         // 遍历所有端口，在各方案中查找按键映射
         let matchedAny = false;
@@ -128,8 +134,8 @@ window.initNesInput = function (dotNetObjectRef) {
             e.preventDefault();
         }
 
-        // 阻止方向键和空格的默认行为
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Numpad8', 'Numpad2', 'Numpad4', 'Numpad6', 'Space', 'Enter', 'NumpadEnter', 'Tab'].includes(key)) {
+        // 阻止方向键和空格的默认行为（Tab 不再拦截，保证键盘导航可用）
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Numpad8', 'Numpad2', 'Numpad4', 'Numpad6', 'Space', 'Enter', 'NumpadEnter'].includes(key)) {
             e.preventDefault();
         }
     });

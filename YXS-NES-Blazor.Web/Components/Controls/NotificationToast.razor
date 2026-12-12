@@ -3,7 +3,8 @@
 
 @if (_visible)
 {
-    <div class="notification-toast @_typeClass @(_isClosing ? "nt-exit" : "nt-enter")" @onclick="() => Dismiss()">
+    <div class="notification-toast @_typeClass @(_isClosing ? "nt-exit" : "nt-enter")"
+         role="status" aria-live="polite" @onclick="() => Dismiss()">
         <span class="nt-icon">@_icon</span>
         <span class="nt-message">@Message</span>
     </div>

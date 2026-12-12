@@ -6,10 +6,12 @@
 @if (Visible)
 {
     <div class="modal-backdrop-custom" @onclick="HandleClose">
-        <div class="modal-custom key-profile-modal kpm-modal" @onclick:stopPropagation="true">
+        <div class="modal-custom key-profile-modal kpm-modal" role="dialog" aria-modal="true"
+             aria-labelledby="kpm-title" tabindex="-1" @ref="_dialogRef" @onkeydown="HandleKeyDown"
+             @onclick:stopPropagation="true">
             @* ── 标题栏 ── *@
             <div class="modal-custom-header">
-                <h6>🎮 按键方案</h6>
+                <h6 id="kpm-title">🎮 按键方案</h6>
                 <button class="modal-close" @onclick="HandleClose" aria-label="关闭">&times;</button>
             </div>
 
@@ -180,6 +182,26 @@
             Array.Copy(_portAssignments, cfg.webKeyMap.PortProfileAssignment, 4);
         });
     }
+
+    private ElementReference _dialogRef;
+    private bool _focused;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Visible && !_focused)
+        {
+            _focused = true;
+            try { await _dialogRef.FocusAsync(); }
+            catch (Exception) { /* JS 不可用时忽略 */ }
+        }
+        else if (!Visible)
+        {
+            _focused = false;
+        }
+    }
+
+    private Task HandleKeyDown(KeyboardEventArgs e)
+        => e.Key == "Escape" ? HandleClose() : Task.CompletedTask;
 
     private async Task HandleClose()
     {
