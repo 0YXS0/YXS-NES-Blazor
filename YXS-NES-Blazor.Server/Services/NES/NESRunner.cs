@@ -473,9 +473,10 @@ public class NESRunner : IDisposable
     /// 从 272×240 PPU 帧缓冲裁剪到 256×224 NES 可见区域。
     /// </summary>
     /// <param name="nes">NES 实例引用（由调用方在锁内传递，避免 TOCTOU）</param>
-    private unsafe void ConvertFrameBuffer(NesCore nes)
+    /// <param name="destination">目标 RGBA 缓冲（调用方持有的快照引用，长度须为 256×224×4）</param>
+    private unsafe void ConvertFrameBuffer(NesCore nes, byte[] destination)
     {
-        if (nes == null) return;
+        if (nes == null || destination.Length < VisibleWidth * VisibleHeight * 4) return;
 
         var screenPtr = nes.ppu.GetScreenPtr();
         if ((nint)screenPtr == 0) return;
@@ -483,7 +484,7 @@ public class NESRunner : IDisposable
         int srcStride = PPU.SCREEN_WIDTH;  // 272
         int dstStride = VisibleWidth;       // 256
 
-        fixed (byte* pBuffer = _frameBuffer)
+        fixed (byte* pBuffer = destination)
         {
             var pDest = (uint*)pBuffer;
             for (int y = 0; y < VisibleHeight; y++)
@@ -542,7 +543,10 @@ public class NESRunner : IDisposable
     /// <returns>256×224 RGBA 字节数组的副本，未加载 ROM 时返回 null</returns>
     public byte[]? GetFramePixels()
     {
-        if (_disposed || _frameBuffer.Length == 0)
+        // 快照缓冲引用：即使 Dispose 随后把字段清空，本方法仍操作已捕获的数组，
+        // 避免 fixed(空数组) 得到空指针后写入（AccessViolation）。
+        var buffer = _frameBuffer;
+        if (buffer.Length == 0)
             return null;
 
         if (!TryEnterNesLock())
@@ -553,10 +557,10 @@ public class NESRunner : IDisposable
             if (nes == null)
                 return null;
 
-            ConvertFrameBuffer(nes);
+            ConvertFrameBuffer(nes, buffer);
 
-            var copy = new byte[_frameBuffer.Length];
-            Array.Copy(_frameBuffer, copy, _frameBuffer.Length);
+            var copy = new byte[buffer.Length];
+            Array.Copy(buffer, copy, buffer.Length);
             return copy;
         }
         finally
