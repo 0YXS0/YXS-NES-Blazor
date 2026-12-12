@@ -9,6 +9,9 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### 运维 / Operations
+- 生产 nginx 启用 gzip（`gzip_proxied any` + `gzip_types`）：首页 209KB → 24KB、`app.css` 121KB → 22KB、`signalr.min.js` 48KB → 14KB
+
 ## [1.1.4] - 2026-12-12
 
 ### 性能 / Performance
