@@ -424,7 +424,7 @@ public class NESRunner : IDisposable
                 uint dwSize = (uint)(sampleRate / frameRate * (nBits / 8));
                 nes.apu.Process(_soundBuffer, dwSize);
 
-                // ★ 锁内帧转换（避免 Use-After-Dispose）
+                // ★ 锁内编码（读取 PPU 屏幕缓冲，避免 Use-After-Dispose）
                 // 注意：RGBA 帧缓冲仅在截图/存档/RequestFrame 时使用，
                 // 因此不再每帧转换（见 GetFramePixels 的按需转换），只做 RLE 编码。
                 _lastRleFrame = EncodeRle(nes);

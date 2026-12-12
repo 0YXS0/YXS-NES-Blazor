@@ -9,8 +9,18 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-12
+
+### 性能 / Performance
+- 单机/联机帧循环不再每帧转换 RGBA：仅截图、存档缩略图与 `RequestFrame` 按需转换，消除约 13.8MB/s 无用写带宽与每帧 57,344 次调色板查表
+- RLE 编码复用 57KB 调色板索引缓冲并改用 `ArrayPool` 工作缓冲，去掉每帧 `MemoryStream` 与 `ToArray` 拷贝（约 3.4MB/s 分配）
+- 前端自定义脚本改用静态资源指纹路径，获得 immutable 长缓存，避免重复下载/校验
+
+### 修复 / Fixed
+- `GetFramePixels` 按需转换与 `Dispose` 的竞态：先快照缓冲引用再进入锁，避免 `fixed(空数组)` 写入空指针
+
 ### 测试 / Testing
-- 补充 RoomService 领域命令测试（建房/加入/开始游戏/房主权限/暂停恢复幂等）、NESInstanceManager 注册表测试与输入转换器测试；测试总数 615 → 686
+- 补充 RoomService 命令测试（建房/加入/开始游戏/房主权限/暂停恢复幂等）、NESInstanceManager 注册表测试与输入转换器测试；测试总数 615 → 686
 
 ## [1.1.3] - 2026-12-12
 
