@@ -2,10 +2,13 @@ using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using YXS_NES_Blazor.Server.Extensions;
+using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Impl;
 using YXS_NES_Blazor.Server.Security;
 using YXS_NES_Blazor.Server.Services.Audio;
@@ -152,6 +155,22 @@ public sealed class ServiceRegistrationTests : IDisposable
         Assert.Contains(services, d =>
             d.ServiceType.Name == "IHubProtocol"
             && d.ImplementationType?.Name == "MessagePackHubProtocol");
+    }
+
+    [Fact]
+    public void AddNesSignalR_GameHubsAllowTwoParallelInvocations()
+    {
+        // 回归：避免 8MiB 存档上传/读档期间 SendInput 被单个 hub 调用槽位阻塞。
+        // 仅放宽两个业务 Hub，Blazor 电路与全局默认保持 1。
+        var services = CreateServiceCollection();
+        using var provider = services.BuildServiceProvider();
+
+        Assert.Equal(2, provider.GetRequiredService<IOptions<HubOptions<MultiplayerHub>>>()
+            .Value.MaximumParallelInvocationsPerClient);
+        Assert.Equal(2, provider.GetRequiredService<IOptions<HubOptions<EmulatorHub>>>()
+            .Value.MaximumParallelInvocationsPerClient);
+        Assert.Equal(1, provider.GetRequiredService<IOptions<HubOptions>>()
+            .Value.MaximumParallelInvocationsPerClient);
     }
 
     // === 容器构建：ValidateOnBuild + ValidateScopes 全图校验 ===
