@@ -9,6 +9,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-12
+
+### 修复 / Fixed
+- 移动端访问 `/` 与 `/emulator` 返回 HTTP 500：SSR 预渲染阶段调用 JS 互操作只捕获 `JSException`，实际异常为 `InvalidOperationException`
+- 联机大厅加入房间失败时 `Toast` 为 null 触发 `NullReferenceException`，导致电路崩溃并反复重试（布局在首帧后主动推送级联值 + 调用处判空）
+- 联机房间重复暂停/恢复不再报「游戏当前未暂停」，改为幂等
+- 缺失可选存档 `TurboFile.vtf` 时不再记录 Error 级日志
+
 ## [1.1.2] - 2026-11-29
 
 ### 修复 / Fixed

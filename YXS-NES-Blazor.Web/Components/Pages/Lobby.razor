@@ -466,7 +466,8 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "加入房间失败：{RoomId}", roomId);
-            Toast.Show($"加入房间失败: {ex.Message}", NotificationType.Error);
+            // 布局的级联值可能尚未推送（首帧前后 Toast 为 null），避免“提示失败”再抛 NRE 打崩电路
+            Toast?.Show($"加入房间失败: {ex.Message}", NotificationType.Error);
             StateHasChanged();
         }
     }
