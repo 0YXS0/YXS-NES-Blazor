@@ -2,8 +2,9 @@
 
 > 本清单只记录**本阶段已自动化**的范围，对应《Doc/测试与验收策略.md》v3.0 的小节编号。
 > §6.1、§6.2 的快速部分与 §3、§11.1、§12.1 的现有安全基线已纳入提交门禁；
-> **阶段 002–007 的范围（Core/诊断 ROM、NESRunner、RoomService 状态机、Hub/E2E、
-> 容量/性能/长稳、仓储迁移等）仍待后续阶段实现**，本清单不代表全部发布验收已完成。
+> **阶段 002–007 的范围（Core/诊断 ROM、NESRunner、RoomService 完整状态机、Hub/E2E、
+> 容量/性能/长稳、仓储迁移等）仍待后续阶段实现**，本清单不代表全部发布验收已完成；
+> RoomService 的基础命令测试与 NESInstanceManager 注册表测试已于阶段补充。
 
 ## 运行方式
 
@@ -48,6 +49,9 @@ dotnet test YXS-NES-Blazor.Tests/YXS-NES-Blazor.Tests.csproj --nologo --blame-ha
 | `SafeStoragePath` 未统一 Unicode 规范，Form D 组合别名行为未定义 | 统一 Form C：非 Form C 输入拒绝（不做静默规范化） | `CombineUnderRoot_DecomposedFormD_IsRejected_ComposedFormC_IsAccepted` |
 | `SafeStoragePath` 放行 Windows 保留设备名（CON/NUL/COM1…含上标变体） | 按存储格式跨平台拒绝 | `CombineUnderRoot_WindowsReservedDeviceName_*` / `_SuperscriptComLptVariants_*` |
 | `MultiplayerTicketService` 直接使用 `DateTimeOffset.UtcNow`，过期路径不可确定性测试 | 注入 `TimeProvider`（可选参数，默认 `TimeProvider.System`；DI 中 `TryAddSingleton(TimeProvider.System)`） | `DefaultLifetime_*` / `CustomLifetime_*` |
+| `RoomService` 领域命令（建房/加入/开始/暂停/恢复/离开）此前无测试 | 补真实 RoomService + 测试替身 Hub/Manager 的行为测试 | `Room/RoomServiceTests` 全部方法（含暂停/恢复幂等回归） |
+| `NESInstanceManager` 房间→Runner 注册表无语义测试 | 覆盖缺失 ROM、重复创建替换、销毁移除与计数 | `Room/NESInstanceManagerTests` 全部方法 |
+| KeyboardEvent.code / Gamepad → NES 按钮映射无测试 | 表驱动锁定映射契约与摇杆死区边界 | `Utilities/ConverterTests` 全部方法 |
 
 ## 待后续阶段（002–007，未自动化）
 

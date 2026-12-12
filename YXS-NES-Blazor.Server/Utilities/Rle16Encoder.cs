@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO;
 
 namespace YXS_NES_Blazor.Server.Utilities;
@@ -57,43 +58,52 @@ public static class Rle16Encoder
         if (indexBuffer.Length == 0)
             return [];
 
-        // 首先尝试 RLE16 编码
-        int maxRuns = (indexBuffer.Length + MaxRunLength - 1) / MaxRunLength;
-        int capacity = 1 + maxRuns * 2; // 标签 + 每运行 2 字节
-        using var ms = new MemoryStream(capacity);
-        ms.WriteByte(TagRle16);
-
-        int i = 0;
-        while (i < indexBuffer.Length)
+        // 最坏情况：每像素一个 run（2 字节）+ 1 字节标签。
+        // 从 ArrayPool 租用工作缓冲，避免每帧 MemoryStream 的内部缓冲增长与 ToArray 拷贝。
+        int capacity = 1 + indexBuffer.Length * 2;
+        byte[] rented = ArrayPool<byte>.Shared.Rent(capacity);
+        try
         {
-            byte current = indexBuffer[i];
-            int runLength = 1;
-            while (i + runLength < indexBuffer.Length
-                   && runLength < MaxRunLength
-                   && indexBuffer[i + runLength] == current)
+            rented[0] = TagRle16;
+            int pos = 1;
+            int i = 0;
+            while (i < indexBuffer.Length)
             {
-                runLength++;
+                byte current = indexBuffer[i];
+                int runLength = 1;
+                while (i + runLength < indexBuffer.Length
+                       && runLength < MaxRunLength
+                       && indexBuffer[i + runLength] == current)
+                {
+                    runLength++;
+                }
+
+                // 写入运行体：高 6 位颜色索引 + 低 10 位长度-1
+                ushort runValue = (ushort)((current << 10) | (runLength - 1));
+                rented[pos++] = (byte)(runValue >> 8);   // 高字节
+                rented[pos++] = (byte)(runValue & 0xFF); // 低字节
+
+                i += runLength;
             }
 
-            // 写入运行体：高 6 位颜色索引 + 低 10 位长度-1
-            ushort runValue = (ushort)((current << 10) | (runLength - 1));
-            ms.WriteByte((byte)(runValue >> 8));   // 高字节
-            ms.WriteByte((byte)(runValue & 0xFF)); // 低字节
+            if (pos >= RawFallbackThreshold)
+            {
+                // 回退到 RAW：标签 + 原始数据
+                var raw = new byte[1 + indexBuffer.Length];
+                raw[0] = TagRaw;
+                indexBuffer.CopyTo(new Span<byte>(raw, 1, indexBuffer.Length));
+                return raw;
+            }
 
-            i += runLength;
+            // 交付给调用方的是精确大小数组（每个消费方持有独立帧数据）
+            var result = new byte[pos];
+            Array.Copy(rented, result, pos);
+            return result;
         }
-
-        byte[] result = ms.ToArray();
-        if (result.Length >= RawFallbackThreshold)
+        finally
         {
-            // 回退到 RAW：标签 + 原始数据
-            var raw = new byte[1 + indexBuffer.Length];
-            raw[0] = TagRaw;
-            indexBuffer.CopyTo(new Span<byte>(raw, 1, indexBuffer.Length));
-            return raw;
+            ArrayPool<byte>.Shared.Return(rented);
         }
-
-        return result;
     }
 
     /// <summary>

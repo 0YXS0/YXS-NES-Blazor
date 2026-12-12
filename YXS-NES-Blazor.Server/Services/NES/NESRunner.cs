@@ -25,6 +25,8 @@ public class NESRunner : IDisposable
     // === NES 核心 ===
     private NesCore? _nes;
     private byte[] _frameBuffer = [];
+    /// <summary>RLE 编码复用的调色板索引缓冲（每帧覆盖写，避免 57KB/帧的 GC 分配）</summary>
+    private readonly byte[] _indexBuffer = new byte[VisibleWidth * VisibleHeight];
     private readonly WebSoundDataBuffer _soundBuffer;
     private readonly SemaphoreSlim _nesLock = new(1, 1);
     private bool _fourPlayer;
@@ -422,8 +424,9 @@ public class NESRunner : IDisposable
                 uint dwSize = (uint)(sampleRate / frameRate * (nBits / 8));
                 nes.apu.Process(_soundBuffer, dwSize);
 
-                // ★ 锁内帧转换（避免 Use-After-Dispose）
-                ConvertFrameBuffer(nes);
+                // ★ 锁内编码（读取 PPU 屏幕缓冲，避免 Use-After-Dispose）
+                // 注意：RGBA 帧缓冲仅在截图/存档/RequestFrame 时使用，
+                // 因此不再每帧转换（见 GetFramePixels 的按需转换），只做 RLE 编码。
                 _lastRleFrame = EncodeRle(nes);
 
                 FrameCount++;
@@ -470,9 +473,10 @@ public class NESRunner : IDisposable
     /// 从 272×240 PPU 帧缓冲裁剪到 256×224 NES 可见区域。
     /// </summary>
     /// <param name="nes">NES 实例引用（由调用方在锁内传递，避免 TOCTOU）</param>
-    private unsafe void ConvertFrameBuffer(NesCore nes)
+    /// <param name="destination">目标 RGBA 缓冲（调用方持有的快照引用，长度须为 256×224×4）</param>
+    private unsafe void ConvertFrameBuffer(NesCore nes, byte[] destination)
     {
-        if (nes == null) return;
+        if (nes == null || destination.Length < VisibleWidth * VisibleHeight * 4) return;
 
         var screenPtr = nes.ppu.GetScreenPtr();
         if ((nint)screenPtr == 0) return;
@@ -480,7 +484,7 @@ public class NESRunner : IDisposable
         int srcStride = PPU.SCREEN_WIDTH;  // 272
         int dstStride = VisibleWidth;       // 256
 
-        fixed (byte* pBuffer = _frameBuffer)
+        fixed (byte* pBuffer = destination)
         {
             var pDest = (uint*)pBuffer;
             for (int y = 0; y < VisibleHeight; y++)
@@ -511,8 +515,8 @@ public class NESRunner : IDisposable
         int srcStride = PPU.SCREEN_WIDTH; // 272
         int dstStride = VisibleWidth;      // 256
 
-        // 提取调色板索引缓冲
-        byte[] indexBuffer = new byte[VisibleWidth * VisibleHeight];
+        // 提取调色板索引缓冲（复用成员缓冲，避免每帧 57KB 分配）
+        byte[] indexBuffer = _indexBuffer;
         fixed (byte* pIdx = indexBuffer)
         {
             for (int y = 0; y < VisibleHeight; y++)
@@ -533,18 +537,36 @@ public class NESRunner : IDisposable
 
     /// <summary>
     /// 返回当前帧缓冲的深拷贝（线程安全）。
+    /// RGBA 转换按需执行：只有截图、存档缩略图和 RequestFrame 会调用本方法，
+    /// 因此不在每帧 Tick 中转换（避免 60fps × 57,344 像素的无用查表与 229KB 写入）。
     /// </summary>
     /// <returns>256×224 RGBA 字节数组的副本，未加载 ROM 时返回 null</returns>
     public byte[]? GetFramePixels()
     {
-        // ★ 快照引用，防止 Dispose 在检查与复制间替换数组
+        // 快照缓冲引用：即使 Dispose 随后把字段清空，本方法仍操作已捕获的数组，
+        // 避免 fixed(空数组) 得到空指针后写入（AccessViolation）。
         var buffer = _frameBuffer;
         if (buffer.Length == 0)
             return null;
 
-        var copy = new byte[buffer.Length];
-        Array.Copy(buffer, copy, buffer.Length);
-        return copy;
+        if (!TryEnterNesLock())
+            return null;
+        try
+        {
+            var nes = _nes;
+            if (nes == null)
+                return null;
+
+            ConvertFrameBuffer(nes, buffer);
+
+            var copy = new byte[buffer.Length];
+            Array.Copy(buffer, copy, buffer.Length);
+            return copy;
+        }
+        finally
+        {
+            ExitNesLock();
+        }
     }
 
     /// <summary>
