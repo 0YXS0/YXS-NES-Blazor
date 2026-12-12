@@ -13,8 +13,6 @@
             </button>
             <button class="nes-ctrl-btn" @onclick="OnSoftReset"
                     title="软复位">↺</button>
-            <button class="nes-ctrl-btn" @onclick="OnKeyProfileClick"
-                    title="按键方案">🎮</button>
         </div>
 
         <span class="nes-ctrl-divider"></span>
@@ -32,6 +30,12 @@
             </select>
         </div>
     }
+
+    @* 按键方案是本地用户配置，联机非房主同样可用，不能放进 IsHost 条件 *@
+    <div class="nes-ctrl-group">
+        <button class="nes-ctrl-btn" @onclick="OnKeyProfileClick"
+                title="按键方案" aria-label="按键方案">🎮</button>
+    </div>
 
     <span class="nes-ctrl-divider"></span>
 
