@@ -124,6 +124,11 @@
                 // JS 互操作失败时忽略（预渲染阶段或 JS 未就绪）
             }
         }
+
+        // ★ @ref 在首帧渲染完成后才赋值，CascadingValue 首帧捕获到的是 null。
+        //    这里主动重渲染一次，把非空的 Toast / ConfirmDialog 推送给已渲染的子页面；
+        //    否则页面在首次交互时调用 Toast.Show 会抛 NullReferenceException（打崩电路）。
+        StateHasChanged();
     }
 
     void IDisposable.Dispose()

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -313,14 +313,14 @@ namespace VirtualNes.Core
                 return;
 
             var fp = Supporter.S.OpenFile(Supporter.S.Config.path.szSavePath, "TurboFile.vtf");
+            if (fp == null)
+            {
+                // TurboFile 是可选存档文件，不存在属于正常情况：静默返回，不记 Error（避免日志噪音）
+                return;
+            }
+
             try
             {
-                if (fp == null)
-                {
-                    // xxx ファイルを開けません
-                    throw new Exception($"Can Not Open File [TurboFile.vtf]");
-                }
-
                 long size = fp.Length;
                 // ファイルサイズ取得
                 if (size > 32 * 1024)
@@ -333,7 +333,7 @@ namespace VirtualNes.Core
             }
             catch (Exception ex)
             {
-                fp?.Close();
+                fp.Close();
                 Debuger.LogError($"Loading TurboFile Error.\n{ex}");
             }
         }

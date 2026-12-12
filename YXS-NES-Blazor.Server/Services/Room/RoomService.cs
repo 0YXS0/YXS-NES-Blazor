@@ -721,15 +721,18 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     public async Task PauseGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
-                await room.EnqueueAsync(() =>
+        var changed = await room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
+            if (room.State == RoomState.Paused) return false; // 幂等：重复暂停不算错误
             if (room.State != RoomState.Playing)
                 throw new InvalidOperationException("游戏当前未运行");
             room.State = RoomState.Paused;
             room.PauseGate.Reset();
             room.Version++;
+            return true;
         }, ct);
+        if (!changed) return;
         RoomLog(room.RoomId).Information("游戏已暂停：Room={RoomId} Operator={UserName}", room.RoomId, actor.UserName);
         await BroadcastStateAsync(room, c => c.GamePaused());
     }
@@ -737,15 +740,18 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     public async Task ResumeGameAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
         if (!TryGetActorRoom(actor, out var room)) return;
-                await room.EnqueueAsync(() =>
+        var changed = await room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
+            if (room.State == RoomState.Playing) return false; // 幂等：重复恢复不算错误
             if (room.State != RoomState.Paused)
-                throw new InvalidOperationException("游戏当前未暂停");
+                throw new InvalidOperationException("游戏当前未运行");
             room.State = RoomState.Playing;
             room.PauseGate.Set();
             room.Version++;
+            return true;
         }, ct);
+        if (!changed) return;
         RoomLog(room.RoomId).Information("游戏已恢复：Room={RoomId} Operator={UserName}", room.RoomId, actor.UserName);
         await BroadcastStateAsync(room, c => c.GameResumed());
     }
