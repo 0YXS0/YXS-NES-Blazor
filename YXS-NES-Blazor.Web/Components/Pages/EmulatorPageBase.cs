@@ -880,9 +880,30 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             _lastFpsTimestamp = now;
         }
 
-        var audioChunks = new List<byte[]>();
-        while (_pendingAudioChunks.TryDequeue(out var chunk))
-            audioChunks.Add(chunk);
+        // 合并本帧可用的音频块，与画面在同一次 JS 互操作中下发：
+        // 原先每帧两次串行往返（render + audio），高 RTT 下会限制有效帧率。
+        byte[]? mergedAudio = null;
+        if (!_pendingAudioChunks.IsEmpty)
+        {
+            var audioChunks = new List<byte[]>(2);
+            while (_pendingAudioChunks.TryDequeue(out var chunk))
+                audioChunks.Add(chunk);
+
+            int totalAudio = 0;
+            foreach (var chunk in audioChunks)
+                totalAudio += chunk.Length;
+
+            if (totalAudio > 0)
+            {
+                mergedAudio = new byte[totalAudio];
+                int offset = 0;
+                foreach (var chunk in audioChunks)
+                {
+                    Array.Copy(chunk, 0, mergedAudio, offset, chunk.Length);
+                    offset += chunk.Length;
+                }
+            }
+        }
 
         Interlocked.Increment(ref _framePending);
         _ = InvokeAsync(async () =>
@@ -890,19 +911,13 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             try
             {
                 if (_isPaused) return;
-                await JS.InvokeVoidAsync("renderNesRle", "nes-canvas", pixelData);
-                int totalAudio = audioChunks.Sum(c => c.Length);
-                if (totalAudio > 0)
+                if (mergedAudio is not null)
                 {
-                    var merged = new byte[totalAudio];
-                    int offset = 0;
-                    foreach (var chunk in audioChunks)
-                    {
-                        Array.Copy(chunk, 0, merged, offset, chunk.Length);
-                        offset += chunk.Length;
-                    }
-                    try { await JS.InvokeVoidAsync("pushAudioData", merged); }
-                    catch (JSDisconnectedException) { }
+                    await JS.InvokeVoidAsync("renderNesRleWithAudio", "nes-canvas", pixelData, mergedAudio);
+                }
+                else
+                {
+                    await JS.InvokeVoidAsync("renderNesRle", "nes-canvas", pixelData);
                 }
             }
             catch (JSDisconnectedException) { _canvasReady = false; }

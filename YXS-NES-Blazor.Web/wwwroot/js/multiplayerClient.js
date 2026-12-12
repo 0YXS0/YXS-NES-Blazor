@@ -2,6 +2,22 @@
     let connection = null, dotNetRef = null, fallbackToken = null;
     let currentRoom = null, participantId = null, reconnectToken = null, lastStatsAt = 0;
     let pendingFrame = null, latencyTimer = 0;
+    // 视频帧合并：收到帧只记录最新一帧，用 requestAnimationFrame 渲染，
+    // 避免慢设备/主线程繁忙时 WebSocket 消息在 JS 队列中累积、延迟持续增长。
+    let latestFrame = null, frameRafId = 0;
+
+    function scheduleFrameRender(frameData) {
+        latestFrame = frameData;
+        if (frameRafId) return; // 本帧周期已有待渲染帧，直接覆盖为最新帧
+        frameRafId = requestAnimationFrame(() => {
+            frameRafId = 0;
+            const data = latestFrame;
+            latestFrame = null;
+            if (data && document.getElementById('nes-canvas') && window.renderNesRle) {
+                window.renderNesRle('nes-canvas', data);
+            }
+        });
+    }
 
     const sessionKey = roomId => 'nes_mp_' + roomId;
     const notify = (method, ...args) => dotNetRef
@@ -111,7 +127,7 @@
             const frameData = base64ToBytes(frame.frameData);
             if (frameData && window.renderNesRle) {
                 if (document.getElementById('nes-canvas')) {
-                    window.renderNesRle('nes-canvas', frameData);
+                    scheduleFrameRender(frameData);
                     pendingFrame = null;
                 } else {
                     pendingFrame = frameData; // canvas 尚未就绪，缓存最新帧
@@ -219,10 +235,9 @@
         demotePlayer: id => invoke('DemotePlayer', id),
         reassignSlot: (participantId, newSlotIndex) => invoke('ReassignSlot', participantId, newSlotIndex),
         renderPendingFrame: () => {
-            if (pendingFrame && document.getElementById('nes-canvas') && window.renderNesRle) {
-                window.renderNesRle('nes-canvas', pendingFrame).catch(() => {});
-                pendingFrame = null;
-            }
+            const data = pendingFrame;
+            pendingFrame = null;
+            if (data && document.getElementById('nes-canvas')) scheduleFrameRender(data);
         },
         requestSaveState: async () => base64ToBytes(await invoke('RequestSaveState')),
         applySaveState: data => invoke('ApplySaveState',

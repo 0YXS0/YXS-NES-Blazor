@@ -115,6 +115,16 @@ window.renderNesRle = (function () {
     };
 })();
 
+// 单机路径：一次 JS 互操作同时完成画面渲染与音频入队。
+// 原先每帧先 renderNesRle 再 pushAudioData 两次往返，高 RTT 下会把有效帧率压到
+// "3 / (2 × RTT)"，合并后恢复为每帧一次往返。
+window.renderNesRleWithAudio = function (canvasId, rleBytes, audioBytes) {
+    window.renderNesRle(canvasId, rleBytes);
+    if (audioBytes && audioBytes.length > 0 && window.pushAudioData) {
+        window.pushAudioData(audioBytes);
+    }
+};
+
 // 将 Canvas 缩放到适应父容器（保持原始宽高比，不超出容器边界）
 // 同时启动 ResizeObserver 监听容器大小变化，自动重新适配
 window.fitCanvasToContainer = function (canvasId, containerSelector) {
