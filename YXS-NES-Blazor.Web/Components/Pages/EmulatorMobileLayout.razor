@@ -182,9 +182,13 @@ else
         {
             _orientation = await Base.JS.InvokeAsync<string>("getOrientation");
         }
-        catch (JSException)
+        catch (Exception ex)
         {
-            // JS 不可用时保持默认 portrait
+            // SSR 预渲染（静态渲染）阶段禁止 JS 互操作，会抛 InvalidOperationException，
+            // 运行期 JS 不可用则抛 JSException；两种情况都保持默认 portrait，
+            // 交互式渲染后由 OnAfterRenderAsync 注册方向监听。此处必须吞掉异常，
+            // 否则预渲染请求会以 500 结束（移动端整页无法加载）。
+            System.Diagnostics.Debug.WriteLine($"getOrientation 不可用：{ex.Message}");
         }
     }
 
