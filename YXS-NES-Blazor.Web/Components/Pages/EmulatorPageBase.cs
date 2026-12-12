@@ -48,6 +48,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     [Inject] internal NavigationManager NavigationManager { get; set; } = default!;
     [Inject] internal IHttpContextAccessor HttpContextAccessor { get; set; } = default!;
     [Inject] internal IAudioService AudioService { get; set; } = default!;
+    [Inject] internal EmulatorUiState UiState { get; set; } = default!;
 
     // ============================================================
     //  查询参数（由路由页面 Emulator.razor 通过 [SupplyParameterFromQuery] 传递）
@@ -203,6 +204,9 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     {
         // _currentInstance 由子类（Emulator.razor）管理
 
+        // 同一电路内页面重建：先用会话镜像恢复音量，避免滑块闪回 100
+        _volume = AudioService.MasterVolume;
+
         // ★ SSR 预渲染时通过 User-Agent 预判移动端，避免桌面布局闪现
         DetectMobileFromServer();
 
@@ -232,6 +236,10 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             _romId = NesHost.CurrentRomId ?? ""; // ★ 恢复 ROM ID
             _romInfo = NesHost.CurrentRomInfo;
             _isPaused = NesHost.IsPaused;        // ★ 同步暂停状态
+            // ★ 恢复跨导航 UI 状态：速度以 host 为准，缩放/槽位来自 scoped 会话镜像
+            _speedMultiplier = NesHost.SpeedMultiplier.ToString("G");
+            _canvasScale = UiState.CanvasScale;
+            _currentSlot = UiState.GetSlot(_romId);
             if (_mode == EmulatorMode.None)
                 _mode = EmulatorMode.Single;
         }
@@ -379,10 +387,21 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             try
             {
                 await JS.InvokeVoidAsync("initAudio", 48000);
+
+                // 恢复浏览器 localStorage 中的主音量，并同步会话镜像/滑块
+                var restoredVolume = await JS.InvokeAsync<int>("getAudioVolume");
+                _volume = Math.Clamp(restoredVolume, 0, 100);
+                AudioService.MasterVolume = _volume;
+                StateHasChanged();
             }
             catch (JSException ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Audio init failed: {ex.Message}");
+            }
+            catch (InvalidOperationException ex)
+            {
+                // 预渲染/电路未就绪：保持会话镜像值
+                System.Diagnostics.Debug.WriteLine($"Audio init unavailable: {ex.Message}");
             }
         }
 
@@ -735,6 +754,8 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             _romInfo = NesHost.CurrentRomInfo;
             _isRomLoaded = true;
             _lastLoadedRom = romId;
+            // ★ 按 ROM 恢复上次选中的存档槽位
+            _currentSlot = UiState.GetSlot(romId);
             ReloadSaveSlots();
 
             // 记录游玩历史
@@ -858,7 +879,18 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             NesHost.SetSpeedMultiplier(speed);
     }
 
-    internal void OnScaleChanged(int scale) => _canvasScale = scale;
+    internal void OnScaleChanged(int scale)
+    {
+        _canvasScale = scale;
+        UiState.CanvasScale = scale; // 跨导航恢复
+    }
+
+    internal void OnSlotChanged(int slot)
+    {
+        _currentSlot = slot;
+        UiState.SetSlot(_romId, slot); // 按 ROM 记忆
+        RefreshUI();
+    }
 
     // ============================================================
     //  单机帧回调
@@ -929,6 +961,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     internal async void OnVolumeChanged(int volume)
     {
         _volume = Math.Clamp(volume, 0, 100);
+        AudioService.MasterVolume = _volume; // 同一电路内页面重建后恢复
         try { await JS.InvokeVoidAsync("setAudioVolume", _volume); }
         catch { /* SSR 或断开连接时静默忽略 */ }
     }

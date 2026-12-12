@@ -24,6 +24,8 @@ internal sealed class FakeAudioService : IAudioService
     /// <summary>设置后 CollectSamples 抛出该异常一次（验证循环存活）</summary>
     public Exception? ThrowOnNextCollect;
 
+    public int MasterVolume { get; set; } = 100;
+
     public byte[]? CollectSamples(int count)
     {
         CollectRequests.Enqueue(count);

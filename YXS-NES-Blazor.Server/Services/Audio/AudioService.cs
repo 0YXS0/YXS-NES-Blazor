@@ -17,6 +17,15 @@ public class AudioService : IAudioService
     /// <summary>声道音量值（0-200），默认 100</summary>
     private readonly int[] _volumes = new int[16];
 
+    private int _masterVolume = 100;
+
+    /// <inheritdoc />
+    public int MasterVolume
+    {
+        get => _masterVolume;
+        set => _masterVolume = Math.Clamp(value, 0, 100);
+    }
+
     public AudioService(ILogger<AudioService> logger, INESHostService nesHost)
     {
         _logger = logger;

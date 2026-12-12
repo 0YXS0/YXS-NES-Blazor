@@ -84,6 +84,7 @@ public static class ServiceCollectionExtensions
 
         // 帧循环/音频/自动存档（Scoped，由 Emulator.razor 组件生命周期管理）
         services.AddScoped<FrameTimerService>();
+    services.AddScoped<EmulatorUiState>();
         services.AddScoped<AudioLoopService>();
         services.AddScoped<AutoSaveService>();
 

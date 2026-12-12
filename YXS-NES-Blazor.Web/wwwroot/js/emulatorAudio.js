@@ -8,6 +8,24 @@ let workletNode = null;
 let scriptNode = null;  // AudioWorklet 不可用时的降级
 let gainNode = null;    // 音量控制 GainNode（所有路径共用）
 
+// 主音量浏览器持久化：页面切换/刷新后恢复，避免回到 100%
+const VOLUME_STORAGE_KEY = 'nes_master_volume';
+
+function readSavedVolume() {
+    try {
+        const raw = window.localStorage.getItem(VOLUME_STORAGE_KEY);
+        if (raw === null) return 100;
+        const value = parseInt(raw, 10);
+        return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 100;
+    } catch (e) {
+        return 100;
+    }
+}
+
+function writeSavedVolume(volume) {
+    try { window.localStorage.setItem(VOLUME_STORAGE_KEY, String(volume)); } catch (e) { }
+}
+
 window.initAudio = async function (sampleRate) {
     if (audioCtx) {
         await audioCtx.close();
@@ -25,7 +43,7 @@ window.initAudio = async function (sampleRate) {
 
     // ★ 创建 GainNode 用于音量控制，连接至 destination
     gainNode = audioCtx.createGain();
-    gainNode.gain.value = 1.0;
+    gainNode.gain.value = readSavedVolume() / 100.0;
     gainNode.connect(audioCtx.destination);
 
     // ★ AudioWorklet 优先 → 不支持时降级 createScriptProcessor
@@ -78,11 +96,18 @@ window.tryResumeAudioSync = function () {
 };
 
 window.setAudioVolume = function (volume) {
-    // volume: 0-100, 映射到 gain 0.0-1.0
+    // volume: 0-100, 映射到 gain 0.0-1.0，并持久化到 localStorage
+    var clamped = Math.max(0, Math.min(100, Math.round(Number(volume) || 0)));
     if (gainNode) {
-        var gain = Math.max(0, Math.min(100, volume)) / 100.0;
-        gainNode.gain.value = gain;
+        gainNode.gain.value = clamped / 100.0;
     }
+    writeSavedVolume(clamped);
+};
+
+// 读取当前主音量（0-100），供 C# 页面初始化时同步滑块
+window.getAudioVolume = function () {
+    if (gainNode) return Math.round(gainNode.gain.value * 100);
+    return readSavedVolume();
 };
 
 window.pushAudioData = function (pcmBytes) {
