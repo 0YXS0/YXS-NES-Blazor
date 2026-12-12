@@ -423,7 +423,8 @@ public class NESRunner : IDisposable
                 nes.apu.Process(_soundBuffer, dwSize);
 
                 // ★ 锁内帧转换（避免 Use-After-Dispose）
-                ConvertFrameBuffer(nes);
+                // 注意：RGBA 帧缓冲仅在截图/存档/RequestFrame 时使用，
+                // 因此不再每帧转换（见 GetFramePixels 的按需转换），只做 RLE 编码。
                 _lastRleFrame = EncodeRle(nes);
 
                 FrameCount++;
@@ -533,18 +534,33 @@ public class NESRunner : IDisposable
 
     /// <summary>
     /// 返回当前帧缓冲的深拷贝（线程安全）。
+    /// RGBA 转换按需执行：只有截图、存档缩略图和 RequestFrame 会调用本方法，
+    /// 因此不在每帧 Tick 中转换（避免 60fps × 57,344 像素的无用查表与 229KB 写入）。
     /// </summary>
     /// <returns>256×224 RGBA 字节数组的副本，未加载 ROM 时返回 null</returns>
     public byte[]? GetFramePixels()
     {
-        // ★ 快照引用，防止 Dispose 在检查与复制间替换数组
-        var buffer = _frameBuffer;
-        if (buffer.Length == 0)
+        if (_disposed || _frameBuffer.Length == 0)
             return null;
 
-        var copy = new byte[buffer.Length];
-        Array.Copy(buffer, copy, buffer.Length);
-        return copy;
+        if (!TryEnterNesLock())
+            return null;
+        try
+        {
+            var nes = _nes;
+            if (nes == null)
+                return null;
+
+            ConvertFrameBuffer(nes);
+
+            var copy = new byte[_frameBuffer.Length];
+            Array.Copy(_frameBuffer, copy, _frameBuffer.Length);
+            return copy;
+        }
+        finally
+        {
+            ExitNesLock();
+        }
     }
 
     /// <summary>
