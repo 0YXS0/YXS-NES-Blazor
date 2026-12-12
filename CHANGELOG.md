@@ -9,6 +9,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-13
+
+### 性能 / Performance
+- 联机客户端视频帧改为按 `requestAnimationFrame` 合并（只渲染最新帧），避免弱网/慢设备下 WebSocket 消息在 JS 队列累积导致延迟持续增长
+- 单机每帧画面与音频合并为一次 JS 互操作（`renderNesRleWithAudio`），消除高 RTT 下每帧两次电路往返对有效帧率的限制
+
+### 修复 / Fixed
+- 业务 Hub 单客户端并行调用上限由 1 调整为 2：8MiB 存档上传/读档期间 `SendInput`/`Ping` 不再排队冻结（全局默认与 Blazor 电路仍为 1）
+
 ### 运维 / Operations
 - 生产 nginx 启用 gzip（`gzip_proxied any` + `gzip_types`）：首页 209KB → 24KB、`app.css` 121KB → 22KB、`signalr.min.js` 48KB → 14KB
 
