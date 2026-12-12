@@ -52,6 +52,8 @@ dotnet test YXS-NES-Blazor.Tests/YXS-NES-Blazor.Tests.csproj --nologo --blame-ha
 | `RoomService` 领域命令（建房/加入/开始/暂停/恢复/离开）此前无测试 | 补真实 RoomService + 测试替身 Hub/Manager 的行为测试 | `Room/RoomServiceTests` 全部方法（含暂停/恢复幂等回归） |
 | `NESInstanceManager` 房间→Runner 注册表无语义测试 | 覆盖缺失 ROM、重复创建替换、销毁移除与计数 | `Room/NESInstanceManagerTests` 全部方法 |
 | KeyboardEvent.code / Gamepad → NES 按钮映射无测试 | 表驱动锁定映射契约与摇杆死区边界 | `Utilities/ConverterTests` 全部方法 |
+| 模拟器 UI 状态在页面导航后重置（缩放、存档槽位） | Scoped 会话状态 + 按 ROM 记忆槽位 | `Services/EmulatorUiStateTests` 全部方法 |
+| 主音量仅存在于页面实例/客户端 GainNode，导航后丢失 | 服务端会话镜像 + 浏览器 localStorage 持久化 | `Services/AudioServiceTests` 全部方法 |
 
 ## 待后续阶段（002–007，未自动化）
 
