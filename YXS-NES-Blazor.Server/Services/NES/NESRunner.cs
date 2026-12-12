@@ -25,6 +25,8 @@ public class NESRunner : IDisposable
     // === NES 核心 ===
     private NesCore? _nes;
     private byte[] _frameBuffer = [];
+    /// <summary>RLE 编码复用的调色板索引缓冲（每帧覆盖写，避免 57KB/帧的 GC 分配）</summary>
+    private readonly byte[] _indexBuffer = new byte[VisibleWidth * VisibleHeight];
     private readonly WebSoundDataBuffer _soundBuffer;
     private readonly SemaphoreSlim _nesLock = new(1, 1);
     private bool _fourPlayer;
@@ -512,8 +514,8 @@ public class NESRunner : IDisposable
         int srcStride = PPU.SCREEN_WIDTH; // 272
         int dstStride = VisibleWidth;      // 256
 
-        // 提取调色板索引缓冲
-        byte[] indexBuffer = new byte[VisibleWidth * VisibleHeight];
+        // 提取调色板索引缓冲（复用成员缓冲，避免每帧 57KB 分配）
+        byte[] indexBuffer = _indexBuffer;
         fixed (byte* pIdx = indexBuffer)
         {
             for (int y = 0; y < VisibleHeight; y++)
