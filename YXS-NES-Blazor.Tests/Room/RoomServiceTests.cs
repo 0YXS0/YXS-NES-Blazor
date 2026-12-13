@@ -41,11 +41,11 @@ public sealed class RoomServiceTests : IAsyncDisposable
         _instances.Dispose();
     }
 
-    private Task<JoinRoomResult> CreateAsync(MultiplayerActor actor, string name = "测试房", string? romId = RomId)
+    private Task<JoinRoomResult> CreateAsync(MultiplayerActor actor, string name = "测试房", string? romId = RomId, int maxPlayers = 4)
         => _service.CreateRoomAsync(actor, new CreateRoomRequest
         {
             RoomName = name,
-            MaxPlayers = 4,
+            MaxPlayers = maxPlayers,
             RomId = romId
         });
 
@@ -196,6 +196,56 @@ public sealed class RoomServiceTests : IAsyncDisposable
             () => JoinAsync(_host, other.Room.RoomId));
 
         Assert.Contains("当前用户已在另一个房间中", ex.Message);
+    }
+
+    [Fact]
+    public async Task JoinRoom_WhenAllSlotsHeldByDisconnectedParticipants_ReturnsRoomFull()
+    {
+        // 回归：房主在线、访客已断线但仍占槽位时，第三个用户加入应得到“房间已满”，
+        // 而不是 LINQ 的 "Sequence contains no matching element"。
+        var roomId = (await CreateAsync(_host, maxPlayers: 2)).Room.RoomId;
+        await JoinAsync(_guest, roomId);
+        await _service.MarkDisconnectedAsync(_guest.ConnectionId);
+
+        var outsider = new MultiplayerActor("user-outsider", "Outsider", "conn-outsider");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => JoinAsync(outsider, roomId));
+
+        Assert.Contains("房间已满", ex.Message);
+        Assert.DoesNotContain("Sequence contains", ex.Message);
+    }
+
+    [Fact]
+    public async Task Rejoin_WithValidToken_AfterDisconnect_KeepsParticipant()
+    {
+        var roomId = (await CreateAsync(_host, maxPlayers: 2)).Room.RoomId;
+        var first = await _service.JoinRoomAsync(_guest, new JoinRoomRequest { RoomId = roomId });
+        await _service.MarkDisconnectedAsync(_guest.ConnectionId);
+
+        var rejoined = await _service.JoinRoomAsync(_guest, new JoinRoomRequest
+        {
+            RoomId = roomId,
+            ReconnectToken = first.ReconnectToken
+        });
+
+        Assert.Equal(first.ParticipantId, rejoined.ParticipantId);
+    }
+
+    [Fact]
+    public async Task Rejoin_WithInvalidToken_AfterDisconnect_ReturnsRoomFull()
+    {
+        var roomId = (await CreateAsync(_host, maxPlayers: 2)).Room.RoomId;
+        await JoinAsync(_guest, roomId);
+        await _service.MarkDisconnectedAsync(_guest.ConnectionId);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.JoinRoomAsync(_guest, new JoinRoomRequest
+            {
+                RoomId = roomId,
+                ReconnectToken = "invalid-token"
+            }));
+
+        Assert.Contains("房间已满", ex.Message);
     }
 
     [Fact]

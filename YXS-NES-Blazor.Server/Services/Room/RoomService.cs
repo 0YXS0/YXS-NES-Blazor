@@ -291,11 +291,19 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 }
                 else
                 {
-                    if (room.Participants.Values.Count(p => p.IsConnected && p.Role != PlayerRole.Spectator)
-                        >= room.MaxPlayers)
+                    // ★ 与槽位分配保持同一口径：断线但仍在重连宽限期内的参与者同样占用槽位。
+                    //   只统计在线人数会在“全员断线但槽位占满”时漏判，使下面的 First 抛 LINQ 异常。
+                    var occupiedSlots = room.Participants.Values.Count(p =>
+                        p.Role != PlayerRole.Spectator
+                        && p.SlotIndex >= 0 && p.SlotIndex < room.MaxPlayers);
+                    if (occupiedSlots >= room.MaxPlayers)
                         throw new InvalidOperationException("房间已满");
+
                     slotIndex = Enumerable.Range(0, room.MaxPlayers)
-                        .First(i => room.Participants.Values.All(p => p.Role == PlayerRole.Spectator || p.SlotIndex != i));
+                        .FirstOrDefault(i => room.Participants.Values.All(p =>
+                            p.Role == PlayerRole.Spectator || p.SlotIndex != i), -1);
+                    if (slotIndex < 0)
+                        throw new InvalidOperationException("房间已满");
                 }
 
                 var participantId = Guid.NewGuid().ToString("N");

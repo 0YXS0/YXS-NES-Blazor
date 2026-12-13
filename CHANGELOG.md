@@ -9,6 +9,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-12-13
+
+### 修复 / Fixed
+- 联机非房主底部控制栏不显示“按键方案”按钮：该按钮是本地按键配置入口，已移出房主专属条件，房主/访客均可用
+- 修复断线参与者仍占槽位时 `JoinRoom` 抛 `Sequence contains no matching element`：满员判定与槽位占用口径统一，槽位耗尽返回“房间已满”，并补充断线占位/重连回归测试
+
+### 测试 / Testing
+- 新增 3 项 RoomService 回归测试（断线占位满员、有效令牌重连、无效令牌满员）；测试总数 707 → 710
+
 ## [1.1.6] - 2026-12-13
 
 ### 修复 / Fixed
