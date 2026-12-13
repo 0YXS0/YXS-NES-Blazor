@@ -53,7 +53,7 @@
                         }
                     </div>
 
-                    <div class="pl-slot-signal">
+                    <div class="pl-slot-signal" title="网络 RTT（仅浏览器与联机 Hub 的往返，不含输入与画面渲染延迟）">
                         @if (isConnected && player.LatencyMs >= 0)
                         {
                             var level = player.LatencyMs switch { < 20 => 4, < 50 => 3, < 100 => 2, _ => 1 };
@@ -63,7 +63,7 @@
                                 <span class="signal-bar"></span>
                                 <span class="signal-bar"></span>
                             </div>
-                            <span class="signal-ms @LatencyClass(player.LatencyMs)">@player.LatencyMs</span>
+                            <span class="signal-ms @LatencyClass(player.LatencyMs)" title="网络 RTT：仅反映浏览器到联机 Hub 的往返时间">@player.LatencyMs</span>
                         }
                         else
                         {

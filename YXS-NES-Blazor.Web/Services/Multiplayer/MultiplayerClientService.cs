@@ -51,6 +51,14 @@ public sealed class MultiplayerClientService : IMultiplayerClientService
     public async Task EnsureConnectedAsync(CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
+        // 热路径：已连接且用户未变时不做任何 JS 往返、不重新签发票据。
+        // 输入以 20–60Hz 调用此方法，原先每次都会走一遍 Blazor→浏览器→服务端，
+        // 是联机输入不跟手的主要原因之一。
+        var currentUserId = _userService.CurrentUserId;
+        if (_initialized && _connectedUserId == currentUserId && IsConnected)
+            return;
+
         await _connectionGate.WaitAsync(ct);
         try
         {
@@ -108,8 +116,19 @@ public sealed class MultiplayerClientService : IMultiplayerClientService
         ClearCurrentRoom();
     }
 
-    public Task SendInputAsync(GameInputPayload input, CancellationToken ct = default)
-        => InvokeVoidAsync("multiplayerClient.sendInput", ct, input);
+    public async Task SendInputAsync(GameInputPayload input, CancellationToken ct = default)
+    {
+        // 输入是 fire-and-forget 热路径：不再每次 EnsureConnected（那会多一次
+        // 服务端→浏览器→服务端的 JS 互操作往返）。未连接时直接丢弃本次输入。
+        if (!_initialized || !IsConnected) return;
+
+        try
+        {
+            await _js.InvokeVoidAsync("multiplayerClient.sendInput", ct, input);
+        }
+        catch (JSDisconnectedException) { /* 电路/连接正在重建，输入可丢弃 */ }
+        catch (OperationCanceledException) { }
+    }
     public Task StartGameAsync(CancellationToken ct = default)
         => InvokeVoidAsync("multiplayerClient.startGame", ct);
     public Task PauseGameAsync(CancellationToken ct = default)
