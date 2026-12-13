@@ -501,6 +501,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                 _romInfo = RomStorage.ParseRomHeader(result.Room.RomId);
             _isRomLoaded = result.Room.State is RoomState.Starting or RoomState.Playing or RoomState.Paused;
             _isPaused = result.Room.State == RoomState.Paused;
+            UpdateMultiplayerInputSlot();
             // 立即展示房主在该 ROM 下的既有存档（房主可操作，其余成员只读浏览）
             ReloadSaveSlots();
             StateHasChanged();
@@ -547,6 +548,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         _canvasReady = false;
         _pendingAudioChunks.Clear(); // ★ 清空联机会话残留的音频数据
         _mode = EmulatorMode.Single;
+        UpdateMultiplayerInputSlot();
         EnsureSinglePlayerPipeline();
         await InvokeAsync(StateHasChanged);
     }
@@ -588,12 +590,14 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     {
         if (_mode != EmulatorMode.Multiplayer) return Task.CompletedTask;
         _players = _roomInfo?.Slots.ToList() ?? _players;
+        UpdateMultiplayerInputSlot();
         return InvokeAsync(StateHasChanged);
     }
 
     internal Task OnMultiplayerPlayerLeft(string participantId, int slotIndex)
     {
         _players.RemoveAll(p => p.ParticipantId == participantId);
+        UpdateMultiplayerInputSlot();
         return InvokeAsync(StateHasChanged);
     }
 
@@ -603,6 +607,7 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         var romIdChanged = info.RomId != null && info.RomId != _romId;
         _roomInfo = info;
         _players = info.Slots.ToList();
+        UpdateMultiplayerInputSlot();
         _isHost = info.HostParticipantId == _myParticipantId;
         _romId = info.RomId ?? _romId;
         // RomId 变化时同步解析 ROM 信息，确保游戏名称在标题栏/ControlBar 中正确显示
@@ -1280,6 +1285,25 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     /// 联机分支：仅提取 mySlot 对应端口的 flags 发送，防止篡改（NF5）。
     /// 单机分支：传递全部 4 端口状态到 SetControllerState。
     /// </summary>
+    /// <summary>
+    /// 把本地联机槽位同步给 JS 输入循环。JS 在联机模式下直接向 Hub 发送输入，
+    /// 避免“浏览器→Blazor 电路→服务端→浏览器→Hub”的多次往返。
+    /// 非联机或观战者传 -1，输入回退到原 Blazor 电路路径。
+    /// </summary>
+    internal void UpdateMultiplayerInputSlot()
+    {
+        var slot = -1;
+        if (_mode == EmulatorMode.Multiplayer)
+        {
+            var me = _players.FirstOrDefault(p => p.ParticipantId == _myParticipantId);
+            if (me is not null && me.Role != PlayerRole.Spectator && me.SlotIndex is >= 0 and < 4)
+                slot = me.SlotIndex;
+        }
+
+        try { _ = JS.InvokeVoidAsync("setMultiplayerInputSlot", slot); }
+        catch { /* SSR/电路未就绪时忽略 */ }
+    }
+
     [JSInvokable]
     public void OnInputChangeCombined(uint raw0, uint raw1, uint raw2, uint raw3)
     {

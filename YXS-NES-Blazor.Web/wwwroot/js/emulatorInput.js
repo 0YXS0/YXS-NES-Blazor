@@ -207,6 +207,14 @@ window.getCurrentInputFlags = function () {
 // 输入推送循环：状态变化立即发送，并以 20Hz 心跳重发完整状态。
 // 心跳保证长按不会被误判为输入失效，同时限制 SignalR 消息频率。
 let inputPushRunning = false;
+// 联机模式下 >=0 表示本地槽位：输入直接从浏览器发往联机 Hub，
+// 不再绕 Blazor 电路（浏览器→服务端→浏览器→Hub），避免每帧输入多两跳。
+let multiplayerInputSlot = -1;
+
+window.setMultiplayerInputSlot = function (slot) {
+    multiplayerInputSlot = (Number.isInteger(slot) && slot >= 0 && slot < 4) ? slot : -1;
+};
+
 window.startInputPush = function () {
     if (inputPushRunning) return;
     inputPushRunning = true;
@@ -219,12 +227,24 @@ window.startInputPush = function () {
         for (let i = 0; i < 4; i++) {
             if (portFlags[i] !== lastFlags[i]) { changed = true; break; }
         }
-        if ((changed || now - lastSentAt >= 50) && dotNetRef) {
-            // fire-and-forget：不 await，避免在 rAF 循环中产生并发调用风暴
-            dotNetRef.invokeMethodAsync('OnInputChangeCombined', portFlags[0], portFlags[1], portFlags[2], portFlags[3])
-                .catch(function () {
-                    // dotNetRef 可能在 Blazor 电路重连后过期，静默处理
-                });
+        if (changed || now - lastSentAt >= 50) {
+            if (multiplayerInputSlot >= 0 && window.multiplayerClient) {
+                // 联机：浏览器直发 Hub，输入链路只保留一次网络往返。
+                try { window.tryResumeAudioSync(); } catch (_) { }
+                try {
+                    const sent = window.multiplayerClient.sendInput({
+                        playerIndex: 0,
+                        buttonFlags: portFlags[multiplayerInputSlot]
+                    });
+                    if (sent && typeof sent.catch === 'function') sent.catch(function () { });
+                } catch (_) { /* 连接重建中，下一次心跳会重发 */ }
+            } else if (dotNetRef) {
+                // 单机/联机初始化阶段：沿用 Blazor 电路路径。
+                dotNetRef.invokeMethodAsync('OnInputChangeCombined', portFlags[0], portFlags[1], portFlags[2], portFlags[3])
+                    .catch(function () {
+                        // dotNetRef 可能在 Blazor 电路重连后过期，静默处理
+                    });
+            }
             lastFlags = [portFlags[0], portFlags[1], portFlags[2], portFlags[3]];
             lastSentAt = now;
         }
