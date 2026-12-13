@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
+using YXS_NES_Blazor.Server.Logging.Audit;
 using YXS_NES_Blazor.Server.Security;
 using YXS_NES_Blazor.Server.Services.User;
 using YXS_NES_Blazor.Tests.TestInfrastructure;
@@ -32,11 +33,54 @@ public sealed class UserServiceTests : IDisposable
         catch (UnauthorizedAccessException) { }
     }
 
-    private UserService CreateService()
+    private UserService CreateService(IAuditLogger? audit = null)
     {
         var env = new FakeWebHostEnvironment(_tempRoot);
         return new UserService(NullLogger<UserService>.Instance, env, _cookieSigner,
-            new FakeSaveStateService(), new FakeConfigurationService());
+            new FakeSaveStateService(), new FakeConfigurationService(), audit);
+    }
+
+    // === 审计事件 ===
+
+    [Fact]
+    public async Task Create_WritesUserCreatedAudit()
+    {
+        var audit = new RecordingAuditLogger();
+        var service = CreateService(audit);
+
+        var result = await service.Create("AuditAlice");
+
+        Assert.Equal(UserResult.Success, result);
+        var evt = Assert.Single(audit.Snapshot(), e => e.EventType == "user.created");
+        Assert.Equal("AuditAlice", evt.TargetName);
+    }
+
+    [Fact]
+    public async Task SwitchTo_CorrectPin_WritesLoginSuccessAudit()
+    {
+        var audit = new RecordingAuditLogger();
+        var service = CreateService(audit);
+        await service.Create("AuditBob", "1234");
+
+        var result = await service.SwitchTo("AuditBob", "1234");
+
+        Assert.Equal(UserResult.Success, result);
+        var evt = Assert.Single(audit.Snapshot(), e => e.EventType == "user.login_succeeded");
+        Assert.Equal("AuditBob", evt.ActorUserName);
+    }
+
+    [Fact]
+    public async Task SwitchTo_WrongPin_WritesLoginFailedAudit()
+    {
+        var audit = new RecordingAuditLogger();
+        var service = CreateService(audit);
+        await service.Create("AuditCarol", "1234");
+
+        var result = await service.SwitchTo("AuditCarol", "9999");
+
+        Assert.NotEqual(UserResult.Success, result);
+        var evt = Assert.Single(audit.Snapshot(), e => e.EventType == "user.login_failed");
+        Assert.Equal(AuditOutcome.Failure, evt.Outcome);
     }
 
     // === Default 用户 ===

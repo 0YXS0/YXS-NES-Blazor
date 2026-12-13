@@ -161,7 +161,19 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
         var userId = Context.User?.FindFirstValue(ClaimTypes.NameIdentifier);
         var userName = Context.User?.Identity?.Name;
         if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(userName))
+        {
+            TryAudit(new AuditEvent
+            {
+                EventType = "auth.ticket_failed",
+                Category = "security",
+                Outcome = AuditOutcome.Denied,
+                Reason = "联机身份无效",
+                ConnectionId = Context.ConnectionId,
+                TargetType = "connection",
+                TargetId = Context.ConnectionId
+            });
             throw new HubException("联机身份无效，请重新登录");
+        }
         return new MultiplayerActor(userId, userName, Context.ConnectionId);
     }
 

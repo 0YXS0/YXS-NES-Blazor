@@ -6,6 +6,7 @@ using YXS_NES_Blazor.Server.Security;
 using YXS_NES_Blazor.Server.Services.Configuration;
 using YXS_NES_Blazor.Server.Services.SaveState;
 using YXS_NES_Blazor.Server.Utilities;
+using YXS_NES_Blazor.Server.Logging.Audit;
 
 namespace YXS_NES_Blazor.Server.Services.User;
 
@@ -21,6 +22,7 @@ public class UserService
     private readonly CookieSigner _cookieSigner;
     private readonly ISaveStateService _saveStateService;
     private readonly IConfigurationService _configService;
+    private readonly IAuditLogger _audit;
     private readonly string _anonymousSessionId = Guid.NewGuid().ToString("N");
 
     /// <summary>当前设备标识（来自 nes_device Cookie）</summary>
@@ -78,15 +80,38 @@ public class UserService
     public event Action<string>? OnUserChanged;
 
     public UserService(ILogger<UserService> logger, IWebHostEnvironment env, CookieSigner cookieSigner,
-        ISaveStateService saveStateService, IConfigurationService configService)
+        ISaveStateService saveStateService, IConfigurationService configService,
+        IAuditLogger? audit = null)
     {
         _logger = logger;
         _cookieSigner = cookieSigner;
         _saveStateService = saveStateService;
         _configService = configService;
+        _audit = audit ?? NullAuditLogger.Instance;
         _usersDir = Path.Combine(env.ContentRootPath, "data", "users");
         EnsureDefaultUser();
     }
+
+    private void Audit(AuditEvent auditEvent)
+    {
+        try { _audit.Write(auditEvent); }
+        catch { /* 审计失败不影响业务 */ }
+    }
+
+    private void AuditLoginFailed(UserInfo user, string reason, string fromUser)
+        => Audit(new AuditEvent
+        {
+            EventType = "user.login_failed",
+            Category = AuditCategory.User,
+            Outcome = AuditOutcome.Failure,
+            Reason = reason,
+            ActorUserId = user.Id,
+            ActorUserName = user.Name,
+            TargetType = "user",
+            TargetId = user.Id,
+            TargetName = user.Name,
+            Detail = $"{{\"from\":\"{fromUser}\"}}"
+        });
 
     // === 初始化 ===
 
@@ -188,19 +213,27 @@ public class UserService
         if (user == null)
             return Task.FromResult(UserResult.NotFound);
 
+        var fromUser = CurrentUserName;
+
         // 有 PIN 则验证
         if (user.PinHash != null)
         {
             if (string.IsNullOrEmpty(pin))
+            {
+                AuditLoginFailed(user, "需要 PIN", fromUser);
                 return Task.FromResult(UserResult.InvalidPin);
+            }
 
             var (success, error) = UserPinHasher.VerifyWithLockout(pin, user);
             SaveUser(user); // 保存锁定状态变更
 
             if (!success)
+            {
+                AuditLoginFailed(user, error ?? "PIN 错误", fromUser);
                 return Task.FromResult(error?.Contains("锁定") == true
                     ? UserResult.PinLocked
                     : UserResult.InvalidPin);
+            }
         }
 
         // 切换成功
@@ -211,6 +244,18 @@ public class UserService
         IsLoaded = true;
 
         _logger.LogInformation("已切换到用户：{UserName}", userName);
+        Audit(new AuditEvent
+        {
+            EventType = "user.login_succeeded",
+            Category = AuditCategory.User,
+            ActorUserId = user.Id,
+            ActorUserName = user.Name,
+            ActorRole = user.Role,
+            TargetType = "user",
+            TargetId = user.Id,
+            TargetName = user.Name,
+            Detail = $"{{\"from\":\"{fromUser}\",\"hasPin\":{(user.PinHash != null ? "true" : "false")}}}"
+        });
         OnUserChanged?.Invoke(CurrentUserName);
         return Task.FromResult(UserResult.Success);
     }
@@ -270,6 +315,16 @@ public class UserService
         EnsureUserDirectory(userName);
 
         _logger.LogInformation("已创建用户：{UserName}（PIN={HasPin}）", userName, user.PinHash != null);
+        Audit(new AuditEvent
+        {
+            EventType = "user.created",
+            Category = AuditCategory.User,
+            ActorUserName = CurrentUserName,
+            TargetType = "user",
+            TargetId = user.Id,
+            TargetName = user.Name,
+            Detail = $"{{\"hasPin\":{(user.PinHash != null ? "true" : "false")}}}"
+        });
         return Task.FromResult(UserResult.Success);
     }
 
@@ -307,6 +362,17 @@ public class UserService
 
         _logger.LogInformation("用户 {UserName} PIN 已更新（HasPin={HasPin}）",
             CurrentUserName, user.PinHash != null);
+        Audit(new AuditEvent
+        {
+            EventType = "user.pin_changed",
+            Category = AuditCategory.User,
+            ActorUserId = user.Id,
+            ActorUserName = user.Name,
+            TargetType = "user",
+            TargetId = user.Id,
+            TargetName = user.Name,
+            Detail = $"{{\"hasPin\":{(user.PinHash != null ? "true" : "false")}}}"
+        });
         return Task.FromResult(UserResult.Success);
     }
 
@@ -353,6 +419,16 @@ public class UserService
         }
 
         _logger.LogInformation("已删除用户：{UserName}", CurrentUserName);
+        Audit(new AuditEvent
+        {
+            EventType = "user.deleted",
+            Category = AuditCategory.User,
+            ActorUserName = CurrentUserName,
+            TargetType = "user",
+            TargetId = user.Id,
+            TargetName = user.Name,
+            Detail = "{\"self\":true}"
+        });
 
         // 回退到 Default
         CurrentUserName = DefaultUserName;
@@ -452,6 +528,16 @@ public class UserService
 
         _logger.LogInformation("[审计] 用户角色变更：{UserName} {OldRole} → {NewRole}（操作者：{Operator}）",
             userName, oldRole, newRole, CurrentUserName);
+        Audit(new AuditEvent
+        {
+            EventType = "user.role_changed",
+            Category = AuditCategory.User,
+            ActorUserName = CurrentUserName,
+            TargetType = "user",
+            TargetId = user.Id,
+            TargetName = user.Name,
+            Detail = $"{{\"oldRole\":\"{oldRole}\",\"newRole\":\"{newRole}\"}}"
+        });
 
         return Task.FromResult(UserResult.Success);
     }
@@ -481,6 +567,17 @@ public class UserService
 
         _logger.LogInformation("[审计] 用户角色变更：{UserName} {OldRole} → {NewRole}（操作者：系统引导）",
             userName, oldRole, newRole);
+        Audit(new AuditEvent
+        {
+            EventType = "user.role_changed",
+            Category = AuditCategory.User,
+            ActorUserName = "系统",
+            ActorRole = "System",
+            TargetType = "user",
+            TargetId = user.Id,
+            TargetName = user.Name,
+            Detail = $"{{\"oldRole\":\"{oldRole}\",\"newRole\":\"{newRole}\",\"bootstrap\":true}}"
+        });
 
         return Task.FromResult(UserResult.Success);
     }
@@ -530,6 +627,16 @@ public class UserService
 
         _logger.LogInformation("[审计] 管理员删除用户：{UserName}（操作者：{Operator}）",
             userName, CurrentUserName);
+        Audit(new AuditEvent
+        {
+            EventType = "user.deleted",
+            Category = AuditCategory.User,
+            ActorUserName = CurrentUserName,
+            TargetType = "user",
+            TargetId = user.Id,
+            TargetName = user.Name,
+            Detail = "{\"admin\":true}"
+        });
 
         return Task.FromResult(UserResult.Success);
     }

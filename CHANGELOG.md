@@ -9,6 +9,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.10] - 2026-12-13
+
+### 新增 / Added
+- 审计范围扩展：用户登录/切换/创建/PIN 变更/角色变更/删除、ROM 上传/改名/删除、单机 ROM 加载/会话起止/暂停/恢复/复位、存档保存/加载/删除、配置保存/恢复默认、房间升/降观战/槽位重分配/存档下载、限速与房间命令失败、联机身份校验失败、系统启动/关闭
+- 审计页新增「类别」过滤（user/room/game/save/rom/security/system），可组合事件、操作者、房间、ROM、结果查询
+- 更新 `Doc/日志与审计设计.md` 的已实现事件清单
+
+### 测试 / Testing
+- 新增 UserService 审计事件与审计类别过滤测试；测试总数 722 → 725
+
 ## [1.1.9] - 2026-12-13
 
 ### 修复 / Fixed
