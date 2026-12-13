@@ -9,6 +9,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.11] - 2026-12-13
+
+### 修复 / Fixed
+- 联机输入改由浏览器直接发送到 Hub：移除每个输入经过 Blazor 电路与两次 JS 互操作的额外往返，修复“延迟显示 20ms 但实际手感 100ms+”的联机不跟手（单机路径不变）
+- `EnsureConnectedAsync` 热路径：已连接且用户未变时不再重复签发票据/走 JS；未连接时直接丢弃输入，避免阻塞和票据开销
+- 玩家列表中的延迟数字标注为“网络 RTT”，说明其不含输入与画面渲染延迟
+
+### 测试 / Testing
+- 测试总数保持 725 通过；本地实测联机输入由 `emulatorInput.js` 的 push 循环直接调用 `multiplayerClient.sendInput`，不再经过 Blazor 电路
+
 ## [1.1.10] - 2026-12-13
 
 ### 新增 / Added
