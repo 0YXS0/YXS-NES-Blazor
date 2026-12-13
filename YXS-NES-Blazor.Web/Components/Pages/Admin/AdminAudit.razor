@@ -35,6 +35,11 @@
                        @bind="_room" @bind:event="oninput" @onkeyup="HandleKeyUp" />
             </div>
             <div class="admin-filter-group">
+                <label class="admin-filter-label">ROM</label>
+                <input class="admin-filter-input" type="text" placeholder="游戏名 / ROM ID"
+                       @bind="_rom" @bind:event="oninput" @onkeyup="HandleKeyUp" />
+            </div>
+            <div class="admin-filter-group">
                 <label class="admin-filter-label">结果</label>
                 <select class="admin-filter-select" @bind="_outcome">
                     <option value="">全部</option>
@@ -190,6 +195,7 @@
     private string _eventType = "";
     private string _actor = "";
     private string _room = "";
+    private string _rom = "";
     private string _outcome = "";
     private string _keyword = "";
     private DateTime? _startTime;
@@ -236,6 +242,7 @@
         _eventType = "";
         _actor = "";
         _room = "";
+        _rom = "";
         _outcome = "";
         _keyword = "";
         _startTime = null;
@@ -278,6 +285,7 @@
                 EventType = string.IsNullOrWhiteSpace(_eventType) ? null : _eventType,
                 Actor = string.IsNullOrWhiteSpace(_actor) ? null : _actor,
                 Room = string.IsNullOrWhiteSpace(_room) ? null : _room,
+                Rom = string.IsNullOrWhiteSpace(_rom) ? null : _rom,
                 Outcome = string.IsNullOrWhiteSpace(_outcome) ? null : _outcome,
                 Keyword = string.IsNullOrWhiteSpace(_keyword) ? null : _keyword,
                 StartTime = start,
