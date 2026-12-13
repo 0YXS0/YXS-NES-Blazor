@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using YXS_NES_Blazor.Server.Data;
 using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Impl;
+using YXS_NES_Blazor.Server.Logging.Audit;
 using YXS_NES_Blazor.Server.Services;
 using YXS_NES_Blazor.Server.Services.Audio;
 using YXS_NES_Blazor.Server.Services.Background;
@@ -57,6 +58,19 @@ public static class ServiceCollectionExtensions
         {
             var env = sp.GetRequiredService<IWebHostEnvironment>();
             return new LogQueryService(env.ContentRootPath);
+        });
+
+        // === 审计日志（Singleton：业务事件写入 + 只读查询） ===
+        services.AddSingleton<IAuditLogger>(sp =>
+        {
+            var env = sp.GetRequiredService<IWebHostEnvironment>();
+            var logger = sp.GetRequiredService<ILogger<AuditLogStore>>();
+            return new AuditLogStore(env.ContentRootPath, logger);
+        });
+        services.AddSingleton(sp =>
+        {
+            var env = sp.GetRequiredService<IWebHostEnvironment>();
+            return new AuditQueryService(env.ContentRootPath);
         });
 
         // === 联机服务（Singleton：跨房间共享） ===

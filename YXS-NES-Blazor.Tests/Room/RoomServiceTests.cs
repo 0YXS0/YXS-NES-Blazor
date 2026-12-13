@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
 using YXS_NES_Blazor.Server.Hubs;
+using YXS_NES_Blazor.Server.Logging.Audit;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Services.NES;
@@ -22,6 +23,7 @@ public sealed class RoomServiceTests : IAsyncDisposable
     private readonly FakeRomStorage _romStorage;
     private readonly StubInstanceManager _instances;
     private readonly FakeHubContext _hub = new();
+    private readonly RecordingAuditLogger _audit = new();
     private readonly RoomService _service;
 
     private readonly MultiplayerActor _host = new("user-host", "HostUser", "conn-host");
@@ -32,7 +34,7 @@ public sealed class RoomServiceTests : IAsyncDisposable
         _romStorage = new FakeRomStorage();
         _romStorage.AddRom(RomId, TestRomFactory.BuildNrom(batteryBacked: false));
         _instances = new StubInstanceManager(fixture, _romStorage);
-        _service = new RoomService(_hub, _instances, _romStorage, NullLogger<RoomService>.Instance);
+        _service = new RoomService(_hub, _instances, _romStorage, _audit, NullLogger<RoomService>.Instance);
     }
 
     public async ValueTask DisposeAsync()
@@ -85,6 +87,62 @@ public sealed class RoomServiceTests : IAsyncDisposable
             () => CreateAsync(defaultUser));
 
         Assert.Contains("Default 用户不可联机", ex.Message);
+    }
+
+    // === 审计事件 ===
+
+    [Fact]
+    public async Task CreateRoom_WritesAuditEventWithActorAndRoomName()
+    {
+        var result = await CreateAsync(_host, "审计房");
+
+        var evt = _audit.Snapshot().Single(e => e.EventType == "room.created");
+        Assert.Equal("HostUser", evt.ActorUserName);
+        Assert.Equal(result.Room.RoomId, evt.RoomId);
+        Assert.Equal("审计房", evt.RoomName);
+        Assert.Equal(AuditOutcome.Success, evt.Outcome);
+    }
+
+    [Fact]
+    public async Task JoinRoom_WritesAuditEventWithGuestRoleAndSlot()
+    {
+        var roomId = (await CreateAsync(_host)).Room.RoomId;
+
+        await JoinAsync(_guest, roomId);
+
+        var evt = _audit.Snapshot().Single(e => e.EventType == "room.joined");
+        Assert.Equal("GuestUser", evt.ActorUserName);
+        Assert.Equal("Guest", evt.ActorRole);
+        Assert.Equal(1, evt.SlotIndex);
+        Assert.Equal(roomId, evt.RoomId);
+    }
+
+    [Fact]
+    public async Task JoinRoom_Failure_WritesFailureAudit()
+    {
+        var roomId = (await CreateAsync(_host, maxPlayers: 2)).Room.RoomId;
+        await JoinAsync(_guest, roomId);
+        await _service.MarkDisconnectedAsync(_guest.ConnectionId);
+
+        var outsider = new MultiplayerActor("user-outsider", "Outsider", "conn-outsider");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => JoinAsync(outsider, roomId));
+
+        var evt = _audit.Snapshot().Single(e => e.EventType == "room.join_failed");
+        Assert.Equal(AuditOutcome.Failure, evt.Outcome);
+        Assert.Contains("房间已满", evt.Reason);
+    }
+
+    [Fact]
+    public async Task LeaveRoom_WritesAuditEvent()
+    {
+        var roomId = (await CreateAsync(_host)).Room.RoomId;
+        await JoinAsync(_guest, roomId);
+
+        await _service.LeaveRoomAsync(_guest);
+
+        var evt = _audit.Snapshot().Single(e => e.EventType == "room.left");
+        Assert.Equal("GuestUser", evt.ActorUserName);
+        Assert.Equal(roomId, evt.RoomId);
     }
 
     // === 开始游戏前置条件 ===
