@@ -9,6 +9,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.9] - 2026-12-13
+
+### 修复 / Fixed
+- 修复“审计日志”导航项被误嵌入“日志查看”的 `<li>` 导致换行、高度异常与标题不在同一排
+- 审计日志页补充“自 v1.1.8 起记录、历史操作请查看「日志查看」”的说明与空结果提示
+
 ## [1.1.8] - 2026-12-13
 
 ### 新增 / Added
