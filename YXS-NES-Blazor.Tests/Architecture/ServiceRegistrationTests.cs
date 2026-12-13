@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using YXS_NES_Blazor.Server.Extensions;
 using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Impl;
+using YXS_NES_Blazor.Server.Logging.Audit;
 using YXS_NES_Blazor.Server.Security;
 using YXS_NES_Blazor.Server.Services.Audio;
 using YXS_NES_Blazor.Server.Services.Background;
@@ -102,6 +103,8 @@ public sealed class ServiceRegistrationTests : IDisposable
     [InlineData(typeof(UserService), ServiceLifetime.Scoped)]
     [InlineData(typeof(FrameTimerService), ServiceLifetime.Scoped)]
     [InlineData(typeof(EmulatorUiState), ServiceLifetime.Scoped)]
+    [InlineData(typeof(IAuditLogger), ServiceLifetime.Singleton)]
+    [InlineData(typeof(AuditQueryService), ServiceLifetime.Singleton)]
     [InlineData(typeof(AudioLoopService), ServiceLifetime.Scoped)]
     [InlineData(typeof(AutoSaveService), ServiceLifetime.Scoped)]
     public void AddNesEmulatorServices_RegistersExpectedLifetime(Type serviceType, ServiceLifetime lifetime)

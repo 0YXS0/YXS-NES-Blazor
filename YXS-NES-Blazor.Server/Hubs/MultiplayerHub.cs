@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.SignalR;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Security;
+using YXS_NES_Blazor.Server.Logging.Audit;
 using YXS_NES_Blazor.Server.Services.Room;
 
 namespace YXS_NES_Blazor.Server.Hubs;
@@ -13,13 +14,16 @@ namespace YXS_NES_Blazor.Server.Hubs;
 public sealed class MultiplayerHub : Hub<IMultiplayerClient>
 {
     private readonly IRoomService _roomService;
+    private readonly IAuditLogger _audit;
     private readonly Serilog.ILogger _logger;
 
     public MultiplayerHub(
         IRoomService roomService,
+        IAuditLogger audit,
         ILogger<MultiplayerHub> logger)
     {
         _roomService = roomService;
+        _audit = audit;
         _logger = Serilog.Log.Logger
             .ForContext("SourceContext", typeof(MultiplayerHub).FullName!)
             .ForContext("LogCategory", "Multiplayer");
@@ -113,14 +117,43 @@ public sealed class MultiplayerHub : Hub<IMultiplayerClient>
         var actor = GetActor();
         _logger.Information("联机连接建立：Connection={ConnectionId} UserId={UserId}",
             Context.ConnectionId, actor.UserId);
+        TryAudit(new AuditEvent
+        {
+            EventType = "room.connected",
+            Category = AuditCategory.Room,
+            ActorUserId = actor.UserId,
+            ActorUserName = actor.UserName,
+            ConnectionId = actor.ConnectionId,
+            TargetType = "connection",
+            TargetId = actor.ConnectionId
+        });
         return base.OnConnectedAsync();
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
+        var userId = Context.User?.FindFirstValue(ClaimTypes.NameIdentifier);
+        var userName = Context.User?.Identity?.Name;
         await _roomService.MarkDisconnectedAsync(Context.ConnectionId, CancellationToken.None);
         _logger.Information("联机连接断开：Connection={ConnectionId}", Context.ConnectionId);
+        TryAudit(new AuditEvent
+        {
+            EventType = "room.disconnected",
+            Category = AuditCategory.Room,
+            ActorUserId = userId,
+            ActorUserName = userName,
+            ConnectionId = Context.ConnectionId,
+            TargetType = "connection",
+            TargetId = Context.ConnectionId,
+            Reason = exception?.Message ?? "连接关闭"
+        });
         await base.OnDisconnectedAsync(exception);
+    }
+
+    private void TryAudit(AuditEvent auditEvent)
+    {
+        try { _audit.Write(auditEvent); }
+        catch { /* 审计失败不影响连接 */ }
     }
 
     private MultiplayerActor GetActor()

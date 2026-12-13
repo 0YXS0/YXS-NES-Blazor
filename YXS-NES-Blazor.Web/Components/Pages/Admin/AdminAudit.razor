@@ -1,0 +1,380 @@
+@page "/admin/audit"
+@rendermode InteractiveServer
+@using YXS_NES_Blazor.Server.Logging.Audit
+@implements IDisposable
+
+<PageTitle>审计日志 - YXS-NES</PageTitle>
+
+<div class="admin-page admin-page-logs">
+
+    <header class="admin-header">
+        <h1 class="admin-title">审计日志</h1>
+        <p class="admin-subtitle">管理员 · 谁在什么时候对什么做了什么</p>
+    </header>
+
+    <div class="admin-logs-filter">
+        <div class="admin-filter-row">
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">事件</label>
+                <select class="admin-filter-select" @bind="_eventType">
+                    <option value="">全部</option>
+                    @foreach (var type in _eventTypes)
+                    {
+                        <option value="@type">@type</option>
+                    }
+                </select>
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">操作者</label>
+                <input class="admin-filter-input" type="text" placeholder="用户名 / 用户 ID"
+                       @bind="_actor" @bind:event="oninput" @onkeyup="HandleKeyUp" />
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">房间</label>
+                <input class="admin-filter-input" type="text" placeholder="房间名 / 房间号"
+                       @bind="_room" @bind:event="oninput" @onkeyup="HandleKeyUp" />
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">ROM</label>
+                <input class="admin-filter-input" type="text" placeholder="游戏名 / ROM ID"
+                       @bind="_rom" @bind:event="oninput" @onkeyup="HandleKeyUp" />
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">结果</label>
+                <select class="admin-filter-select" @bind="_outcome">
+                    <option value="">全部</option>
+                    <option value="success">success</option>
+                    <option value="failure">failure</option>
+                    <option value="denied">denied</option>
+                </select>
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">起始时间</label>
+                <input class="admin-filter-input" type="datetime-local" @bind="_startTime" />
+            </div>
+            <div class="admin-filter-group">
+                <label class="admin-filter-label">结束时间</label>
+                <input class="admin-filter-input" type="datetime-local" @bind="_endTime" />
+            </div>
+            <div class="admin-filter-group admin-filter-grow">
+                <label class="admin-filter-label">关键词</label>
+                <input class="admin-filter-input" type="text" placeholder="原因 / 对象 / 事件类型..."
+                       @bind="_keyword" @bind:event="oninput" @onkeyup="HandleKeyUp" />
+            </div>
+            <div class="admin-filter-actions">
+                <button class="nes-btn-user-primary" @onclick="QueryLogs">🔍 查询</button>
+                <button class="nes-btn-user-secondary" @onclick="ResetFilter">重置</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="admin-crt">
+        <div class="admin-crt-screen">
+            @if (!_hasQueried)
+            {
+                <div class="admin-empty">
+                    <span class="admin-empty-text">INPUT QUERY</span>
+                    <p class="admin-empty-hint">选择条件后点击「查询」查看审计事件</p>
+                </div>
+            }
+            else if (_result.Items.Count == 0)
+            {
+                <div class="admin-empty">
+                    <span class="admin-empty-text">@(_queryError ? "QUERY ERROR" : "NO RESULTS")</span>
+                    <p class="admin-empty-hint">@(_queryError ? "查询执行失败，请检查日志数据库" : "没有匹配的审计事件")</p>
+                </div>
+            }
+            else
+            {
+                <table class="admin-table admin-logs-table">
+                    <thead>
+                        <tr>
+                            <th class="admin-th-time">时间</th>
+                            <th>事件</th>
+                            <th>操作者</th>
+                            <th>对象</th>
+                            <th>房间</th>
+                            <th>ROM</th>
+                            <th>结果</th>
+                            <th class="admin-th-message">原因</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in _result.Items)
+                        {
+                            <tr class="admin-log-row @(_expandedId == entry.Id ? "admin-log-row-active" : "")" @key="entry.Id"
+                                @onclick="() => ToggleExpand(entry.Id)">
+                                <td class="admin-cell-time">@FormatTime(entry.Timestamp)</td>
+                                <td><code>@entry.EventType</code></td>
+                                <td>@DisplayActor(entry)</td>
+                                <td>@DisplayTarget(entry)</td>
+                                <td class="admin-cell-instance">@DisplayRoom(entry)</td>
+                                <td class="admin-cell-instance">@DisplayRom(entry)</td>
+                                <td>
+                                    <span class="admin-log-level @OutcomeClass(entry.Outcome)">@entry.Outcome</span>
+                                </td>
+                                <td class="admin-cell-msg" title="@entry.Reason">@Truncate(entry.Reason, 60)</td>
+                            </tr>
+                            @if (_expandedId == entry.Id)
+                            {
+                                <tr class="admin-log-detail-row">
+                                    <td colspan="8">
+                                        <div class="admin-log-detail">
+                                            <div class="admin-detail-meta">
+                                                <span>操作者：<code>@DisplayActor(entry)</code></span>
+                                                <span>目标：<code>@DisplayTarget(entry)</code></span>
+                                                <span>房间：<code>@(entry.RoomName ?? "—")（@(entry.RoomId ?? "—")）</code></span>
+                                                <span>ROM：<code>@(entry.RomName ?? "—")（@(entry.RomId ?? "—")）</code></span>
+                                                <span>Participant：<code>@(entry.ParticipantId ?? "—")</code></span>
+                                                <span>Slot：<code>@(entry.SlotIndex?.ToString() ?? "—")</code></span>
+                                                <span>Connection：<code>@(entry.ConnectionId ?? "—")</code></span>
+                                                <span>TraceId：<code>@(entry.TraceId ?? "—")</code></span>
+                                            </div>
+                                            @if (!string.IsNullOrEmpty(entry.Reason))
+                                            {
+                                                <div class="admin-detail-field">
+                                                    <span class="admin-detail-label">原因</span>
+                                                    <pre class="admin-detail-pre">@entry.Reason</pre>
+                                                </div>
+                                            }
+                                            @if (!string.IsNullOrEmpty(entry.Detail))
+                                            {
+                                                <div class="admin-detail-field">
+                                                    <span class="admin-detail-label">附加信息</span>
+                                                    <pre class="admin-detail-pre admin-detail-json">@FormatJson(entry.Detail)</pre>
+                                                </div>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+        <div class="admin-crt-scanlines"></div>
+    </div>
+
+    <div class="admin-footer">
+        <div class="admin-footer-count">
+            @if (_hasQueried)
+            {
+                <span>共 <strong>@_result.TotalCount</strong> 条，第 @_currentPage / @_totalPages 页</span>
+            }
+        </div>
+        @if (_hasQueried && _totalPages > 1)
+        {
+            <div class="admin-footer-pages">
+                <button class="admin-page-btn" @onclick="() => GoToPage(_currentPage - 1)"
+                        disabled="@(_currentPage <= 1)">◀ 上一页</button>
+                @foreach (var pg in GetVisiblePages())
+                {
+                    if (pg == -1)
+                    {
+                        <span class="admin-page-ellipsis">…</span>
+                    }
+                    else
+                    {
+                        <button class="admin-page-num @(pg == _currentPage ? "active" : "")"
+                                @onclick="() => GoToPage(pg)">@pg</button>
+                    }
+                }
+                <button class="admin-page-btn" @onclick="() => GoToPage(_currentPage + 1)"
+                        disabled="@(_currentPage >= _totalPages)">下一页 ▶</button>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Inject] private AuditQueryService AuditQuery { get; set; } = default!;
+    [Inject] private UserService UserService { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    private string _eventType = "";
+    private string _actor = "";
+    private string _room = "";
+    private string _rom = "";
+    private string _outcome = "";
+    private string _keyword = "";
+    private DateTime? _startTime;
+    private DateTime? _endTime;
+    private List<string> _eventTypes = new();
+
+    private AuditQueryResult _result = new();
+    private int _currentPage = 1;
+    private bool _hasQueried;
+    private bool _queryError;
+    private long _expandedId = -1;
+
+    private int _totalPages => Math.Max(1, (int)Math.Ceiling(_result.TotalCount / 50.0));
+
+    protected override void OnInitialized()
+    {
+        if (!UserService.IsAdmin())
+        {
+            Nav.NavigateTo("/");
+            return;
+        }
+
+        UserService.OnUserChanged += OnUserChangedHandler;
+        _eventTypes = AuditQuery.GetDistinctEventTypes();
+    }
+
+    private void OnUserChangedHandler(string _)
+    {
+        if (!UserService.IsAdmin())
+            Nav.NavigateTo("/", forceLoad: false);
+    }
+
+    public void Dispose() => UserService.OnUserChanged -= OnUserChangedHandler;
+
+    private void QueryLogs()
+    {
+        _currentPage = 1;
+        _expandedId = -1;
+        ExecuteQuery();
+    }
+
+    private void ResetFilter()
+    {
+        _eventType = "";
+        _actor = "";
+        _room = "";
+        _rom = "";
+        _outcome = "";
+        _keyword = "";
+        _startTime = null;
+        _endTime = null;
+        _currentPage = 1;
+        _expandedId = -1;
+        _hasQueried = false;
+        _queryError = false;
+        _result = new AuditQueryResult();
+    }
+
+    private void GoToPage(int page)
+    {
+        if (page < 1 || page > _totalPages) return;
+        _currentPage = page;
+        _expandedId = -1;
+        ExecuteQuery();
+    }
+
+    private void HandleKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") QueryLogs();
+    }
+
+    private void ToggleExpand(long id) => _expandedId = _expandedId == id ? -1 : id;
+
+    private void ExecuteQuery()
+    {
+        DateTime? start = _startTime.HasValue
+            ? DateTime.SpecifyKind(_startTime.Value, DateTimeKind.Local).ToUniversalTime()
+            : null;
+        DateTime? end = _endTime.HasValue
+            ? DateTime.SpecifyKind(_endTime.Value, DateTimeKind.Local).ToUniversalTime()
+            : null;
+
+        try
+        {
+            _result = AuditQuery.Query(new AuditQueryFilter
+            {
+                EventType = string.IsNullOrWhiteSpace(_eventType) ? null : _eventType,
+                Actor = string.IsNullOrWhiteSpace(_actor) ? null : _actor,
+                Room = string.IsNullOrWhiteSpace(_room) ? null : _room,
+                Rom = string.IsNullOrWhiteSpace(_rom) ? null : _rom,
+                Outcome = string.IsNullOrWhiteSpace(_outcome) ? null : _outcome,
+                Keyword = string.IsNullOrWhiteSpace(_keyword) ? null : _keyword,
+                StartTime = start,
+                EndTime = end,
+                Page = _currentPage,
+                PageSize = 50
+            });
+            _queryError = false;
+        }
+        catch
+        {
+            _result = new AuditQueryResult();
+            _queryError = true;
+        }
+
+        _hasQueried = true;
+    }
+
+    private static string DisplayActor(AuditEvent e)
+    {
+        var name = string.IsNullOrWhiteSpace(e.ActorUserName) ? (e.ActorUserId ?? "系统") : e.ActorUserName;
+        return string.IsNullOrWhiteSpace(e.ActorRole) ? name : $"{name}（{e.ActorRole}）";
+    }
+
+    private static string DisplayTarget(AuditEvent e)
+    {
+        if (string.IsNullOrWhiteSpace(e.TargetType)) return "—";
+        var name = e.TargetName ?? e.TargetId ?? "";
+        return string.IsNullOrWhiteSpace(name) ? e.TargetType : $"{e.TargetType} {name}";
+    }
+
+    private static string DisplayRoom(AuditEvent e)
+    {
+        if (string.IsNullOrWhiteSpace(e.RoomName) && string.IsNullOrWhiteSpace(e.RoomId)) return "—";
+        if (string.IsNullOrWhiteSpace(e.RoomName)) return e.RoomId!;
+        return $"{e.RoomName}（{e.RoomId}）";
+    }
+
+    private static string DisplayRom(AuditEvent e)
+    {
+        if (string.IsNullOrWhiteSpace(e.RomName) && string.IsNullOrWhiteSpace(e.RomId)) return "—";
+        if (string.IsNullOrWhiteSpace(e.RomName)) return e.RomId!;
+        return $"{e.RomName}（{e.RomId}）";
+    }
+
+    private static string OutcomeClass(string outcome) => outcome switch
+    {
+        AuditOutcome.Failure or "error" => "admin-log-level-error",
+        AuditOutcome.Denied => "admin-log-level-warning",
+        _ => "admin-log-level-info"
+    };
+
+    private static string Truncate(string? value, int max)
+        => string.IsNullOrEmpty(value) ? "—" : (value.Length <= max ? value : value[..max] + "…");
+
+    private static string FormatTime(string? timestamp)
+    {
+        if (string.IsNullOrEmpty(timestamp)) return "—";
+        return DateTime.TryParse(timestamp, null,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var dt)
+            ? dt.ToLocalTime().ToString("MM-dd HH:mm:ss")
+            : timestamp;
+    }
+
+    private static string FormatJson(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return System.Text.Json.JsonSerializer.Serialize(doc.RootElement,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+        catch
+        {
+            return json;
+        }
+    }
+
+    private IEnumerable<int> GetVisiblePages()
+    {
+        const int window = 2;
+        var pages = new List<int>();
+        for (var i = 1; i <= _totalPages; i++)
+        {
+            if (i == 1 || i == _totalPages || Math.Abs(i - _currentPage) <= window)
+                pages.Add(i);
+            else if (pages.Count > 0 && pages[^1] != -1)
+                pages.Add(-1);
+        }
+        return pages;
+    }
+}

@@ -55,6 +55,7 @@ dotnet test YXS-NES-Blazor.Tests/YXS-NES-Blazor.Tests.csproj --nologo --blame-ha
 | 模拟器 UI 状态在页面导航后重置（缩放、存档槽位） | Scoped 会话状态 + 按 ROM 记忆槽位 | `Services/EmulatorUiStateTests` 全部方法 |
 | 主音量仅存在于页面实例/客户端 GainNode，导航后丢失 | 服务端会话镜像 + 浏览器 localStorage 持久化 | `Services/AudioServiceTests` 全部方法 |
 | 满员判定只看在线人数，断线占位时 JoinRoom 抛 LINQ 异常 | 满员与槽位占用口径统一，返回业务错误 | `RoomServiceTests.JoinRoom_WhenAllSlotsHeldByDisconnectedParticipants_ReturnsRoomFull` / `Rejoin_*` |
+| 日志只按 Level/Category/Instance 过滤，无法按用户/ROM/房间与动作对象查询 | 新增审计事件表、写入服务与 `/admin/audit` 页面 | `Services/AuditLogTests` 全部方法 / `RoomServiceTests.*_WritesAuditEvent*` |
 
 ## 待后续阶段（002–007，未自动化）
 

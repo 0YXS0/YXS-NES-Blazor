@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Models.Storage;
 using YXS_NES_Blazor.Server.Security;
+using YXS_NES_Blazor.Server.Logging.Audit;
 using YXS_NES_Blazor.Server.Services.Room;
 using YXS_NES_Blazor.Server.Services.SaveState;
 
@@ -66,6 +67,7 @@ public sealed class HubTestFixture : IAsyncDisposable
                     // 替换为 Fake 实现
                     services.AddSingleton<IMultiplayerTicketService>(_fakeTicket);
                     services.AddSingleton<IRoomService>(_fakeRoom);
+        services.AddSingleton<IAuditLogger>(NullAuditLogger.Instance);
                     services.AddSingleton<ISaveStateService>(new FakeSaveStateService());
 
                     // SignalR + MessagePack + 限速 Filter

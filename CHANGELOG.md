@@ -9,6 +9,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.1.8] - 2026-12-13
+
+### 新增 / Added
+- 新增审计日志（`AuditEvents` 表 + `IAuditLogger` + `/admin/audit` 页面）：记录房间创建/加入/重连/加入失败/离开/踢人/断线/房主迁移/开始/暂停/恢复/复位/换卡/存档加载/销毁与联机连接，包含操作者、角色、房间名、ROM 名等人类可读字段
+- 审计页支持按事件类型、操作者、房间、ROM、结果、时间范围、关键词过滤，展开查看 Participant/Slot/Connection/TraceId/Detail
+- 新增 `Doc/日志与审计设计.md`
+
+### 测试 / Testing
+- 新增 `AuditLogStore`/`AuditQueryService` 与 RoomService 审计事件测试；测试总数 710 → 722
+
 ## [1.1.7] - 2026-12-13
 
 ### 修复 / Fixed

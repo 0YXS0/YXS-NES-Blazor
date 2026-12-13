@@ -9,6 +9,7 @@ using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Services.RomStorage;
 using YXS_NES_Blazor.Server.Logging;
+using YXS_NES_Blazor.Server.Logging.Audit;
 
 namespace YXS_NES_Blazor.Server.Services.Room;
 
@@ -38,6 +39,7 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
     private readonly IHubContext<MultiplayerHub, IMultiplayerClient> _hubContext;
     private readonly INESInstanceManager _nesInstanceManager;
     private readonly IRomStorageService _romStorage;
+    private readonly IAuditLogger _audit;
     private readonly ILogger<RoomService> _logger;
     private Task? _cleanupTask;
 
@@ -47,15 +49,46 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             .ForContext("LogCategory", "Multiplayer")
             .ForContext("InstanceTag", $"Room {roomId}");
 
+    /// <summary>审计写入统一兜底：存储失败不影响房间业务。</summary>
+    private void Audit(AuditEvent auditEvent)
+    {
+        try { _audit.Write(auditEvent); }
+        catch { /* ignore */ }
+    }
+
+    private string? GetRomName(string? romId)
+    {
+        if (string.IsNullOrWhiteSpace(romId)) return null;
+        try { return _romStorage.GetRomInfo(romId)?.GameName; }
+        catch { return null; }
+    }
+
+    private void AuditHostTransferred(GameRoom room, RoomParticipant? newHost, string cause)
+        => Audit(new AuditEvent
+        {
+            EventType = "room.host_transferred",
+            Category = AuditCategory.Room,
+            ActorUserName = "系统",
+            ActorRole = "System",
+            TargetType = "user",
+            TargetId = newHost?.UserId,
+            TargetName = newHost?.UserName,
+            RoomId = room.RoomId,
+            RoomName = room.RoomName,
+            Detail = $"{{\"cause\":\"{cause}\"}}"
+        });
+
     public RoomService(
         IHubContext<MultiplayerHub, IMultiplayerClient> hubContext,
         INESInstanceManager nesInstanceManager,
         IRomStorageService romStorage,
+        IAuditLogger audit,
         ILogger<RoomService> logger)
     {
         _hubContext = hubContext;
         _nesInstanceManager = nesInstanceManager;
         _romStorage = romStorage;
+        _audit = audit;
         _logger = logger;
     }
 
@@ -188,6 +221,23 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             throw;
         }
         RoomLog(room.RoomId).Information("创建房间：Room={RoomId} HostUserId={UserId}", room.RoomId, actor.UserId);
+        Audit(new AuditEvent
+        {
+            EventType = "room.created",
+            Category = AuditCategory.Room,
+            ActorUserId = actor.UserId,
+            ActorUserName = actor.UserName,
+            ActorRole = PlayerRole.Host.ToString(),
+            ConnectionId = actor.ConnectionId,
+            TargetType = "room",
+            TargetId = room.RoomId,
+            TargetName = room.RoomName,
+            RoomId = room.RoomId,
+            RoomName = room.RoomName,
+            RomId = room.RomId,
+            RomName = GetRomName(room.RomId),
+            Detail = $"{{\"maxPlayers\":{room.MaxPlayers},\"private\":{(room.IsPrivate ? "true" : "false")}}}"
+        });
         return CreateJoinResult(room, host, reconnectToken);
     }
 
@@ -344,6 +394,25 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
             RoomLog(room.RoomId).Information("加入房间：Room={RoomId} Participant={ParticipantId} Reconnect={Reconnect}",
                 room.RoomId, join.Participant.ParticipantId, join.IsReconnect);
+
+            Audit(new AuditEvent
+            {
+                EventType = join.IsReconnect ? "room.reconnected" : "room.joined",
+                Category = AuditCategory.Room,
+                ActorUserId = actor.UserId,
+                ActorUserName = actor.UserName,
+                ActorRole = join.Participant.Role.ToString(),
+                ConnectionId = actor.ConnectionId,
+                TargetType = "room",
+                TargetId = room.RoomId,
+                TargetName = room.RoomName,
+                RoomId = room.RoomId,
+                RoomName = room.RoomName,
+                ParticipantId = join.Participant.ParticipantId,
+                SlotIndex = join.Participant.SlotIndex,
+                RomId = room.RomId,
+                RomName = GetRomName(room.RomId)
+            });
             return new JoinRoomResult
             {
                 Room = snapshot,
@@ -352,8 +421,22 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
                 ReconnectExpiresAt = join.Participant.ReconnectExpiresAt
             };
         }
-        catch
+        catch (Exception ex)
         {
+            Audit(new AuditEvent
+            {
+                EventType = "room.join_failed",
+                Category = AuditCategory.Room,
+                Outcome = AuditOutcome.Failure,
+                Reason = ex.Message,
+                ActorUserId = actor.UserId,
+                ActorUserName = actor.UserName,
+                ConnectionId = actor.ConnectionId,
+                TargetType = "room",
+                TargetId = request.RoomId,
+                RoomId = request.RoomId
+            });
+
             await _registryGate.WaitAsync(ct);
             try
             {
@@ -386,8 +469,11 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             {
                 newHost = PromoteNextHost(room);
                 if (newHost is not null)
+                {
                     RoomLog(room.RoomId).Information("房主已迁移（离开）：Room={RoomId} NewHost={NewHost}",
                         room.RoomId, newHost.UserName);
+                    AuditHostTransferred(room, newHost, "left");
+                }
                 destroy = newHost is null;
             }
             room.LastActiveAt = DateTime.UtcNow;
@@ -399,6 +485,24 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         if (result.Participant is null) return;
         RoomLog(room.RoomId).Information("玩家离开房间：Room={RoomId} UserName={UserName} SlotIndex={SlotIndex}",
             room.RoomId, result.Participant.UserName, result.Participant.SlotIndex);
+        Audit(new AuditEvent
+        {
+            EventType = "room.left",
+            Category = AuditCategory.Room,
+            ActorUserId = result.Participant.UserId,
+            ActorUserName = result.Participant.UserName,
+            ActorRole = result.Participant.Role.ToString(),
+            TargetType = "room",
+            TargetId = room.RoomId,
+            TargetName = room.RoomName,
+            RoomId = room.RoomId,
+            RoomName = room.RoomName,
+            ParticipantId = result.Participant.ParticipantId,
+            SlotIndex = result.Participant.SlotIndex,
+            RomId = room.RomId,
+            RomName = GetRomName(room.RomId),
+            Detail = result.Destroy ? "{\"destroy\":true}" : null
+        });
         RemoveParticipantMappings(result.Participant);
         await RemoveTransportGroupsAsync(room, result.Participant, ct);
         await _hubContext.Clients.Group(room.RoomGroupName)
@@ -430,13 +534,35 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             participant.DisconnectedAt = DateTime.UtcNow;
             ClearInput(room, participant);
 
+            Audit(new AuditEvent
+            {
+                EventType = "room.disconnected",
+                Category = AuditCategory.Room,
+                ActorUserId = participant.UserId,
+                ActorUserName = participant.UserName,
+                ActorRole = participant.Role.ToString(),
+                ConnectionId = participant.ConnectionId,
+                TargetType = "room",
+                TargetId = room.RoomId,
+                TargetName = room.RoomName,
+                RoomId = room.RoomId,
+                RoomName = room.RoomName,
+                ParticipantId = participant.ParticipantId,
+                SlotIndex = participant.SlotIndex,
+                RomId = room.RomId,
+                RomName = GetRomName(room.RomId)
+            });
+
             RoomParticipant? newHost = null;
             if (participant.ParticipantId == room.HostParticipantId)
             {
                 newHost = PromoteNextHost(room);
                 if (newHost is not null)
+                {
                     RoomLog(room.RoomId).Information("房主已迁移（断线）：Room={RoomId} NewHost={NewHost}",
                         room.RoomId, newHost.UserName);
+                    AuditHostTransferred(room, newHost, "disconnected");
+                }
             }
 
             room.RefreshCounts();
@@ -517,6 +643,24 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
 
         RoomLog(room.RoomId).Information("踢出玩家：Room={RoomId} KickedUser={UserName} Operator={OperatorUserName}",
             room.RoomId, kicked.UserName, actor.UserName);
+        Audit(new AuditEvent
+        {
+            EventType = "room.kicked",
+            Category = AuditCategory.Room,
+            ActorUserId = actor.UserId,
+            ActorUserName = actor.UserName,
+            ActorRole = "Host",
+            ConnectionId = actor.ConnectionId,
+            TargetType = "user",
+            TargetId = kicked.UserId,
+            TargetName = kicked.UserName,
+            RoomId = room.RoomId,
+            RoomName = room.RoomName,
+            ParticipantId = kicked.ParticipantId,
+            SlotIndex = kicked.SlotIndex,
+            RomId = room.RomId,
+            RomName = GetRomName(room.RomId)
+        });
         RemoveParticipantMappings(kicked);
         await RemoveTransportGroupsAsync(room, kicked, ct);
         await _hubContext.Clients.Client(kicked.ConnectionId).Kicked("你已被房主移出房间");
@@ -722,6 +866,22 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             StartFramePipelines(room);
             RoomLog(room.RoomId).Information("游戏已启动：Room={RoomId} RomId={RomId} MaxPlayers={MaxPlayers}",
                 room.RoomId, room.RomId, room.MaxPlayers);
+            Audit(new AuditEvent
+            {
+                EventType = "room.game_started",
+                Category = AuditCategory.Game,
+                ActorUserId = actor.UserId,
+                ActorUserName = actor.UserName,
+                ActorRole = "Host",
+                ConnectionId = actor.ConnectionId,
+                TargetType = "room",
+                TargetId = room.RoomId,
+                TargetName = room.RoomName,
+                RoomId = room.RoomId,
+                RoomName = room.RoomName,
+                RomId = room.RomId,
+                RomName = GetRomName(room.RomId)
+            });
             return true;
         }, ct);
     }
@@ -742,6 +902,22 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         }, ct);
         if (!changed) return;
         RoomLog(room.RoomId).Information("游戏已暂停：Room={RoomId} Operator={UserName}", room.RoomId, actor.UserName);
+        Audit(new AuditEvent
+        {
+            EventType = "room.paused",
+            Category = AuditCategory.Game,
+            ActorUserId = actor.UserId,
+            ActorUserName = actor.UserName,
+            ActorRole = "Host",
+            ConnectionId = actor.ConnectionId,
+            TargetType = "room",
+            TargetId = room.RoomId,
+            TargetName = room.RoomName,
+            RoomId = room.RoomId,
+            RoomName = room.RoomName,
+            RomId = room.RomId,
+            RomName = GetRomName(room.RomId)
+        });
         await BroadcastStateAsync(room, c => c.GamePaused());
     }
 
@@ -761,6 +937,22 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         }, ct);
         if (!changed) return;
         RoomLog(room.RoomId).Information("游戏已恢复：Room={RoomId} Operator={UserName}", room.RoomId, actor.UserName);
+        Audit(new AuditEvent
+        {
+            EventType = "room.resumed",
+            Category = AuditCategory.Game,
+            ActorUserId = actor.UserId,
+            ActorUserName = actor.UserName,
+            ActorRole = "Host",
+            ConnectionId = actor.ConnectionId,
+            TargetType = "room",
+            TargetId = room.RoomId,
+            TargetName = room.RoomName,
+            RoomId = room.RoomId,
+            RoomName = room.RoomName,
+            RomId = room.RomId,
+            RomName = GetRomName(room.RomId)
+        });
         await BroadcastStateAsync(room, c => c.GameResumed());
     }
 
@@ -775,6 +967,22 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             room.Runner?.Reset();
         }, ct);
         RoomLog(room.RoomId).Information("游戏已复位：Room={RoomId} Operator={UserName}", room.RoomId, actor.UserName);
+        Audit(new AuditEvent
+        {
+            EventType = "room.reset",
+            Category = AuditCategory.Game,
+            ActorUserId = actor.UserId,
+            ActorUserName = actor.UserName,
+            ActorRole = "Host",
+            ConnectionId = actor.ConnectionId,
+            TargetType = "room",
+            TargetId = room.RoomId,
+            TargetName = room.RoomName,
+            RoomId = room.RoomId,
+            RoomName = room.RoomName,
+            RomId = room.RomId,
+            RomName = GetRomName(room.RomId)
+        });
         await _hubContext.Clients.Group(room.RoomGroupName).GameReset();
     }
 
@@ -823,6 +1031,23 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         }, ct);
         RoomLog(room.RoomId).Information("更换游戏：Room={RoomId} OldRomId={OldRomId} NewRomId={NewRomId}",
             room.RoomId, oldRomId, romId);
+        Audit(new AuditEvent
+        {
+            EventType = "room.game_changed",
+            Category = AuditCategory.Game,
+            ActorUserId = actor.UserId,
+            ActorUserName = actor.UserName,
+            ActorRole = "Host",
+            ConnectionId = actor.ConnectionId,
+            TargetType = "room",
+            TargetId = room.RoomId,
+            TargetName = room.RoomName,
+            RoomId = room.RoomId,
+            RoomName = room.RoomName,
+            RomId = romId,
+            RomName = GetRomName(romId),
+            Detail = $"{{\"oldRomId\":\"{oldRomId}\"}}"
+        });
     }
 
     public Task ProcessPlayerInputAsync(
@@ -891,6 +1116,23 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             if (room.Runner is null) throw new InvalidOperationException("游戏尚未开始");
             room.Runner.LoadState(stateData);
             RoomLog(room.RoomId).Information("存档已加载：Room={RoomId} Size={SizeBytes} Operator={UserName}", room.RoomId, stateData.Length, actor.UserName);
+        Audit(new AuditEvent
+        {
+            EventType = "save.loaded",
+            Category = AuditCategory.Save,
+            ActorUserId = actor.UserId,
+            ActorUserName = actor.UserName,
+            ActorRole = "Host",
+            ConnectionId = actor.ConnectionId,
+            TargetType = "room",
+            TargetId = room.RoomId,
+            TargetName = room.RoomName,
+            RoomId = room.RoomId,
+            RoomName = room.RoomName,
+            RomId = room.RomId,
+            RomName = GetRomName(room.RomId),
+            Detail = $"{{\"sizeBytes\":{stateData.Length}}}"
+        });
         }, ct);
     }
 
@@ -1078,6 +1320,22 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             await BroadcastRoomListUpdatedAsync();
             RoomLog(room.RoomId).Information("房间已销毁：Room={RoomId} Reason={Reason} Participants={Participants} Players={Players} Spectators={Spectators} State={State} Duration={Duration}s",
                 roomId, reason, participantCount, connectedPlayers, connectedSpectators, gameState, gameDuration);
+            Audit(new AuditEvent
+            {
+                EventType = "room.destroyed",
+                Category = AuditCategory.Room,
+                ActorUserName = "系统",
+                ActorRole = "System",
+                TargetType = "room",
+                TargetId = roomId,
+                TargetName = room.RoomName,
+                RoomId = roomId,
+                RoomName = room.RoomName,
+                RomId = room.RomId,
+                RomName = GetRomName(room.RomId),
+                Reason = reason,
+                Detail = $"{{\"participants\":{participantCount},\"players\":{connectedPlayers},\"spectators\":{connectedSpectators},\"state\":\"{gameState}\",\"durationSeconds\":{gameDuration}}}"
+            });
         }
     }
 
