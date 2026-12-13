@@ -714,6 +714,23 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         {
             RoomLog(room.RoomId).Information("提升观战者为玩家：Room={RoomId} UserName={UserName} Slot={SlotIndex}",
                 room.RoomId, userName, slotIndex);
+            Audit(new AuditEvent
+            {
+                EventType = "room.spectator_promoted",
+                Category = AuditCategory.Room,
+                ActorUserId = actor.UserId,
+                ActorUserName = actor.UserName,
+                ActorRole = "Host",
+                ConnectionId = actor.ConnectionId,
+                TargetType = "user",
+                TargetId = targetParticipantId,
+                TargetName = userName,
+                RoomId = room.RoomId,
+                RoomName = room.RoomName,
+                SlotIndex = slotIndex,
+                RomId = room.RomId,
+                RomName = GetRomName(room.RomId)
+            });
         }
         if (success && connId is not null)
         {
@@ -762,6 +779,23 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         {
             RoomLog(room.RoomId).Information("降级玩家为观战者：Room={RoomId} UserName={UserName} OldSlot={OldSlot}",
                 room.RoomId, userName, oldSlot);
+            Audit(new AuditEvent
+            {
+                EventType = "room.spectator_demoted",
+                Category = AuditCategory.Room,
+                ActorUserId = actor.UserId,
+                ActorUserName = actor.UserName,
+                ActorRole = "Host",
+                ConnectionId = actor.ConnectionId,
+                TargetType = "user",
+                TargetId = targetParticipantId,
+                TargetName = userName,
+                RoomId = room.RoomId,
+                RoomName = room.RoomName,
+                SlotIndex = oldSlot,
+                RomId = room.RomId,
+                RomName = GetRomName(room.RomId)
+            });
         }
         if (success && connId is not null)
         {
@@ -819,6 +853,24 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
             room.Version++;
                 RoomLog(room.RoomId).Information("槽位重分配：Room={RoomId} Participant={ParticipantId} OldSlot={OldSlot} NewSlot={NewSlot} Occupant={Occupant}",
                     room.RoomId, targetParticipantId, oldSlotIndex, newSlotIndex, occupant?.ParticipantId ?? "(无)");
+                Audit(new AuditEvent
+                {
+                    EventType = "room.slot_reassigned",
+                    Category = AuditCategory.Room,
+                    ActorUserId = actor.UserId,
+                    ActorUserName = actor.UserName,
+                    ActorRole = "Host",
+                    ConnectionId = actor.ConnectionId,
+                    TargetType = "user",
+                    TargetId = targetParticipantId,
+                    TargetName = target.UserName,
+                    RoomId = room.RoomId,
+                    RoomName = room.RoomName,
+                    SlotIndex = newSlotIndex,
+                    RomId = room.RomId,
+                    RomName = GetRomName(room.RomId),
+                    Detail = $"{{\"oldSlot\":{oldSlotIndex},\"newSlot\":{newSlotIndex}}}"
+                });
             }, ct);
 
             var snapshot = UpdateSnapshot(room);
@@ -1089,14 +1141,37 @@ public sealed class RoomService : IRoomService, IHostedService, IAsyncDisposable
         await _hubContext.Clients.Group(room.RoomGroupName).RoomUpdated(snapshot);
     }
 
-    public Task<byte[]?> GetRoomSaveStateAsync(MultiplayerActor actor, CancellationToken ct = default)
+    public async Task<byte[]?> GetRoomSaveStateAsync(MultiplayerActor actor, CancellationToken ct = default)
     {
-        if (!TryGetActorRoom(actor, out var room)) return Task.FromResult<byte[]?>(null);
-        return room.EnqueueAsync(() =>
+        if (!TryGetActorRoom(actor, out var room)) return null;
+        var data = await room.EnqueueAsync(() =>
         {
             RequireHost(room, RequireParticipant(room, actor.ConnectionId));
             return room.Runner?.GetState();
         }, ct);
+
+        if (data is not null)
+        {
+            Audit(new AuditEvent
+            {
+                EventType = "room.save_requested",
+                Category = AuditCategory.Save,
+                ActorUserId = actor.UserId,
+                ActorUserName = actor.UserName,
+                ActorRole = "Host",
+                ConnectionId = actor.ConnectionId,
+                TargetType = "room",
+                TargetId = room.RoomId,
+                TargetName = room.RoomName,
+                RoomId = room.RoomId,
+                RoomName = room.RoomName,
+                RomId = room.RomId,
+                RomName = GetRomName(room.RomId),
+                Detail = $"{{\"sizeBytes\":{data.Length}}}"
+            });
+        }
+
+        return data;
     }
 
     public Task LoadRoomSaveStateAsync(

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
+using YXS_NES_Blazor.Server.Logging.Audit;
 
 namespace YXS_NES_Blazor.Server.Security;
 
@@ -7,6 +8,12 @@ namespace YXS_NES_Blazor.Server.Security;
 public sealed class MultiplayerHubFilter : IHubFilter
 {
     private readonly ConcurrentDictionary<string, Queue<long>> _calls = new();
+    private readonly IAuditLogger _audit;
+
+    public MultiplayerHubFilter(IAuditLogger audit)
+    {
+        _audit = audit;
+    }
 
     public async ValueTask<object?> InvokeMethodAsync(
         HubInvocationContext invocationContext,
@@ -26,11 +33,50 @@ public sealed class MultiplayerHubFilter : IHubFilter
             while (queue.Count > 0 && now - queue.Peek() > window.TotalMilliseconds)
                 queue.Dequeue();
             if (queue.Count >= limit)
+            {
+                TryAudit(new AuditEvent
+                {
+                    EventType = "security.rate_limited",
+                    Category = "security",
+                    Outcome = AuditOutcome.Denied,
+                    Reason = "请求过于频繁",
+                    ActorUserName = invocationContext.Context.User?.Identity?.Name,
+                    ConnectionId = invocationContext.Context.ConnectionId,
+                    TargetType = "hub",
+                    TargetName = invocationContext.HubMethodName,
+                    Detail = $"{{\"limit\":{limit},\"windowSeconds\":{(int)window.TotalSeconds}}}"
+                });
                 throw new HubException("请求过于频繁，请稍后重试");
+            }
             queue.Enqueue(now);
         }
 
-        return await next(invocationContext);
+        try
+        {
+            return await next(invocationContext);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException
+                                   && invocationContext.HubMethodName is not ("JoinRoom" or "LeaveRoom"))
+        {
+            TryAudit(new AuditEvent
+            {
+                EventType = "room.command_failed",
+                Category = AuditCategory.Room,
+                Outcome = AuditOutcome.Failure,
+                Reason = ex.Message,
+                ActorUserName = invocationContext.Context.User?.Identity?.Name,
+                ConnectionId = invocationContext.Context.ConnectionId,
+                TargetType = "hub",
+                TargetName = invocationContext.HubMethodName
+            });
+            throw;
+        }
+    }
+
+    private void TryAudit(AuditEvent auditEvent)
+    {
+        try { _audit.Write(auditEvent); }
+        catch { /* 审计失败不影响限流 */ }
     }
 
     public Task OnDisconnectedAsync(

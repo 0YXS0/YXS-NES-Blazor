@@ -75,6 +75,8 @@ public sealed class AuditLogTests : IDisposable
         using var query = new AuditQueryService(_root);
 
         Assert.Single(query.Query(new AuditQueryFilter { EventType = "room.created" }).Items);
+        Assert.Equal(3, query.Query(new AuditQueryFilter { Category = AuditCategory.Room }).TotalCount);
+        Assert.Empty(query.Query(new AuditQueryFilter { Category = AuditCategory.User }).Items);
         Assert.Equal(2, query.Query(new AuditQueryFilter { Actor = "LDH" }).TotalCount);
         Assert.Equal(3, query.Query(new AuditQueryFilter { Room = "656103" }).TotalCount);
         Assert.Single(query.Query(new AuditQueryFilter { Outcome = AuditOutcome.Failure }).Items);
@@ -123,6 +125,7 @@ public sealed class AuditLogTests : IDisposable
 
         Assert.Equal(new[] { "LDH", "YXS" }, query.GetDistinctActors());
         Assert.Equal(new[] { "room.created", "room.joined" }, query.GetDistinctEventTypes());
+        Assert.Equal(new[] { AuditCategory.Room }, query.GetDistinctCategories());
     }
 
     [Fact]

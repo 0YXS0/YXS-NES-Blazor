@@ -15,6 +15,20 @@
     <div class="admin-logs-filter">
         <div class="admin-filter-row">
             <div class="admin-filter-group">
+                <label class="admin-filter-label">类别</label>
+                <select class="admin-filter-select" @bind="_category">
+                    <option value="">全部</option>
+                    <option value="user">user</option>
+                    <option value="room">room</option>
+                    <option value="game">game</option>
+                    <option value="save">save</option>
+                    <option value="rom">rom</option>
+                    <option value="admin">admin</option>
+                    <option value="security">security</option>
+                    <option value="system">system</option>
+                </select>
+            </div>
+            <div class="admin-filter-group">
                 <label class="admin-filter-label">事件</label>
                 <select class="admin-filter-select" @bind="_eventType">
                     <option value="">全部</option>
@@ -197,6 +211,7 @@
     [Inject] private NavigationManager Nav { get; set; } = default!;
 
     private string _eventType = "";
+    private string _category = "";
     private string _actor = "";
     private string _room = "";
     private string _rom = "";
@@ -244,6 +259,7 @@
     private void ResetFilter()
     {
         _eventType = "";
+        _category = "";
         _actor = "";
         _room = "";
         _rom = "";
@@ -287,6 +303,7 @@
             _result = AuditQuery.Query(new AuditQueryFilter
             {
                 EventType = string.IsNullOrWhiteSpace(_eventType) ? null : _eventType,
+                Category = string.IsNullOrWhiteSpace(_category) ? null : _category,
                 Actor = string.IsNullOrWhiteSpace(_actor) ? null : _actor,
                 Room = string.IsNullOrWhiteSpace(_room) ? null : _room,
                 Rom = string.IsNullOrWhiteSpace(_rom) ? null : _rom,

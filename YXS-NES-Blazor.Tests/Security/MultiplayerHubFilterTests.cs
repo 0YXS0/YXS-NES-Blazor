@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Serialization;
 using Microsoft.AspNetCore.SignalR;
+using YXS_NES_Blazor.Server.Logging.Audit;
 using YXS_NES_Blazor.Server.Security;
 
 namespace YXS_NES_Blazor.Tests.Security;
@@ -13,7 +14,7 @@ namespace YXS_NES_Blazor.Tests.Security;
 /// </summary>
 public sealed class MultiplayerHubFilterTests
 {
-    private readonly MultiplayerHubFilter _filter = new();
+    private readonly MultiplayerHubFilter _filter = new(NullAuditLogger.Instance);
 
     /// <summary>通过反射获取内部 _calls 字典用于直接操作</summary>
     private ConcurrentDictionary<string, Queue<long>> GetCalls()
