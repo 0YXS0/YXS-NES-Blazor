@@ -20,6 +20,7 @@ using YXS_NES_Blazor.Server.Models.Room;
 using YXS_NES_Blazor.Server.Models.Game;
 using YXS_NES_Blazor.Server.Models.Storage;
 using YXS_NES_Blazor.Server.Utilities;
+using YXS_NES_Blazor.Server.Logging.Audit;
 using YXS_NES_Blazor.Web.Services.Multiplayer;
 using VirtualNes.Core;
 
@@ -49,6 +50,15 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
     [Inject] internal IHttpContextAccessor HttpContextAccessor { get; set; } = default!;
     [Inject] internal IAudioService AudioService { get; set; } = default!;
     [Inject] internal EmulatorUiState UiState { get; set; } = default!;
+    [Inject] internal IAuditLogger AuditLogger { get; set; } = default!;
+
+    internal DateTime? _sessionStartedAt;
+
+    private void Audit(AuditEvent auditEvent)
+    {
+        try { AuditLogger.Write(auditEvent); }
+        catch { /* 审计失败不影响游戏 */ }
+    }
 
     // ============================================================
     //  查询参数（由路由页面 Emulator.razor 通过 [SupplyParameterFromQuery] 传递）
@@ -748,12 +758,35 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             if (!success)
             {
                 Toast.Show($"ROM 加载失败: {"NES 实例创建失败，请检查 ROM 文件是否完整。"}", NotificationType.Error);
+                Audit(new AuditEvent
+                {
+                    EventType = "rom.load_failed",
+                    Category = AuditCategory.Rom,
+                    Outcome = AuditOutcome.Failure,
+                    Reason = "NES 实例创建失败",
+                    ActorUserName = UserService.CurrentUserName,
+                    TargetType = "rom",
+                    TargetId = romId
+                });
                 return false;
             }
 
             _romInfo = NesHost.CurrentRomInfo;
             _isRomLoaded = true;
             _lastLoadedRom = romId;
+            _sessionStartedAt = DateTime.UtcNow;
+            Audit(new AuditEvent
+            {
+                EventType = "single.session_started",
+                Category = AuditCategory.Game,
+                ActorUserName = UserService.CurrentUserName,
+                TargetType = "rom",
+                TargetId = romId,
+                TargetName = _romInfo?.GameName,
+                RomId = romId,
+                RomName = _romInfo?.GameName,
+                Detail = $"{{\"mapper\":{_romInfo?.MapperNo ?? 0}}}"
+            });
             // ★ 按 ROM 恢复上次选中的存档槽位
             _currentSlot = UiState.GetSlot(romId);
             ReloadSaveSlots();
@@ -778,6 +811,16 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         catch (Exception ex)
         {
             Toast.Show($"ROM 加载失败: {ex.Message}", NotificationType.Error);
+            Audit(new AuditEvent
+            {
+                EventType = "rom.load_failed",
+                Category = AuditCategory.Rom,
+                Outcome = AuditOutcome.Failure,
+                Reason = ex.Message,
+                ActorUserName = UserService.CurrentUserName,
+                TargetType = "rom",
+                TargetId = romId
+            });
             return false;
         }
     }
@@ -820,6 +863,17 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         {
             NesHost.Resume();
         }
+
+        Audit(new AuditEvent
+        {
+            EventType = _isPaused ? "game.paused" : "game.resumed",
+            Category = AuditCategory.Game,
+            ActorUserName = UserService.CurrentUserName,
+            TargetType = "rom",
+            TargetId = _romId,
+            RomId = _romId,
+            RomName = _romInfo?.GameName
+        });
     }
 
     internal void HandleSoftReset()
@@ -833,6 +887,17 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         EnsureAudioResumed();
         NesHost.SoftReset();
         _isPaused = false;
+
+        Audit(new AuditEvent
+        {
+            EventType = "game.reset",
+            Category = AuditCategory.Game,
+            ActorUserName = UserService.CurrentUserName,
+            TargetType = "rom",
+            TargetId = _romId,
+            RomId = _romId,
+            RomName = _romInfo?.GameName
+        });
     }
 
     /// <summary>按键方案按钮点击：仅在游戏运行时暂停，保存暂停前状态</summary>
@@ -1021,6 +1086,20 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
                     gameName: _romInfo?.GameName ?? _romId,
                     thumbnailBase64: thumb,
                     frameCount: _mode == EmulatorMode.Multiplayer ? 0 : NesHost.FrameCount);
+                Audit(new AuditEvent
+                {
+                    EventType = "save.slot_saved",
+                    Category = AuditCategory.Save,
+                    ActorUserName = owner,
+                    TargetType = "save",
+                    TargetId = $"{_romId}:{_currentSlot}",
+                    TargetName = $"{_romInfo?.GameName ?? _romId} 槽位 {_currentSlot}",
+                    RoomId = _mode == EmulatorMode.Multiplayer ? _roomInfo?.RoomId : null,
+                    RoomName = _mode == EmulatorMode.Multiplayer ? _roomInfo?.RoomName : null,
+                    RomId = _romId,
+                    RomName = _romInfo?.GameName,
+                    Detail = $"{{\"slot\":{_currentSlot},\"sizeBytes\":{data.Length}}}"
+                });
                 ReloadSaveSlots();
                 await InvokeAsync(StateHasChanged);
             }
@@ -1028,6 +1107,19 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         catch (Exception ex)
         {
             Toast.Show($"存档失败: {ex.Message}", NotificationType.Error);
+            Audit(new AuditEvent
+            {
+                EventType = "save.failed",
+                Category = AuditCategory.Save,
+                Outcome = AuditOutcome.Failure,
+                Reason = ex.Message,
+                ActorUserName = owner,
+                TargetType = "save",
+                TargetId = $"{_romId}:{_currentSlot}",
+                RoomId = _mode == EmulatorMode.Multiplayer ? _roomInfo?.RoomId : null,
+                RomId = _romId,
+                Detail = "{\"operation\":\"save\"}"
+            });
         }
     }
 
@@ -1077,10 +1169,38 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
             {
                 NesHost.LoadSaveState(data);
             }
+
+            Audit(new AuditEvent
+            {
+                EventType = "save.slot_loaded",
+                Category = AuditCategory.Save,
+                ActorUserName = owner,
+                TargetType = "save",
+                TargetId = $"{_romId}:{_currentSlot}",
+                TargetName = $"{_romInfo?.GameName ?? _romId} 槽位 {_currentSlot}",
+                RoomId = _mode == EmulatorMode.Multiplayer ? _roomInfo?.RoomId : null,
+                RoomName = _mode == EmulatorMode.Multiplayer ? _roomInfo?.RoomName : null,
+                RomId = _romId,
+                RomName = _romInfo?.GameName,
+                Detail = $"{{\"slot\":{_currentSlot},\"sizeBytes\":{data.Length}}}"
+            });
         }
         catch (Exception ex)
         {
             Toast.Show($"读档失败: {ex.Message}", NotificationType.Error);
+            Audit(new AuditEvent
+            {
+                EventType = "save.failed",
+                Category = AuditCategory.Save,
+                Outcome = AuditOutcome.Failure,
+                Reason = ex.Message,
+                ActorUserName = owner,
+                TargetType = "save",
+                TargetId = $"{_romId}:{_currentSlot}",
+                RoomId = _mode == EmulatorMode.Multiplayer ? _roomInfo?.RoomId : null,
+                RomId = _romId,
+                Detail = "{\"operation\":\"load\"}"
+            });
         }
     }
 
@@ -1093,12 +1213,38 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
         try
         {
             SaveStateService.DeleteSlot(owner, _romId, slotIndex);
+            Audit(new AuditEvent
+            {
+                EventType = "save.slot_deleted",
+                Category = AuditCategory.Save,
+                ActorUserName = owner,
+                TargetType = "save",
+                TargetId = $"{_romId}:{slotIndex}",
+                TargetName = $"{_romInfo?.GameName ?? _romId} 槽位 {slotIndex}",
+                RoomId = _mode == EmulatorMode.Multiplayer ? _roomInfo?.RoomId : null,
+                RomId = _romId,
+                RomName = _romInfo?.GameName,
+                Detail = $"{{\"slot\":{slotIndex}}}"
+            });
             ReloadSaveSlots();
             await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex)
         {
             Toast.Show($"删除存档失败: {ex.Message}", NotificationType.Error);
+            Audit(new AuditEvent
+            {
+                EventType = "save.failed",
+                Category = AuditCategory.Save,
+                Outcome = AuditOutcome.Failure,
+                Reason = ex.Message,
+                ActorUserName = owner,
+                TargetType = "save",
+                TargetId = $"{_romId}:{slotIndex}",
+                RoomId = _mode == EmulatorMode.Multiplayer ? _roomInfo?.RoomId : null,
+                RomId = _romId,
+                Detail = "{\"operation\":\"delete\"}"
+            });
         }
     }
 
@@ -1231,6 +1377,24 @@ public abstract class EmulatorPageBase : ComponentBase, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_sessionStartedAt.HasValue && _mode != EmulatorMode.Multiplayer)
+        {
+            var duration = (int)(DateTime.UtcNow - _sessionStartedAt.Value).TotalSeconds;
+            Audit(new AuditEvent
+            {
+                EventType = "single.session_ended",
+                Category = AuditCategory.Game,
+                ActorUserName = UserService.CurrentUserName,
+                TargetType = "rom",
+                TargetId = _romId,
+                TargetName = _romInfo?.GameName,
+                RomId = _romId,
+                RomName = _romInfo?.GameName,
+                Detail = $"{{\"durationSeconds\":{duration}}}"
+            });
+            _sessionStartedAt = null;
+        }
+
         // 单机模式清理
         if (_mode != EmulatorMode.Multiplayer)
         {

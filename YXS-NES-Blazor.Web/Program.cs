@@ -4,6 +4,7 @@ using Serilog.Events;
 using YXS_NES_Blazor.Server.Extensions;
 using YXS_NES_Blazor.Server.Hubs;
 using YXS_NES_Blazor.Server.Logging;
+using YXS_NES_Blazor.Server.Logging.Audit;
 using YXS_NES_Blazor.Web.Components;
 using YXS_NES_Blazor.Server.Security;
 using Microsoft.AspNetCore.Authentication;
@@ -159,5 +160,38 @@ app.MapHub<MultiplayerHub>("/hubs/multiplayer")
 // Razor 组件
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    try
+    {
+        var audit = app.Services.GetRequiredService<IAuditLogger>();
+        audit.Write(new AuditEvent
+        {
+            EventType = "system.started",
+            Category = AuditCategory.System,
+            ActorUserName = "系统",
+            ActorRole = "System",
+            Detail = $"{{\"environment\":\"{app.Environment.EnvironmentName}\"}}"
+        });
+    }
+    catch { /* 审计失败不影响启动 */ }
+});
+
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    try
+    {
+        var audit = app.Services.GetRequiredService<IAuditLogger>();
+        audit.Write(new AuditEvent
+        {
+            EventType = "system.stopping",
+            Category = AuditCategory.System,
+            ActorUserName = "系统",
+            ActorRole = "System"
+        });
+    }
+    catch { /* 审计失败不影响关闭 */ }
+});
 
 app.Run();

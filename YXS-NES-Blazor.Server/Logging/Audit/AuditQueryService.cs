@@ -8,6 +8,9 @@ public sealed class AuditQueryFilter
     /// <summary>事件类型精确匹配，如 room.created</summary>
     public string? EventType { get; init; }
 
+    /// <summary>分类精确匹配：user/room/game/save/rom/admin/security/system</summary>
+    public string? Category { get; init; }
+
     /// <summary>操作者（用户名或用户 ID 模糊匹配）</summary>
     public string? Actor { get; init; }
 
@@ -95,6 +98,7 @@ public sealed class AuditQueryService : IDisposable
             }
 
             Add("EventType", filter.EventType);
+            Add("Category", filter.Category);
             Add("Outcome", filter.Outcome);
 
             if (!string.IsNullOrWhiteSpace(filter.Actor))
@@ -216,6 +220,24 @@ public sealed class AuditQueryService : IDisposable
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[AuditQueryService] Distinct EventType 失败: {ex.Message}");
+        }
+        return values;
+    }
+
+    public List<string> GetDistinctCategories()
+    {
+        var values = new List<string>();
+        if (_connection is null || !_hasTable) return values;
+        try
+        {
+            using var cmd = _connection.CreateCommand();
+            cmd.CommandText = "SELECT DISTINCT Category FROM AuditEvents WHERE Category != '' ORDER BY Category";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read()) values.Add(reader.GetString(0));
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[AuditQueryService] Distinct Category 失败: {ex.Message}");
         }
         return values;
     }

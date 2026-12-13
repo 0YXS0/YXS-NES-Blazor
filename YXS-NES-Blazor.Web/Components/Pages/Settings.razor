@@ -1,9 +1,11 @@
 @page "/settings"
 @rendermode InteractiveServer
+@using YXS_NES_Blazor.Server.Logging.Audit
 @inject IConfigurationService ConfigService
 @inject NavigationManager NavigationManager
 @inject UserService UserService
 @inject IJSRuntime JS
+@inject IAuditLogger AuditLogger
 
 <PageTitle>设置 - YXS-NES</PageTitle>
 
@@ -97,7 +99,19 @@
         StateHasChanged();
     }
 
-    private void SaveSettings() => ConfigService.SaveConfig();
+    private void SaveSettings()
+    {
+        ConfigService.SaveConfig();
+        AuditLogger.Write(new AuditEvent
+        {
+            EventType = "config.saved",
+            Category = AuditCategory.User,
+            ActorUserName = UserService.CurrentUserName,
+            TargetType = "config",
+            TargetName = "emulator"
+        });
+    }
+
     private async Task ConfirmResetDefaults()
     {
         if (Confirm is not null &&
@@ -112,6 +126,14 @@
     private void ResetDefaults()
     {
         ConfigService.ResetToDefaults();
+        AuditLogger.Write(new AuditEvent
+        {
+            EventType = "config.reset_defaults",
+            Category = AuditCategory.User,
+            ActorUserName = UserService.CurrentUserName,
+            TargetType = "config",
+            TargetName = "emulator"
+        });
         _resetKey++;
     }
 }

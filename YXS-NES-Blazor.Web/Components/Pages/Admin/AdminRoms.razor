@@ -1,5 +1,6 @@
 @page "/admin/roms"
 @rendermode InteractiveServer
+@using YXS_NES_Blazor.Server.Logging.Audit
 @implements IDisposable
 
 <PageTitle>ROM 管理 - YXS-NES</PageTitle>
@@ -149,6 +150,7 @@
     [Inject] private IRomStorageService RomStorage { get; set; } = default!;
     [Inject] private UserService UserService { get; set; } = default!;
     [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IAuditLogger AuditLogger { get; set; } = default!;
 
     [CascadingParameter] private NotificationToast Toast { get; set; } = default!;
     [CascadingParameter] private ConfirmDialog Confirm { get; set; } = default!;
@@ -257,13 +259,50 @@
                 using var ms = new MemoryStream();
                 await stream.CopyToAsync(ms);
                 var result = await RomStorage.ImportRomFromBytes(file.Name, ms.ToArray());
-                results.Add(result != null
-                    ? $"✅ {file.Name} 上传成功"
-                    : $"❌ {file.Name} 格式不兼容或已存在");
+                if (result != null)
+                {
+                    results.Add($"✅ {file.Name} 上传成功");
+                    var info = RomStorage.GetRomInfo(result);
+                    AuditLogger.Write(new AuditEvent
+                    {
+                        EventType = "rom.uploaded",
+                        Category = AuditCategory.Rom,
+                        ActorUserName = UserService.CurrentUserName,
+                        TargetType = "rom",
+                        TargetId = result,
+                        TargetName = info?.GameName ?? file.Name,
+                        Detail = $"{{\"fileName\":\"{EscapeJson(file.Name)}\",\"sizeBytes\":{file.Size}}}"
+                    });
+                }
+                else
+                {
+                    results.Add($"❌ {file.Name} 格式不兼容或已存在");
+                    AuditLogger.Write(new AuditEvent
+                    {
+                        EventType = "rom.uploaded",
+                        Category = AuditCategory.Rom,
+                        Outcome = AuditOutcome.Failure,
+                        Reason = "格式不兼容或已存在",
+                        ActorUserName = UserService.CurrentUserName,
+                        TargetType = "rom",
+                        TargetName = file.Name,
+                        Detail = $"{{\"fileName\":\"{EscapeJson(file.Name)}\",\"sizeBytes\":{file.Size}}}"
+                    });
+                }
             }
             catch (Exception ex)
             {
                 results.Add($"❌ {file.Name} 上传失败：{ex.Message}");
+                AuditLogger.Write(new AuditEvent
+                {
+                    EventType = "rom.uploaded",
+                    Category = AuditCategory.Rom,
+                    Outcome = AuditOutcome.Failure,
+                    Reason = ex.Message,
+                    ActorUserName = UserService.CurrentUserName,
+                    TargetType = "rom",
+                    TargetName = file.Name
+                });
             }
             _uploadProgress++;
             if (_uploadProgress % 5 == 0 || _uploadProgress == _uploadTotal)
@@ -314,6 +353,16 @@
         var success = await RomStorage.RenameRom(rom.RomId, newName);
         if (success)
         {
+            AuditLogger.Write(new AuditEvent
+            {
+                EventType = "rom.renamed",
+                Category = AuditCategory.Rom,
+                ActorUserName = UserService.CurrentUserName,
+                TargetType = "rom",
+                TargetId = rom.RomId,
+                TargetName = newName,
+                Detail = $"{{\"oldName\":\"{EscapeJson(rom.GameName ?? "")}\",\"newName\":\"{EscapeJson(newName)}\"}}"
+            });
             rom.GameName = newName;
             _renameSuccessRomId = rom.RomId;
             _renameCts?.Cancel();
@@ -367,15 +416,39 @@
         try
         {
             await RomStorage.DeleteRomAsync(rom.RomId);
+            AuditLogger.Write(new AuditEvent
+            {
+                EventType = "rom.deleted",
+                Category = AuditCategory.Rom,
+                ActorUserName = UserService.CurrentUserName,
+                TargetType = "rom",
+                TargetId = rom.RomId,
+                TargetName = rom.GameName,
+                Detail = $"{{\"sizeBytes\":{rom.FileSize},\"pendingDelete\":{(rom.PendingDelete ? "true" : "false")}}}"
+            });
             LoadRoms();
             StateHasChanged();
         }
         catch (Exception ex)
         {
+            AuditLogger.Write(new AuditEvent
+            {
+                EventType = "rom.deleted",
+                Category = AuditCategory.Rom,
+                Outcome = AuditOutcome.Failure,
+                Reason = ex.Message,
+                ActorUserName = UserService.CurrentUserName,
+                TargetType = "rom",
+                TargetId = rom.RomId,
+                TargetName = rom.GameName
+            });
             Toast.Show("删除失败：" + ex.Message, NotificationType.Error);
             StateHasChanged();
         }
     }
+
+    private static string EscapeJson(string value)
+        => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
 
     private static string SizeToString(long bytes) => bytes switch
     {
