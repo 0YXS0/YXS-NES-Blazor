@@ -9,7 +9,7 @@
 
     <header class="admin-header">
         <h1 class="admin-title">审计日志</h1>
-        <p class="admin-subtitle">管理员 · 谁在什么时候对什么做了什么</p>
+        <p class="admin-subtitle">管理员 · 谁在什么时候对什么做了什么（审计事件自 v1.1.8 起记录；更早的操作请查看「日志查看」）</p>
     </header>
 
     <div class="admin-logs-filter">
@@ -82,6 +82,10 @@
                 <div class="admin-empty">
                     <span class="admin-empty-text">@(_queryError ? "QUERY ERROR" : "NO RESULTS")</span>
                     <p class="admin-empty-hint">@(_queryError ? "查询执行失败，请检查日志数据库" : "没有匹配的审计事件")</p>
+                    @if (!_queryError)
+                    {
+                        <p class="admin-empty-hint">审计事件从 v1.1.8 起记录；若还没有记录，请先创建/加入房间后再查询。历史操作请查看「日志查看」。</p>
+                    }
                 </div>
             }
             else
